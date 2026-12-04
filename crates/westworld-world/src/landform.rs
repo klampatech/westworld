@@ -153,6 +153,8 @@ pub struct Tree {
 pub struct Landform {
     seed: u64,
     features: HashMap<(i32, i32), Vec<Feature>>,
+    /// The levelled ground the town stands on, when there is a town.
+    pad: Option<Pad>,
 }
 
 impl Landform {
@@ -160,11 +162,23 @@ impl Landform {
         Self {
             seed,
             features: HashMap::new(),
+            pad: None,
         }
     }
 
     pub fn seed(&self) -> u64 {
         self.seed
+    }
+
+    /// Level a pad for the town, or take it away again. A world with no
+    /// town has no pad: `--no-town` is the negative control for every
+    /// picture of the town (D38).
+    pub fn set_pad(&mut self, pad: Option<Pad>) {
+        self.pad = pad;
+    }
+
+    pub fn pad(&self) -> Option<Pad> {
+        self.pad
     }
 
     /// The features whose cell is `(i, j)`. Deterministic in the seed.
@@ -314,7 +328,7 @@ impl Landform {
         let fx = x as f64;
         let fz = z as f64;
         let plain = self.plain_height(fx, fz);
-        let carve = self.wash_depth(fx, fz);
+        let wash = self.wash_depth(fx, fz);
 
         // The feature's height above the plain, and the zone it falls in.
         let mut lift = 0.0f64;
@@ -337,11 +351,23 @@ impl Landform {
         }
 
         // A wash does not cut through a mesa: it is a feature of the plain.
-        let carve = if zone == Zone::Plain { carve } else { 0.0 };
-        let height = plain + lift - carve;
+        let mut carve = if zone == Zone::Plain { wash } else { 0.0 };
+
+        // The pad: inside it the ground is level and nothing is carved; in
+        // the margin the country eases into it.
+        let weight = self.pad.map_or(0.0, |p| p.weight(x, z));
+        if weight > 0.0 {
+            carve *= 1.0 - weight;
+        }
+
+        let natural = plain + lift - carve;
+        let height = match self.pad {
+            Some(pad) if weight > 0.0 => natural + (pad.height as f64 - natural) * weight,
+            _ => natural,
+        };
         let top = height.floor().max(1.0) as u32;
 
-        let kind = match zone {
+        let mut kind = match zone {
             Zone::Top => ColumnKind::MesaTop,
             Zone::Bench => ColumnKind::Bench,
             Zone::Riser => ColumnKind::Talus,
@@ -358,8 +384,14 @@ impl Landform {
                 }
             }
         };
+        // Inside the pad the ground is the town's own: no wash, no field, no
+        // water — the street and the boardwalks are laid on it instead.
+        if weight >= 1.0 {
+            kind = ColumnKind::Plain;
+            carve = 0.0;
+        }
 
-        let surface = match kind {
+        let mut surface = match kind {
             ColumnKind::MesaTop => block_id("cap_rock"),
             ColumnKind::Bench => block_id("red_sandstone"),
             ColumnKind::Talus => block_id("talus"),
@@ -382,6 +414,11 @@ impl Landform {
                 }
             }
         };
+        if let Some(pad) = self.pad {
+            if weight >= 1.0 {
+                surface = pad.surface;
+            }
+        }
 
         Column {
             top,
@@ -427,6 +464,10 @@ impl Landform {
         }
         let x = gx * TREE_CELL + ((h >> 8) % TREE_CELL as u64) as i32;
         let z = gz * TREE_CELL + ((h >> 20) % TREE_CELL as u64) as i32;
+        // A juniper does not grow through a boardwalk.
+        if self.pad.is_some_and(|p| p.weight(x, z) > 0.0) {
+            return None;
+        }
         let col = self.column(x, z);
         // Junipers grow on the plain and on the banks of a wash — never on a
         // mesa top, never in the water, never in a field.
@@ -452,6 +493,48 @@ pub const TREE_CELL: i32 = 7;
 
 /// How far a tree's leaves reach from its trunk.
 pub const TREE_REACH: i32 = 2;
+
+/// A flattened pad: the ground a town stands on.
+///
+/// A town cannot sit on rolling country — a boardwalk that steps, a door
+/// half buried, a street that climbs. So the generator levels a rectangle
+/// and eases the surrounding ground into it over `margin` blocks, which
+/// keeps the pad from being a cliff. The pad is part of the *generator*
+/// (D35): it is a function of the seed and the position, so the country
+/// comes back with the town on it and no edit log has to remember it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Pad {
+    /// The pad's rectangle, inclusive.
+    pub x0: i32,
+    pub x1: i32,
+    pub z0: i32,
+    pub z1: i32,
+    /// The y of the topmost ground block everywhere inside the pad.
+    pub height: u32,
+    /// How many blocks outside the rectangle the ground takes to ease in.
+    pub margin: i32,
+    /// The material of the pad's own ground.
+    pub surface: BlockId,
+}
+
+impl Pad {
+    /// How much of the pad this column is: `1.0` inside it, easing to `0.0`
+    /// at `margin` blocks outside it. The easing is smoothstep, so the
+    /// ground meets the pad tangentially rather than with a crease.
+    pub fn weight(&self, x: i32, z: i32) -> f64 {
+        let dx = (self.x0 - x).max(x - self.x1).max(0);
+        let dz = (self.z0 - z).max(z - self.z1).max(0);
+        if dx == 0 && dz == 0 {
+            return 1.0;
+        }
+        let d = ((dx * dx + dz * dz) as f64).sqrt();
+        if d >= self.margin as f64 {
+            return 0.0;
+        }
+        let t = 1.0 - d / self.margin as f64;
+        t * t * (3.0 - 2.0 * t)
+    }
+}
 
 #[cfg(test)]
 mod tests {

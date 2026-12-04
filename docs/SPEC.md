@@ -566,6 +566,28 @@ or by a test, so it cannot silently rot:
   `docs/proofs/predict-reconciled.png` and
   `docs/proofs/predict-not-reconciled.png`.
 
+- **The town reads as a town, and the proof is a world with the town taken
+  away** (**D46**, 2026-12-03). The town is part of the *generator*, not the
+  edit log: it is a function of the seed and the position, so the country
+  comes back with the town on it and only what a player changed has to be
+  remembered (D35). Measured: **nine buildings** on two rows across one
+  street, **4,254 block placements** over **4,035 cells**, **190 detail
+  boxes**, **four hitching rails**, a water tower and a **nine-pole,
+  sixteen-wire** telegraph line. The generator levels a **29x101 pad** at
+  y=63 and eases the country into it over six blocks, so the ground under a
+  boardwalk never steps by more than one block. Native tests hold the
+  relationships that make it read — the front line, every doorstep reachable
+  on foot from the street's south end without jumping, every porch against
+  its own building and reaching its own kerb, every rail in front of the
+  building it names, the line continuous, the tower closing the street, no
+  block floating, and a chunk seam that delivers every prop exactly once.
+  In a headless Chromium at 1280x720 the street was photographed from **four
+  cameras**, each twice: with the town, and with `--no-town` (D38). The
+  controls show the same camera with no street, no buildings and no tower;
+  with the town the frame is **10,978 to 14,156 triangles** against the
+  control's **9,362 to 9,884**, at **30 to 46 fps** under *software*
+  rendering. The pictures are `docs/proofs/town-*.png`.
+
 ---
 
 ## 8. Phased plan
@@ -647,18 +669,27 @@ A second *player*, session management, chat and social are later. The
       112,347 pixels of difference in the browser against a 166-pixel
       noise floor, and the difference is a picture of the hole and nothing
       else. The pictures are in `docs/proofs/`.*)
-- [ ] A **western town** generates and *reads as a western town*: a street
-      axis, buildings fronting it, a hitching post, a water tower
-      (**D36** — the town now *reads*: it is hand-authored, on a street
-      axis, with the shopfronts fronting it, hitching posts, a water
-      tower and a telegraph line, and the proof pictures are in
-      `docs/proofs/`. What is **not** done is the half that says
-      *generates* — the generator that varies this town does not exist
-      yet, which is D31's own order: the town is built by hand first.
-      **D37** adds the second pass: the street has boardwalks, the
-      shopfronts have parapets and sign boards, the buildings are
-      hollow, and the church and the windmill stand up. The town reads;
-      it is still hand-authored.)
+- [x] A **western town** generates and *reads as a western town*: a street
+      axis, buildings fronting it, a hitching post, a water tower, a
+      telegraph line (**D36**, **D46**). *Measured in `westworld` on
+      2026-12-03:* one street running north with **nine buildings** — four
+      on the west row, five on the east — every front wall on a fixed front
+      line, boardwalks both sides, **four hitching rails** at the kerb, a
+      water tower closing the north end and a **nine-pole, sixteen-wire**
+      telegraph line that leaves town at both ends. It is **4,254 block
+      placements** over **4,035 cells** and **190 detail boxes**. Every
+      relationship that makes it read is a native test: the front line,
+      every doorstep reachable on foot from the street's south end without
+      jumping, every porch against its own building and reaching its own
+      kerb, every rail in front of the building it names, the line
+      continuous, the tower at the end of the street, and no block floating.
+      Proved in a headless Chromium at 1280x720 from **four cameras**, each
+      photographed twice — with the town and with `--no-town` (D38). The
+      controls show the same camera with no street, no buildings and no
+      tower. The pictures are `docs/proofs/town-*.png`. *What is **not**
+      done is the half that says "varies":* this is **one hand-authored
+      town**, which is D31's own order — the town is built by hand first —
+      and the generator that varies it from seed to seed does not exist.
 - [ ] **Ride a horse**
 - [ ] One NPC walks a daily schedule
 - [ ] Concept art exists for the art direction and **one direction is
@@ -1340,6 +1371,49 @@ would have to keep a list of who is watching what, and the revision answers
 the same question for free); writing the log after answering (a crash between
 the two leaves a hole the server has already promised).
 
+**D46 — 2026-12-03 — The town is one front line, and it stands on a pad the
+generator levels.**
+`westworld`'s town is hand-authored (D31's order: by hand first), and it
+differs from the sibling repo's in two ways that are worth writing down
+because both are load-bearing.
+
+**One front line per side, not a front per building.** Every building on the
+west row has its street-facing wall in the column `WEST_FRONT`, and every
+building on the east row in `EAST_FRONT`; the boardwalk is laid against
+those two columns and the porch roofs are built from the same number. D42's
+principle — a relationship is a number, not a thing to eyeball — is kept,
+but the number is **global to the row** rather than carried per building.
+The reason is that the thing which makes a street read is that the fronts
+agree with *each other*, and a per-building front lets two neighbours drift
+apart without either being wrong. A test walks every building and asserts
+its front is the row's. The street runs north along **z** here, where the
+sibling repo's ran along x; the axis is a convention, not a design.
+
+**The town stands on a levelled pad, and the pad is part of the generator.**
+A town cannot sit on rolling country: a boardwalk that steps, a door half
+buried, a street that climbs. So the generator levels a **29x101** rectangle
+at y=63 and eases the surrounding ground into it over six blocks with a
+smoothstep, which keeps the pad from being a cliff — a test asserts the
+ground never steps by more than one block across the whole margin. The pad
+is a function of the seed and the position, so the country comes back with
+the town on it and the edit log only has to remember what a player changed
+(D35). It also means `--no-town` takes the pad with it, which is what makes
+the negative control honest: the same camera shows the country's own ground.
+
+**A proof camera is placed by the server.** The server owns the player
+(D30), so a proof cannot teleport the client and hope — it is corrected
+straight back. `--spawn x,z` makes the server start every joining body on
+one column, with the y of the ground, so the proof goes through the real
+join path.
+
+Rejected: a per-building front face (two neighbours can drift apart without
+either being wrong, and the street stops reading); a noise-driven town
+generator (the failure this milestone exists to avoid — the town becomes
+noise); flattening the country by editing it (an edit log that has to
+remember the whole town's ground is not an edit log, and it would not come
+back with the country); a client-side teleport for proofs (it would measure
+the client's prediction instead of the game).
+
 **D1 — 2026-12-01 — The deliverable is a game, not an engine.**
 Kyle chose one great western survival crafting game over a reusable voxel
 engine with a western as its proof. The proof *is* the game. Consequence: we
@@ -2016,6 +2090,16 @@ character treatment by prompt.
 ---
 
 ## 13. Session log
+
+**2026-12-03 — The town, on a pad the generator levels (D46).**
+`westworld`'s town is built: one street running north, nine buildings on
+two rows with every front wall on a shared front line, boardwalks both
+sides, four hitching rails at the kerb, a water tower closing the north end
+and a nine-pole telegraph line that leaves town at both ends. The generator
+levels the ground under it and eases the country into the pad, so the town
+is part of the country and not an edit the log has to remember. The
+relationships that make it read are native tests, and the pictures are
+four cameras each photographed with the town and with `--no-town`.
 
 **2026-12-03 — Ported to `westworld` (clean-room rebuild).** The spec, the art
 direction and the asset pipeline were carried into a new repository. No code

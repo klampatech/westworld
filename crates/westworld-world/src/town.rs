@@ -1,0 +1,1466 @@
+//! The town: **hand-authored, on a street axis** (D31, D36).
+//!
+//! The spec's own failure condition for this milestone is that the town
+//! reads as noise. A generator that scatters shacks on a noise field is
+//! exactly how you get noise, so the town is written by hand: one street
+//! running north, a row of buildings on each side **fronting** it, a
+//! boardwalk between each front and the road, a hitching rail at the kerb,
+//! a water tower closing the north end, and a telegraph line along the
+//! west boardwalk. Every relationship that makes it read — the front line,
+//! the porch against its own building, the door you can walk to — is a
+//! tested invariant at the bottom of this file, because those are the
+//! things that drift when somebody adds a building.
+//!
+//! Two kinds of thing are emitted:
+//!
+//! - **Blocks**, for anything structural: walls, roofs, floors, the street,
+//!   the boardwalks, the water tank. The ground *is* the collision (D34), so
+//!   a thing you can stand on or walk into is a block.
+//! - **Detail boxes** (D36), for anything thinner than a block: porch posts
+//!   and roofs, hitching rails, telegraph poles and wire, signs, barrels,
+//!   crates, the wagon and its wheels, fences, the water tower's legs. A box
+//!   is an axis-aligned cuboid with a material that is a *block id*, so it
+//!   shows the same texture as a block of that material through one code
+//!   path (D18).
+//!
+//! The town is part of the **generator**, not the edit log (D35): the
+//! country comes back with the town on it, and only what a player changed
+//! has to be remembered.
+
+use westworld_core::{block_id, BlockId, DetailBox};
+
+/// The y of the topmost ground block everywhere inside the pad. Everything
+/// in the town is placed relative to it: a building's first wall block is
+/// `TOWN_GROUND + 1`.
+pub const TOWN_GROUND: i32 = 63;
+
+/// The pad: the levelled rectangle the town stands on, inclusive.
+pub const PAD_X0: i32 = 20;
+pub const PAD_X1: i32 = 48;
+pub const PAD_Z0: i32 = 0;
+pub const PAD_Z1: i32 = 100;
+/// How many blocks outside the pad the ground takes to ease into it.
+pub const PAD_MARGIN: i32 = 6;
+
+/// The street: five blocks of road dust running north.
+pub const STREET_X0: i32 = 32;
+pub const STREET_X1: i32 = 36;
+pub const STREET_Z0: i32 = 12;
+pub const STREET_Z1: i32 = 90;
+
+/// The boardwalks, one on each side of the street.
+pub const WALK_W0: i32 = 30;
+pub const WALK_W1: i32 = 31;
+pub const WALK_E0: i32 = 37;
+pub const WALK_E1: i32 = 38;
+pub const WALK_Z0: i32 = 16;
+pub const WALK_Z1: i32 = 86;
+
+/// The x of the street-facing wall of each row. **This is the front line**:
+/// every building on the west side has its front wall in the column
+/// `WEST_FRONT`, and every building on the east side in `EAST_FRONT`.
+pub const WEST_FRONT: i32 = 29;
+pub const EAST_FRONT: i32 = 39;
+/// How deep a building is, in blocks.
+pub const DEPTH: i32 = 8;
+
+/// The x of the telegraph poles: on the west boardwalk, a block clear of the
+/// front line so a crossarm does not grow out of a wall.
+pub const POLE_X: f32 = 30.5;
+/// The z of every pole, south to north. Two of them stand outside the town
+/// so the line visibly *goes somewhere*.
+pub const POLES: [i32; 9] = [2, 14, 26, 38, 50, 62, 74, 86, 98];
+/// The height of a pole's crossarm above the ground.
+pub const WIRE_Y: f32 = TOWN_GROUND as f32 + 1.0 + 6.75;
+
+/// Which side of the street a building stands on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Side {
+    /// The west row: the front wall faces east, toward the street.
+    West,
+    /// The east row: the front wall faces west, toward the street — and
+    /// toward the sun.
+    East,
+}
+
+impl Side {
+    /// The x of this row's street-facing wall.
+    pub fn front_x(self) -> i32 {
+        match self {
+            Side::West => WEST_FRONT,
+            Side::East => EAST_FRONT,
+        }
+    }
+    /// The x of the building's back wall.
+    pub fn back_x(self) -> i32 {
+        match self {
+            Side::West => WEST_FRONT - DEPTH + 1,
+            Side::East => EAST_FRONT + DEPTH - 1,
+        }
+    }
+    /// +1 when the street is to the east of the front wall, -1 when it is
+    /// to the west: the direction *out of* the front door.
+    pub fn outward(self) -> i32 {
+        match self {
+            Side::West => 1,
+            Side::East => -1,
+        }
+    }
+}
+
+/// One building of the town.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Building {
+    pub name: &'static str,
+    pub side: Side,
+    pub z0: i32,
+    pub z1: i32,
+    pub storeys: i32,
+    pub wall: BlockId,
+    pub base: BlockId,
+    pub roof: BlockId,
+    /// How many blocks the false front rises above the roof.
+    pub parapet: i32,
+    pub porch: bool,
+    pub sign: bool,
+    /// The z of the middle of the door.
+    pub door_z: i32,
+    /// How many blocks wide the door is.
+    pub door_width: i32,
+    /// How many blocks high the door is.
+    pub door_height: i32,
+    /// The y of the topmost wall block.
+    pub wall_top: i32,
+    /// The y of the roof.
+    pub roof_y: i32,
+}
+
+impl Building {
+    /// The x of the front wall and of the back wall.
+    pub fn front_x(&self) -> i32 {
+        self.side.front_x()
+    }
+    pub fn back_x(&self) -> i32 {
+        self.side.back_x()
+    }
+    /// The lowest and highest x of the footprint.
+    pub fn x0(&self) -> i32 {
+        self.front_x().min(self.back_x())
+    }
+    pub fn x1(&self) -> i32 {
+        self.front_x().max(self.back_x())
+    }
+    /// How wide the building is along the street.
+    pub fn width(&self) -> i32 {
+        self.z1 - self.z0 + 1
+    }
+    /// The cells of the door opening, in the front wall.
+    pub fn door_cells(&self) -> Vec<(i32, i32, i32)> {
+        let half = self.door_width / 2;
+        let mut out = Vec::new();
+        for z in (self.door_z - half)..=(self.door_z + half) {
+            for y in (TOWN_GROUND + 1)..=(TOWN_GROUND + self.door_height) {
+                out.push((self.front_x(), y, z));
+            }
+        }
+        out
+    }
+    /// The cell just outside the door, on the boardwalk.
+    pub fn doorstep(&self) -> (i32, i32, i32) {
+        (
+            self.front_x() + self.side.outward(),
+            TOWN_GROUND + 1,
+            self.door_z,
+        )
+    }
+}
+
+/// A hitching rail: two posts and a bar, at the kerb.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HitchingPost {
+    /// The x of the rail.
+    pub x: f32,
+    pub z0: f32,
+    pub z1: f32,
+    /// The building it stands in front of.
+    pub building: &'static str,
+}
+
+/// The water tower that closes the north end of the street.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tower {
+    pub x0: i32,
+    pub x1: i32,
+    pub z0: i32,
+    pub z1: i32,
+    /// The y the legs reach: the underside of the tank.
+    pub leg_top: i32,
+    /// The y of the topmost block of the tank.
+    pub tank_top: i32,
+}
+
+/// One block the town places.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Placed {
+    pub x: i32,
+    pub y: i32,
+    pub z: i32,
+    pub block: BlockId,
+}
+
+/// The whole town, built once and then asked about by chunk.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TownPlan {
+    pub blocks: Vec<Placed>,
+    pub boxes: Vec<DetailBox>,
+    pub buildings: Vec<Building>,
+    pub hitching: Vec<HitchingPost>,
+    pub wires: Vec<(f32, f32, f32, f32)>,
+    pub tower: Option<Tower>,
+}
+
+impl TownPlan {
+    /// The blocks of this plan that fall inside a chunk's rectangle.
+    pub fn blocks_in(&self, x0: i32, x1: i32, z0: i32, z1: i32) -> impl Iterator<Item = &Placed> {
+        self.blocks
+            .iter()
+            .filter(move |p| p.x >= x0 && p.x <= x1 && p.z >= z0 && p.z <= z1)
+    }
+
+    /// The detail boxes whose centre falls inside a chunk's rectangle. A box
+    /// belongs to exactly one chunk — the one holding its centre — so a
+    /// chunk seam never draws a box twice or loses it.
+    pub fn boxes_in(&self, x0: i32, x1: i32, z0: i32, z1: i32) -> impl Iterator<Item = &DetailBox> {
+        self.boxes.iter().filter(move |b| {
+            let (bx, bz) = (b.centre[0].floor() as i32, b.centre[2].floor() as i32);
+            bx >= x0 && bx <= x1 && bz >= z0 && bz <= z1
+        })
+    }
+
+    /// The block this plan puts at a position, if any.
+    pub fn block_at(&self, x: i32, y: i32, z: i32) -> Option<BlockId> {
+        self.blocks
+            .iter()
+            .rev()
+            .find(|p| p.x == x && p.y == y && p.z == z)
+            .map(|p| p.block)
+    }
+}
+
+/// The town.
+#[derive(Clone, Debug)]
+pub struct Town {
+    plan: TownPlan,
+}
+
+impl Default for Town {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Town {
+    /// Build the town. Deterministic: the same plan every time, which is
+    /// what lets a chunk ask for its own share of it.
+    pub fn new() -> Self {
+        let mut b = Builder::default();
+        b.street_and_walks();
+        for spec in &building_specs() {
+            b.building(spec);
+        }
+        b.hitching_posts();
+        b.telegraph();
+        b.water_tower();
+        b.props();
+        Self { plan: b.plan }
+    }
+
+    pub fn plan(&self) -> &TownPlan {
+        &self.plan
+    }
+}
+
+/// One line of the building table: what a building is before it is placed.
+struct Spec {
+    name: &'static str,
+    side: Side,
+    z0: i32,
+    z1: i32,
+    storeys: i32,
+    wall: BlockId,
+    base: BlockId,
+    parapet: i32,
+    porch: bool,
+    sign: bool,
+    door_z: i32,
+    door_width: i32,
+    door_height: i32,
+}
+
+/// The buildings, in the order they were built: the west row south to north,
+/// then the east row south to north.
+fn building_specs() -> Vec<Building> {
+    let plank = block_id("plank");
+    let adobe = block_id("adobe");
+    let stone = block_id("dark_stone");
+    let tin = block_id("tin");
+    let bleached = block_id("bleached_wood");
+
+    let make = |s: Spec| {
+        let wall_top = TOWN_GROUND + 4 * s.storeys;
+        Building {
+            name: s.name,
+            side: s.side,
+            z0: s.z0,
+            z1: s.z1,
+            storeys: s.storeys,
+            wall: s.wall,
+            base: s.base,
+            roof: tin,
+            parapet: s.parapet,
+            porch: s.porch,
+            sign: s.sign,
+            door_z: s.door_z,
+            door_width: s.door_width,
+            door_height: s.door_height,
+            wall_top,
+            roof_y: wall_top + 1,
+        }
+    };
+
+    vec![
+        // The west row. Its fronts face east, into the shade.
+        make(Spec {
+            name: "saloon",
+            side: Side::West,
+            z0: 18,
+            z1: 29,
+            storeys: 2,
+            wall: plank,
+            base: stone,
+            parapet: 2,
+            porch: true,
+            sign: true,
+            door_z: 24,
+            door_width: 1,
+            door_height: 2,
+        }),
+        make(Spec {
+            name: "general store",
+            side: Side::West,
+            z0: 33,
+            z1: 42,
+            storeys: 1,
+            wall: adobe,
+            base: adobe,
+            parapet: 3,
+            porch: true,
+            sign: true,
+            door_z: 38,
+            door_width: 1,
+            door_height: 2,
+        }),
+        make(Spec {
+            name: "livery",
+            side: Side::West,
+            z0: 46,
+            z1: 57,
+            storeys: 2,
+            wall: bleached,
+            base: bleached,
+            parapet: 0,
+            porch: false,
+            sign: true,
+            door_z: 51,
+            door_width: 3,
+            door_height: 4,
+        }),
+        make(Spec {
+            name: "sheriff",
+            side: Side::West,
+            z0: 61,
+            z1: 68,
+            storeys: 1,
+            wall: adobe,
+            base: stone,
+            parapet: 1,
+            porch: true,
+            sign: true,
+            door_z: 64,
+            door_width: 1,
+            door_height: 2,
+        }),
+        // The east row. Its fronts face west, into the sun.
+        make(Spec {
+            name: "bank",
+            side: Side::East,
+            z0: 20,
+            z1: 28,
+            storeys: 1,
+            wall: adobe,
+            base: stone,
+            parapet: 2,
+            porch: true,
+            sign: true,
+            door_z: 24,
+            door_width: 1,
+            door_height: 2,
+        }),
+        make(Spec {
+            name: "hotel",
+            side: Side::East,
+            z0: 32,
+            z1: 44,
+            storeys: 2,
+            wall: plank,
+            base: stone,
+            parapet: 2,
+            porch: true,
+            sign: true,
+            door_z: 38,
+            door_width: 1,
+            door_height: 2,
+        }),
+        make(Spec {
+            name: "undertaker",
+            side: Side::East,
+            z0: 48,
+            z1: 55,
+            storeys: 1,
+            wall: bleached,
+            base: bleached,
+            parapet: 1,
+            porch: false,
+            sign: true,
+            door_z: 51,
+            door_width: 1,
+            door_height: 2,
+        }),
+        make(Spec {
+            name: "telegraph office",
+            side: Side::East,
+            z0: 59,
+            z1: 66,
+            storeys: 1,
+            wall: plank,
+            base: stone,
+            parapet: 2,
+            porch: true,
+            sign: true,
+            door_z: 62,
+            door_width: 1,
+            door_height: 2,
+        }),
+        make(Spec {
+            name: "church",
+            side: Side::East,
+            z0: 74,
+            z1: 83,
+            storeys: 2,
+            wall: adobe,
+            base: stone,
+            parapet: 0,
+            porch: false,
+            sign: false,
+            door_z: 78,
+            door_width: 1,
+            door_height: 3,
+        }),
+    ]
+}
+
+/// Writes blocks and boxes into a plan.
+#[derive(Default)]
+struct Builder {
+    plan: TownPlan,
+}
+
+impl Builder {
+    fn set(&mut self, x: i32, y: i32, z: i32, block: BlockId) {
+        self.plan.blocks.push(Placed { x, y, z, block });
+    }
+
+    /// Fill an inclusive box of blocks.
+    // A fill takes two corners and a material; naming the corners in an
+    // order the reader can check beats a struct for a call this local.
+    #[allow(clippy::too_many_arguments)]
+    fn fill(&mut self, x0: i32, y0: i32, z0: i32, x1: i32, y1: i32, z1: i32, block: BlockId) {
+        for x in x0.min(x1)..=x0.max(x1) {
+            for y in y0.min(y1)..=y0.max(y1) {
+                for z in z0.min(z1)..=z0.max(z1) {
+                    self.set(x, y, z, block);
+                }
+            }
+        }
+    }
+
+    /// One detail box, given its centre, its size and its material.
+    fn bx(&mut self, centre: [f32; 3], size: [f32; 3], material: BlockId) {
+        self.plan.boxes.push(DetailBox {
+            centre,
+            size,
+            material,
+            rotation: 0,
+        });
+    }
+
+    /// A detail box from its extents: the two corners it spans.
+    fn span(&mut self, from: [f32; 3], to: [f32; 3], material: BlockId) {
+        let centre = [
+            (from[0] + to[0]) * 0.5,
+            (from[1] + to[1]) * 0.5,
+            (from[2] + to[2]) * 0.5,
+        ];
+        let size = [
+            (from[0] - to[0]).abs(),
+            (from[1] - to[1]).abs(),
+            (from[2] - to[2]).abs(),
+        ];
+        self.bx(centre, size, material);
+    }
+
+    /// The street and the two boardwalks, laid on the pad's own ground.
+    fn street_and_walks(&mut self) {
+        let road = block_id("road_dust");
+        let plank = block_id("plank");
+        self.fill(
+            STREET_X0,
+            TOWN_GROUND,
+            STREET_Z0,
+            STREET_X1,
+            TOWN_GROUND,
+            STREET_Z1,
+            road,
+        );
+        self.fill(
+            WALK_W0,
+            TOWN_GROUND,
+            WALK_Z0,
+            WALK_W1,
+            TOWN_GROUND,
+            WALK_Z1,
+            plank,
+        );
+        self.fill(
+            WALK_E0,
+            TOWN_GROUND,
+            WALK_Z0,
+            WALK_E1,
+            TOWN_GROUND,
+            WALK_Z1,
+            plank,
+        );
+    }
+
+    /// One building: floor, four walls, a flat roof, a false front, windows,
+    /// a door you can walk through, and — for most of them — a porch and a
+    /// sign.
+    fn building(&mut self, b: &Building) {
+        // Record it first: the plan's `buildings` list is what the tests
+        // hold the town to its own rules with, and a building that is drawn
+        // but not listed is a building nothing checks.
+        self.plan.buildings.push(b.clone());
+        let plank = block_id("plank");
+        let glass = block_id("glass");
+        let (x0, x1) = (b.x0(), b.x1());
+        let front = b.front_x();
+        let out = b.side.outward();
+        let ground = TOWN_GROUND + 1;
+
+        // A plank floor, so the inside is not the desert.
+        self.fill(x0, TOWN_GROUND, b.z0, x1, TOWN_GROUND, b.z1, plank);
+
+        // The walls: a ring, one block thick, with a base course.
+        for y in ground..=b.wall_top {
+            let material = if y == ground { b.base } else { b.wall };
+            for z in b.z0..=b.z1 {
+                for x in x0..=x1 {
+                    let edge = x == x0 || x == x1 || z == b.z0 || z == b.z1;
+                    if edge {
+                        self.set(x, y, z, material);
+                    }
+                }
+            }
+        }
+
+        // The roof, and the false front that hides it from the street.
+        self.fill(x0, b.roof_y, b.z0, x1, b.roof_y, b.z1, b.roof);
+        if b.parapet > 0 {
+            for y in b.roof_y..=(b.roof_y + b.parapet - 1) {
+                for z in b.z0..=b.z1 {
+                    self.set(front, y, z, b.wall);
+                }
+            }
+        }
+
+        // The door: an opening in the front wall, two blocks high.
+        for (x, y, z) in b.door_cells() {
+            self.set(x, y, z, 0);
+        }
+
+        // Windows: on the front, either side of the door, and one on each
+        // side wall per storey.
+        for storey in 0..b.storeys {
+            let sill = ground + storey * 4 + 1;
+            for z in (b.z0 + 2..=b.z1 - 2).step_by(2) {
+                if storey == 0 && (z - b.door_z).abs() <= b.door_width / 2 + 1 {
+                    continue;
+                }
+                if storey == 1 && (z - b.door_z).abs() <= b.door_width / 2 {
+                    continue;
+                }
+                self.set(front, sill, z, glass);
+                self.set(front, sill + 1, z, glass);
+            }
+            let mid = (x0 + x1) / 2;
+            for side_z in [b.z0, b.z1] {
+                self.set(mid, sill, side_z, glass);
+                self.set(mid, sill + 1, side_z, glass);
+            }
+        }
+
+        // A lamp beside the door, so the front reads as a front at dusk.
+        let lamp = block_id("lamp");
+        self.set(front, ground + 2, b.door_z + b.door_width / 2 + 1, lamp);
+
+        if b.porch {
+            self.porch(b);
+        }
+        if b.sign {
+            self.sign(b);
+        }
+        if b.name == "church" {
+            self.steeple(b);
+        }
+        if b.name == "saloon" || b.name == "general store" || b.name == "bank" {
+            // A counter inside, so the interior is not an empty box.
+            let back = b.back_x();
+            let cx = back + out * 2;
+            self.span(
+                [cx as f32 + 0.3, ground as f32, b.z0 as f32 + 1.5],
+                [cx as f32 + 0.7, ground as f32 + 1.0, b.z1 as f32 - 0.5],
+                plank,
+            );
+        }
+    }
+
+    /// A porch: a tin roof over the boardwalk, on posts at the kerb.
+    fn porch(&mut self, b: &Building) {
+        let tin = block_id("tin");
+        let post = block_id("bleached_wood");
+        let out = b.side.outward() as f32;
+        let front = b.front_x() as f32;
+        let inner = front + out; // the block just outside the front wall
+        let outer = front + out * 3.0; // the kerb
+        let y = (TOWN_GROUND + 4) as f32;
+        self.span(
+            [inner.min(outer), y, b.z0 as f32 - 0.3],
+            [inner.max(outer), y + 0.2, b.z1 as f32 + 1.3],
+            tin,
+        );
+        let px = front + out * 2.5;
+        for z in [
+            b.z0 as f32 + 0.3,
+            (b.z0 + b.z1) as f32 * 0.5 + 0.5,
+            b.z1 as f32 + 0.7,
+        ] {
+            self.span(
+                [px - 0.12, y - 3.0, z - 0.12],
+                [px + 0.12, y, z + 0.12],
+                post,
+            );
+        }
+    }
+
+    /// A sign board on the false front, above the door.
+    fn sign(&mut self, b: &Building) {
+        let board = block_id("bleached_wood");
+        let out = b.side.outward() as f32;
+        let front = b.front_x() as f32;
+        let y = if b.parapet > 0 {
+            b.roof_y as f32 + b.parapet as f32 * 0.5
+        } else {
+            b.wall_top as f32 - 0.6
+        };
+        let half = (b.width() as f32 * 0.5 - 1.0).min(3.0);
+        let mid = b.door_z as f32 + 0.5;
+        let x = front + if out > 0.0 { 1.0 } else { 0.0 };
+        self.span(
+            [x, y - 0.5, mid - half],
+            [x + out * 0.14, y + 0.5, mid + half],
+            board,
+        );
+    }
+
+    /// The church's steeple: a tower over the front, a tin cap, a cross.
+    fn steeple(&mut self, b: &Building) {
+        let tin = block_id("tin");
+        let wood = block_id("bleached_wood");
+        let front = b.front_x();
+        let (tx0, tx1) = (front, front + 2);
+        let (tz0, tz1) = (b.door_z - 1, b.door_z + 1);
+        let top = b.roof_y + 6;
+        self.fill(tx0, b.roof_y, tz0, tx1, top, tz1, b.wall);
+        // A louvre where the bell would be.
+        self.set(front, top - 2, b.door_z, block_id("dark_stone"));
+        self.set(front, top - 1, b.door_z, block_id("dark_stone"));
+        // The cap: two boxes, each smaller than the one below.
+        let cx = (tx0 + tx1) as f32 * 0.5 + 0.5;
+        let cz = (tz0 + tz1) as f32 * 0.5 + 0.5;
+        self.span(
+            [cx - 1.9, top as f32 + 1.0, cz - 1.9],
+            [cx + 1.9, top as f32 + 1.3, cz + 1.9],
+            tin,
+        );
+        self.span(
+            [cx - 1.2, top as f32 + 1.3, cz - 1.2],
+            [cx + 1.2, top as f32 + 1.6, cz + 1.2],
+            tin,
+        );
+        self.span(
+            [cx - 0.5, top as f32 + 1.6, cz - 0.5],
+            [cx + 0.5, top as f32 + 1.9, cz + 0.5],
+            tin,
+        );
+        // The cross.
+        self.span(
+            [cx - 0.08, top as f32 + 1.9, cz - 0.08],
+            [cx + 0.08, top as f32 + 3.4, cz + 0.08],
+            wood,
+        );
+        self.span(
+            [cx - 0.08, top as f32 + 2.7, cz - 0.5],
+            [cx + 0.08, top as f32 + 2.9, cz + 0.5],
+            wood,
+        );
+    }
+
+    /// The hitching rails: at the kerb, in front of the buildings a rider
+    /// would stop at.
+    fn hitching_posts(&mut self) {
+        let wood = block_id("bleached_wood");
+        for (name, x, z0, z1) in [
+            ("saloon", STREET_X0 as f32 + 0.4, 21.0, 24.0),
+            ("general store", STREET_X0 as f32 + 0.4, 35.0, 38.0),
+            ("bank", STREET_X1 as f32 + 0.6, 22.0, 25.0),
+            ("hotel", STREET_X1 as f32 + 0.6, 35.0, 38.0),
+        ] {
+            let y = (TOWN_GROUND + 1) as f32;
+            for z in [z0, z1] {
+                self.span([x - 0.1, y, z - 0.1], [x + 0.1, y + 1.1, z + 0.1], wood);
+            }
+            self.span(
+                [x - 0.08, y + 0.9, z0 - 0.2],
+                [x + 0.08, y + 1.06, z1 + 0.2],
+                wood,
+            );
+            self.plan.hitching.push(HitchingPost {
+                x,
+                z0,
+                z1,
+                building: name,
+            });
+        }
+    }
+
+    /// The telegraph line: a pole on the west boardwalk, a crossarm, two
+    /// glass insulators and two wires to the next pole.
+    fn telegraph(&mut self) {
+        let wood = block_id("bleached_wood");
+        let glass = block_id("glass");
+        let y0 = (TOWN_GROUND + 1) as f32;
+        for z in POLES {
+            let zf = z as f32 + 0.5;
+            self.span(
+                [POLE_X - 0.15, y0, zf - 0.15],
+                [POLE_X + 0.15, WIRE_Y + 0.3, zf + 0.15],
+                wood,
+            );
+            self.span(
+                [POLE_X - 0.5, WIRE_Y - 0.07, zf - 0.07],
+                [POLE_X + 0.5, WIRE_Y + 0.07, zf + 0.07],
+                wood,
+            );
+            for dx in [-0.42f32, 0.42] {
+                self.span(
+                    [POLE_X + dx - 0.06, WIRE_Y + 0.07, zf - 0.06],
+                    [POLE_X + dx + 0.06, WIRE_Y + 0.22, zf + 0.06],
+                    glass,
+                );
+            }
+        }
+        for pair in POLES.windows(2) {
+            let (za, zb) = (pair[0] as f32 + 0.5, pair[1] as f32 + 0.5);
+            for dx in [-0.42f32, 0.42] {
+                self.span(
+                    [POLE_X + dx - 0.025, WIRE_Y + 0.2, za],
+                    [POLE_X + dx + 0.025, WIRE_Y + 0.25, zb],
+                    glass,
+                );
+                self.plan.wires.push((POLE_X + dx, WIRE_Y + 0.22, za, zb));
+            }
+        }
+    }
+
+    /// The water tower: four legs, a braced frame, a plank tank and a tin
+    /// cap, closing the north end of the street.
+    fn water_tower(&mut self) {
+        let plank = block_id("plank");
+        let tin = block_id("tin");
+        let wood = block_id("bleached_wood");
+        let (x0, x1) = (STREET_X0, STREET_X1 - 1);
+        let (z0, z1) = (STREET_Z1 + 1, STREET_Z1 + 4);
+        let ground = (TOWN_GROUND + 1) as f32;
+        let leg_top = TOWN_GROUND + 9;
+        let tank_top = leg_top + 4;
+
+        for (lx, lz) in [
+            (x0 as f32 + 0.3, z0 as f32 + 0.3),
+            (x1 as f32 + 0.7, z0 as f32 + 0.3),
+            (x0 as f32 + 0.3, z1 as f32 + 0.7),
+            (x1 as f32 + 0.7, z1 as f32 + 0.7),
+        ] {
+            self.span(
+                [lx - 0.2, ground, lz - 0.2],
+                [lx + 0.2, leg_top as f32, lz + 0.2],
+                wood,
+            );
+        }
+        // Braces, halfway up, on all four sides.
+        let mid = ground + 4.0;
+        self.span(
+            [x0 as f32 + 0.3, mid, z0 as f32 + 0.2],
+            [x1 as f32 + 0.7, mid + 0.18, z0 as f32 + 0.4],
+            wood,
+        );
+        self.span(
+            [x0 as f32 + 0.3, mid, z1 as f32 + 0.6],
+            [x1 as f32 + 0.7, mid + 0.18, z1 as f32 + 0.8],
+            wood,
+        );
+        self.span(
+            [x0 as f32 + 0.2, mid, z0 as f32 + 0.3],
+            [x0 as f32 + 0.4, mid + 0.18, z1 as f32 + 0.7],
+            wood,
+        );
+        self.span(
+            [x1 as f32 + 0.6, mid, z0 as f32 + 0.3],
+            [x1 as f32 + 0.8, mid + 0.18, z1 as f32 + 0.7],
+            wood,
+        );
+
+        // The tank: blocks, because it is a thing you can stand on and bump
+        // into, and the ground is the collision (D34).
+        self.fill(x0, leg_top, z0, x1, tank_top, z1, plank);
+        // The cap, stepped.
+        let cx = (x0 + x1) as f32 * 0.5 + 0.5;
+        let cz = (z0 + z1) as f32 * 0.5 + 0.5;
+        self.span(
+            [cx - 2.4, tank_top as f32 + 1.0, cz - 2.4],
+            [cx + 2.4, tank_top as f32 + 1.25, cz + 2.4],
+            tin,
+        );
+        self.span(
+            [cx - 1.5, tank_top as f32 + 1.25, cz - 1.5],
+            [cx + 1.5, tank_top as f32 + 1.55, cz + 1.5],
+            tin,
+        );
+        self.span(
+            [cx - 0.6, tank_top as f32 + 1.55, cz - 0.6],
+            [cx + 0.6, tank_top as f32 + 1.85, cz + 0.6],
+            tin,
+        );
+        // The spout, reaching out over the street.
+        self.span(
+            [cx - 0.1, leg_top as f32 + 0.6, z0 as f32 - 1.6],
+            [cx + 0.1, leg_top as f32 + 0.8, z0 as f32 + 0.2],
+            tin,
+        );
+
+        self.plan.tower = Some(Tower {
+            x0,
+            x1,
+            z0,
+            z1,
+            leg_top,
+            tank_top,
+        });
+    }
+
+    /// Barrels, crates, a wagon, a corral and two street lamps.
+    fn props(&mut self) {
+        let plank = block_id("plank");
+        let bleached = block_id("bleached_wood");
+        let tin = block_id("tin");
+        let wood = block_id("bleached_wood");
+        let y = (TOWN_GROUND + 1) as f32;
+
+        // Barrels and crates on the boardwalks, by the doors.
+        for (x, z) in [
+            (30.4f32, 20.4f32),
+            (30.5, 21.3),
+            (30.4, 40.6),
+            (37.6, 26.4),
+            (37.5, 41.6),
+            (37.6, 60.4),
+        ] {
+            self.span(
+                [x - 0.35, y, z - 0.35],
+                [x + 0.35, y + 0.95, z + 0.35],
+                bleached,
+            );
+            self.span(
+                [x - 0.37, y + 0.3, z - 0.37],
+                [x + 0.37, y + 0.38, z + 0.37],
+                tin,
+            );
+            self.span(
+                [x - 0.37, y + 0.62, z - 0.37],
+                [x + 0.37, y + 0.7, z + 0.37],
+                tin,
+            );
+        }
+        for (x, z) in [(31.4f32, 34.5f32), (37.6, 49.5), (30.5, 62.6)] {
+            self.span([x - 0.4, y, z - 0.4], [x + 0.4, y + 0.8, z + 0.4], plank);
+            self.span(
+                [x - 0.4, y + 0.8, z - 0.4],
+                [x + 0.4, y + 0.86, z + 0.4],
+                plank,
+            );
+        }
+
+        // The wagon, parked in front of the livery: a bed on four wheels.
+        let wx = 33.2f32;
+        let (wz0, wz1) = (48.0f32, 51.2f32);
+        self.span([wx - 0.8, y + 0.75, wz0], [wx + 0.8, y + 1.0, wz1], plank);
+        self.span([wx - 0.8, y + 1.0, wz0], [wx - 0.72, y + 1.45, wz1], plank);
+        self.span([wx + 0.72, y + 1.0, wz0], [wx + 0.8, y + 1.45, wz1], plank);
+        self.span(
+            [wx - 0.8, y + 1.0, wz0],
+            [wx + 0.8, y + 1.45, wz0 + 0.08],
+            plank,
+        );
+        self.span(
+            [wx - 0.8, y + 1.0, wz1 - 0.08],
+            [wx + 0.8, y + 1.45, wz1],
+            plank,
+        );
+        self.span(
+            [wx - 0.06, y + 0.7, wz1],
+            [wx + 0.06, y + 0.8, wz1 + 2.2],
+            wood,
+        );
+        for (sx, sz) in [(-0.86f32, 0.5f32), (0.86, 0.5), (-0.86, 2.7), (0.86, 2.7)] {
+            self.wheel(wx + sx, y + 0.5, wz0 + sz);
+        }
+
+        // A corral behind the sheriff's: posts and two rails.
+        let (cx0, cx1, cz0, cz1) = (21.5f32, 28.5f32, 72.5f32, 82.5f32);
+        let mut posts: Vec<(f32, f32)> = Vec::new();
+        for i in 0..4 {
+            let t = i as f32 / 4.0;
+            posts.push((cx0 + (cx1 - cx0) * t, cz0));
+            posts.push((cx0 + (cx1 - cx0) * t, cz1));
+            posts.push((cx0, cz0 + (cz1 - cz0) * t));
+            posts.push((cx1, cz0 + (cz1 - cz0) * t));
+        }
+        for (px, pz) in posts {
+            self.span(
+                [px - 0.09, y, pz - 0.09],
+                [px + 0.09, y + 1.3, pz + 0.09],
+                wood,
+            );
+        }
+        for rail_y in [y + 0.55, y + 1.05] {
+            self.span(
+                [cx0, rail_y, cz0 - 0.05],
+                [cx1, rail_y + 0.1, cz0 + 0.05],
+                wood,
+            );
+            self.span(
+                [cx0, rail_y, cz1 - 0.05],
+                [cx1, rail_y + 0.1, cz1 + 0.05],
+                wood,
+            );
+            self.span(
+                [cx0 - 0.05, rail_y, cz0],
+                [cx0 + 0.05, rail_y + 0.1, cz1],
+                wood,
+            );
+            self.span(
+                [cx1 - 0.05, rail_y, cz0],
+                [cx1 + 0.05, rail_y + 0.1, cz1],
+                wood,
+            );
+        }
+
+        // Two lamps where the street leaves town to the south: a post and an
+        // amber box, both boxes, so nothing hangs in the air.
+        let amber = block_id("lamp");
+        for x in [STREET_X0 - 1, STREET_X1 + 1] {
+            let lx = x as f32 + 0.5;
+            let lz = (STREET_Z0 - 1) as f32 + 0.5;
+            self.span([lx - 0.1, y, lz - 0.1], [lx + 0.1, y + 2.6, lz + 0.1], wood);
+            self.span(
+                [lx - 0.2, y + 2.6, lz - 0.2],
+                [lx + 0.2, y + 3.0, lz + 0.2],
+                amber,
+            );
+        }
+    }
+
+    /// A wheel: three boxes make an octagon, which is the roundest thing a
+    /// list of axis-aligned boxes can be. The wheel's axle runs along x.
+    fn wheel(&mut self, x: f32, y: f32, z: f32) {
+        let wood = block_id("bleached_wood");
+        let tin = block_id("tin");
+        for (half, thick) in [(0.5f32, 0.42f32), (0.42, 0.5), (0.35, 0.35)] {
+            self.span(
+                [x - 0.06, y - half, z - thick],
+                [x + 0.06, y + half, z + thick],
+                wood,
+            );
+        }
+        self.span(
+            [x - 0.1, y - 0.09, z - 0.09],
+            [x + 0.1, y + 0.09, z + 0.09],
+            tin,
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::{HashMap, HashSet, VecDeque};
+
+    fn town() -> TownPlan {
+        Town::new().plan().clone()
+    }
+
+    fn block_map(plan: &TownPlan) -> HashMap<(i32, i32, i32), BlockId> {
+        let mut m = HashMap::new();
+        for p in &plan.blocks {
+            m.insert((p.x, p.y, p.z), p.block);
+        }
+        m
+    }
+
+    /// What the plan leaves at a cell. The plan is a list of placements, so
+    /// a cell it never mentions is air — which is what the country puts
+    /// there anyway, because the town only ever stands on its own pad.
+    fn block_at(map: &HashMap<(i32, i32, i32), BlockId>, cell: (i32, i32, i32)) -> BlockId {
+        map.get(&cell).copied().unwrap_or(0)
+    }
+
+    #[test]
+    fn the_town_is_the_same_every_time_it_is_built() {
+        assert_eq!(town(), town());
+    }
+
+    #[test]
+    fn every_building_stands_on_the_front_line() {
+        // The relationship the whole read depends on: the fronts of the two
+        // rows face each other across the street, at a fixed distance.
+        let plan = town();
+        assert!(
+            plan.buildings.len() >= 8,
+            "only {} buildings",
+            plan.buildings.len()
+        );
+        for b in &plan.buildings {
+            let expected = match b.side {
+                Side::West => WEST_FRONT,
+                Side::East => EAST_FRONT,
+            };
+            assert_eq!(b.front_x(), expected, "{} is off the front line", b.name);
+        }
+        // And nothing built stands in the street itself.
+        let map = block_map(&plan);
+        for z in STREET_Z0..=STREET_Z1 {
+            for x in STREET_X0..=STREET_X1 {
+                for y in (TOWN_GROUND + 1)..=(TOWN_GROUND + 6) {
+                    assert!(
+                        !map.contains_key(&(x, y, z)),
+                        "something stands in the street at {x},{y},{z}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_street_is_a_road_and_the_walks_are_planks() {
+        let plan = town();
+        let map = block_map(&plan);
+        let road = block_id("road_dust");
+        let plank = block_id("plank");
+        for z in STREET_Z0..=STREET_Z1 {
+            for x in STREET_X0..=STREET_X1 {
+                assert_eq!(
+                    map.get(&(x, TOWN_GROUND, z)),
+                    Some(&road),
+                    "the road has a hole at {x},{z}"
+                );
+            }
+        }
+        for z in WALK_Z0..=WALK_Z1 {
+            for x in [WALK_W0, WALK_W1, WALK_E0, WALK_E1] {
+                assert_eq!(
+                    map.get(&(x, TOWN_GROUND, z)),
+                    Some(&plank),
+                    "the walk breaks at {x},{z}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_building_is_hollow_with_a_door_you_can_walk_through() {
+        let plan = town();
+        let map = block_map(&plan);
+        for b in &plan.buildings {
+            let inside = ((b.x0() + b.x1()) / 2, TOWN_GROUND + 1, (b.z0 + b.z1) / 2);
+            assert_eq!(block_at(&map, inside), 0, "{} is not hollow", b.name);
+            for cell in b.door_cells() {
+                assert_eq!(block_at(&map, cell), 0, "{}'s door is closed", b.name);
+            }
+            // The wall above the door is still wall.
+            assert!(
+                map.contains_key(&(b.front_x(), TOWN_GROUND + 1 + b.door_height, b.door_z)),
+                "{} has no wall over its door",
+                b.name
+            );
+        }
+    }
+
+    #[test]
+    fn every_door_can_be_walked_to_from_the_street() {
+        // The test that stops a town from being a picture: from the south end
+        // of the street, on foot, at ground level, every doorstep is
+        // reachable without jumping.
+        let plan = town();
+        let map = block_map(&plan);
+        let solid = |x: i32, y: i32, z: i32| map.get(&(x, y, z)).copied().unwrap_or(0) != 0;
+        let walkable = |x: i32, z: i32| {
+            solid(x, TOWN_GROUND, z)
+                && !solid(x, TOWN_GROUND + 1, z)
+                && !solid(x, TOWN_GROUND + 2, z)
+        };
+        let start = (STREET_X0 + 2, STREET_Z0);
+        assert!(
+            walkable(start.0, start.1),
+            "the street's south end is not walkable"
+        );
+
+        let mut seen: HashSet<(i32, i32)> = HashSet::new();
+        let mut queue: VecDeque<(i32, i32)> = VecDeque::new();
+        seen.insert(start);
+        queue.push_back(start);
+        while let Some((x, z)) = queue.pop_front() {
+            for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                let (nx, nz) = (x + dx, z + dz);
+                if !(PAD_X0..=PAD_X1).contains(&nx) || !(PAD_Z0..=PAD_Z1).contains(&nz) {
+                    continue;
+                }
+                if seen.contains(&(nx, nz)) || !walkable(nx, nz) {
+                    continue;
+                }
+                seen.insert((nx, nz));
+                queue.push_back((nx, nz));
+            }
+        }
+        for b in &plan.buildings {
+            let (dx, _, dz) = b.doorstep();
+            assert!(
+                seen.contains(&(dx, dz)),
+                "the doorstep of {} is not reachable on foot",
+                b.name
+            );
+            // And through the door, into the building.
+            let (fx, _, fz) = b.door_cells()[0];
+            assert!(seen.contains(&(fx, fz)), "you cannot walk into {}", b.name);
+        }
+        // The water tower's foot is reachable too: it closes the street, so
+        // the street has to arrive at it.
+        let tower = plan.tower.expect("the town has a water tower");
+        assert!(
+            seen.contains(&(tower.x0, tower.z0 - 1)),
+            "the street does not reach the water tower"
+        );
+    }
+
+    #[test]
+    fn every_porch_stands_against_its_own_building() {
+        let plan = town();
+        for b in &plan.buildings {
+            if !b.porch {
+                continue;
+            }
+            let out = b.side.outward() as f32;
+            let front = b.front_x() as f32;
+            // The porch must be on *this* building's side of the street:
+            // the two rows' porches overlap in z, so picking the longest
+            // roof in the building's z-range can pick the neighbour's.
+            let midline = (STREET_X0 + STREET_X1) as f32 * 0.5;
+            let on_this_side = |bx: &DetailBox| match b.side {
+                Side::West => bx.centre[0] < midline,
+                Side::East => bx.centre[0] > midline,
+            };
+            let roof = plan
+                .boxes
+                .iter()
+                .filter(|bx| {
+                    let z = bx.centre[2];
+                    z > b.z0 as f32
+                        && z < b.z1 as f32 + 1.0
+                        && (bx.centre[1] - (TOWN_GROUND + 4) as f32).abs() < 0.2
+                        && bx.size[0] > 1.5
+                        && on_this_side(bx)
+                })
+                .max_by(|a, c| a.size[2].partial_cmp(&c.size[2]).unwrap())
+                .unwrap_or_else(|| panic!("{} has a porch with no roof", b.name));
+            // The porch roof starts at the front wall and reaches the kerb.
+            let inner = roof.centre[0] - roof.size[0] * 0.5;
+            let outer = roof.centre[0] + roof.size[0] * 0.5;
+            let (near, far) = if out > 0.0 {
+                (inner, outer)
+            } else {
+                (outer, inner)
+            };
+            assert!(
+                (near - (front + out)).abs() < 0.01,
+                "{}'s porch does not touch its own wall",
+                b.name
+            );
+            assert!(
+                (far - (front + out * 3.0)).abs() < 0.01,
+                "{}'s porch does not reach the kerb",
+                b.name
+            );
+            // And it spans its own building, not the neighbour's.
+            assert!(roof.centre[2] - roof.size[2] * 0.5 >= b.z0 as f32 - 0.4);
+            assert!(roof.centre[2] + roof.size[2] * 0.5 <= b.z1 as f32 + 1.4);
+        }
+    }
+
+    #[test]
+    fn a_hitching_rail_stands_at_the_kerb_in_front_of_a_building() {
+        let plan = town();
+        assert!(plan.hitching.len() >= 2, "the town has no hitching rail");
+        for h in &plan.hitching {
+            let building = plan
+                .buildings
+                .iter()
+                .find(|b| b.name == h.building)
+                .unwrap_or_else(|| panic!("the rail at {} names no building", h.z0));
+            // At the kerb: on the road's edge, not on the walk and not in
+            // the middle of the road.
+            let on_road = h.x >= STREET_X0 as f32 && h.x <= STREET_X1 as f32 + 1.0;
+            assert!(on_road, "the rail is not at the kerb");
+            // In front of its building.
+            assert!(
+                h.z0 >= building.z0 as f32 && h.z1 <= building.z1 as f32 + 1.0,
+                "the rail for {} is not in front of it",
+                building.name
+            );
+            // And the rail itself is a box that spans its two posts.
+            // Both rails on a side stand at the same x, so the bar has to be
+            // found by its z as well or the saloon's bar answers for the
+            // general store's.
+            let rail = plan
+                .boxes
+                .iter()
+                .find(|bx| {
+                    (bx.centre[0] - h.x).abs() < 0.01
+                        && bx.size[2] > (h.z1 - h.z0)
+                        && (bx.centre[1] - (TOWN_GROUND + 2) as f32).abs() < 0.5
+                        && bx.centre[2] > h.z0 - 1.0
+                        && bx.centre[2] < h.z1 + 1.0
+                })
+                .expect("the rail has no bar");
+            assert!(
+                (rail.centre[2] - (h.z0 + h.z1) * 0.5).abs() < 0.01,
+                "the bar for {} runs z {:.2}..{:.2}, but its posts stand at {} and {}",
+                building.name,
+                rail.centre[2] - rail.size[2] * 0.5,
+                rail.centre[2] + rail.size[2] * 0.5,
+                h.z0,
+                h.z1
+            );
+        }
+    }
+
+    #[test]
+    fn the_telegraph_line_is_continuous() {
+        let plan = town();
+        // One wire per insulator per span, and every span is closed: the
+        // wire that leaves a pole arrives at the next one.
+        assert_eq!(plan.wires.len(), (POLES.len() - 1) * 2);
+        for pair in POLES.windows(2) {
+            let (za, zb) = (pair[0] as f32 + 0.5, pair[1] as f32 + 0.5);
+            for dx in [-0.42f32, 0.42] {
+                assert!(
+                    plan.wires
+                        .iter()
+                        .any(|w| (w.0 - (POLE_X + dx)).abs() < 1e-4 && w.2 == za && w.3 == zb),
+                    "the line breaks between {za} and {zb}"
+                );
+            }
+        }
+        // The line runs the whole street, and leaves town at both ends.
+        assert!(POLES.first().unwrap() < &STREET_Z0);
+        assert!(POLES.last().unwrap() > &STREET_Z1);
+        // The poles stand on the boardwalk, clear of the front line.
+        for z in POLES {
+            let pole = plan
+                .boxes
+                .iter()
+                .find(|bx| {
+                    (bx.centre[0] - POLE_X).abs() < 0.01
+                        && (bx.centre[2] - (z as f32 + 0.5)).abs() < 0.01
+                        && bx.size[1] > 5.0
+                })
+                .unwrap_or_else(|| panic!("no pole at z={z}"));
+            assert!(pole.centre[0] - pole.size[0] * 0.5 >= WEST_FRONT as f32 + 1.0 - 1e-4);
+        }
+    }
+
+    #[test]
+    fn the_water_tower_stands_at_the_end_of_the_street() {
+        let plan = town();
+        let t = plan.tower.expect("the town has a water tower");
+        // It closes the street: directly north of the road's north end.
+        assert_eq!(t.z0, STREET_Z1 + 1);
+        assert!(t.x0 <= STREET_X0 && t.x1 >= STREET_X0);
+        // The tank is blocks, above the legs.
+        let map = block_map(&plan);
+        let plank = block_id("plank");
+        for x in t.x0..=t.x1 {
+            for z in t.z0..=t.z1 {
+                assert_eq!(map.get(&(x, t.tank_top, z)), Some(&plank));
+                // And the space under the tank is open, so you can walk under
+                // it and see the legs.
+                assert_eq!(map.get(&(x, TOWN_GROUND + 2, z)), None);
+            }
+        }
+        // Four legs reach the ground.
+        let legs = plan
+            .boxes
+            .iter()
+            .filter(|bx| {
+                bx.centre[0] >= t.x0 as f32
+                    && bx.centre[0] <= t.x1 as f32 + 1.0
+                    && bx.centre[2] >= t.z0 as f32
+                    && bx.centre[2] <= t.z1 as f32 + 1.0
+                    && bx.size[1] > 6.0
+            })
+            .count();
+        assert_eq!(legs, 4, "the tower stands on {legs} legs");
+    }
+
+    #[test]
+    fn a_box_belongs_to_exactly_one_chunk() {
+        // A box drawn twice z-fights; a box drawn never is a missing prop.
+        // The chunk that owns a box is the one holding its centre, so this
+        // counts them the way the world does.
+        let plan = town();
+        let mut total = 0;
+        for cx in 0..4 {
+            for cz in -1..7 {
+                let x0 = cx * 16;
+                let z0 = cz * 16;
+                total += plan.boxes_in(x0, x0 + 15, z0, z0 + 15).count();
+            }
+        }
+        assert_eq!(total, plan.boxes.len());
+    }
+
+    #[test]
+    fn the_town_fits_on_its_pad() {
+        let plan = town();
+        for p in &plan.blocks {
+            assert!(
+                p.x >= PAD_X0 && p.x <= PAD_X1 && p.z >= PAD_Z0 && p.z <= PAD_Z1,
+                "a block at {},{},{} is off the pad",
+                p.x,
+                p.y,
+                p.z
+            );
+            assert!(p.y > 0 && p.y < 200, "a block at height {}", p.y);
+        }
+        for b in &plan.boxes {
+            let (x, z) = (b.centre[0], b.centre[2]);
+            assert!(
+                x >= PAD_X0 as f32
+                    && x <= PAD_X1 as f32 + 1.0
+                    && z >= PAD_Z0 as f32
+                    && z <= PAD_Z1 as f32 + 1.0,
+                "a box at {x},{z} is off the pad"
+            );
+        }
+    }
+
+    #[test]
+    fn nothing_in_the_town_hangs_in_the_air() {
+        // Every block of the town is connected to the ground through the
+        // town's own blocks, or stands on one of the town's boxes (the
+        // water tank stands on its legs). A floating wall is the classic
+        // failure of a hand-authored plan, and a roof over a hollow room
+        // is *not* one — which is why this is a flood fill from the ground
+        // rather than "is there something directly underneath".
+        let plan = town();
+        let map = block_map(&plan);
+        let solid: HashSet<(i32, i32, i32)> = map
+            .iter()
+            .filter(|(_, block)| **block != 0)
+            .map(|(cell, _)| *cell)
+            .collect();
+
+        // A box holds a block up when the box's top face is the block's
+        // underside and the box's footprint overlaps the block's.
+        let held_by_box = |x: i32, y: i32, z: i32| {
+            plan.boxes.iter().any(|b| {
+                let top = b.centre[1] + b.size[1] * 0.5;
+                (top - y as f32).abs() < 0.05
+                    && b.centre[0] + b.size[0] * 0.5 > x as f32
+                    && b.centre[0] - b.size[0] * 0.5 < x as f32 + 1.0
+                    && b.centre[2] + b.size[2] * 0.5 > z as f32
+                    && b.centre[2] - b.size[2] * 0.5 < z as f32 + 1.0
+            })
+        };
+
+        let mut seen: HashSet<(i32, i32, i32)> = HashSet::new();
+        let mut queue: VecDeque<(i32, i32, i32)> = VecDeque::new();
+        for &(x, y, z) in &solid {
+            if y == TOWN_GROUND || held_by_box(x, y, z) {
+                seen.insert((x, y, z));
+                queue.push_back((x, y, z));
+            }
+        }
+        while let Some((x, y, z)) = queue.pop_front() {
+            for (dx, dy, dz) in [
+                (1, 0, 0),
+                (-1, 0, 0),
+                (0, 1, 0),
+                (0, -1, 0),
+                (0, 0, 1),
+                (0, 0, -1),
+            ] {
+                let next = (x + dx, y + dy, z + dz);
+                if solid.contains(&next) && seen.insert(next) {
+                    queue.push_back(next);
+                }
+            }
+        }
+
+        let floating: Vec<&(i32, i32, i32)> = solid.iter().filter(|c| !seen.contains(*c)).collect();
+        assert!(
+            floating.is_empty(),
+            "{} of the town's {} blocks float, e.g. {:?}",
+            floating.len(),
+            solid.len(),
+            &floating[..floating.len().min(5)]
+        );
+    }
+}

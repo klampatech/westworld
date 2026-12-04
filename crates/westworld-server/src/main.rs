@@ -63,6 +63,8 @@ const SETTLE_TICKS: usize = 120;
 
 struct AppState {
     world: Mutex<World>,
+    /// Where a joining player starts, when `--spawn` said so.
+    spawn: Option<(i32, i32)>,
     /// `None` when the server was started with `--no-world`.
     file: Mutex<Option<WorldFile>>,
     edits: Mutex<EditLog>,
@@ -120,12 +122,29 @@ async fn main() {
     let root = flag(&args, "--root").unwrap_or_else(|| ".".to_string());
     let release = !args.iter().any(|a| a == "--debug-client");
     let persist = !args.iter().any(|a| a == "--no-world");
+    // `--no-town` takes the town off the country: the negative control for
+    // every picture of the town (D38). The same seed, the same camera, and no
+    // street — so a picture that still shows a street proves nothing.
+    let town = !args.iter().any(|a| a == "--no-town");
+    // `--spawn x,z` puts every joining player on one column instead of the
+    // world's own spawn point. The server owns the player (D30), so a proof
+    // that needs a camera somewhere cannot move the client and hope it
+    // stays: it asks the server to start the body there. The y is the
+    // ground's own, so the body is placed standing rather than dropped.
+    let spawn_override: Option<(i32, i32)> = flag(&args, "--spawn").and_then(|s| {
+        let (x, z) = s.split_once(',')?;
+        Some((x.trim().parse().ok()?, z.trim().parse().ok()?))
+    });
     let desync: f32 = flag(&args, "--desync")
         .and_then(|d| d.parse().ok())
         .unwrap_or(0.0);
 
     let root = PathBuf::from(root);
-    let mut world = World::new(WORLD_SEED);
+    let mut world = if town {
+        World::new(WORLD_SEED)
+    } else {
+        World::without_town(WORLD_SEED)
+    };
 
     // The world is a file, not a memory (D35): the generator brings the
     // country back and the log brings the holes back.
@@ -158,6 +177,7 @@ async fn main() {
 
     let state = Arc::new(AppState {
         world: Mutex::new(world),
+        spawn: spawn_override,
         file: Mutex::new(file),
         edits: Mutex::new(EditLog::default()),
         clients: Mutex::new(HashMap::new()),
@@ -216,9 +236,20 @@ async fn main() {
     println!("westworld server on http://localhost:{port}");
     println!("  world seed   {WORLD_SEED}");
     println!(
+        "  town         {}",
+        if town {
+            "on"
+        } else {
+            "off (--no-town): the negative control"
+        }
+    );
+    println!(
         "  client       {}",
         if release { "release" } else { "debug" }
     );
+    if let Some((x, z)) = spawn_override {
+        println!("  spawn        {x},{z} (--spawn): every player starts on that column");
+    }
     axum::serve(listener, app).await.expect("the server runs");
 }
 
@@ -284,7 +315,13 @@ async fn join(State(state): State<Arc<AppState>>) -> Response {
     let id = new_client_id(&state);
     let position = {
         let mut world = state.world.lock().expect("the world lock is not poisoned");
-        let spawn = world.spawn();
+        let spawn = match state.spawn {
+            Some((x, z)) => {
+                let ground = world.ground_height(x, z);
+                [x as f64 + 0.5, ground as f64 + 1.0, z as f64 + 0.5]
+            }
+            None => world.spawn(),
+        };
         let spawn = [spawn[0] as f32, spawn[1] as f32, spawn[2] as f32];
         let mut session = Session::new(&mut world, spawn);
         // The server owns the player, so the position it publishes is one the

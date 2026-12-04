@@ -8,8 +8,10 @@
 pub mod landform;
 pub mod noise;
 pub mod region;
+pub mod town;
 pub mod world;
 
-pub use landform::{Column, ColumnKind, Feature, FeatureKind, Landform, Tree};
+pub use landform::{Column, ColumnKind, Feature, FeatureKind, Landform, Pad, Tree};
 pub use region::Region;
+pub use town::{Building, HitchingPost, Side, Town, TownPlan, TOWN_GROUND};
 pub use world::World;

@@ -8,10 +8,11 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use westworld_core::{block_id, BlockId, Chunk, EditRecord, CHUNK_H, CHUNK_W};
+use westworld_core::{block_id, BlockId, Chunk, DetailBox, EditRecord, CHUNK_H, CHUNK_W};
 
-use crate::landform::{Column, ColumnKind, Landform, TREE_CELL, TREE_REACH};
+use crate::landform::{Column, ColumnKind, Landform, Pad, TREE_CELL, TREE_REACH};
 use crate::region::Region;
+use crate::town::{Town, PAD_MARGIN, PAD_X0, PAD_X1, PAD_Z0, PAD_Z1, TOWN_GROUND};
 
 /// How many chunks' blocks and finished chunks are kept before the oldest
 /// are dropped. A player walking in one direction must not grow the server's
@@ -21,6 +22,10 @@ const CACHE_LIMIT: usize = 512;
 /// The generated world.
 pub struct World {
     landform: Landform,
+    /// The town, when there is one. The town is part of the generator
+    /// (D35): it comes back with the country, and the edit log only has to
+    /// remember what a player changed.
+    town: Option<Town>,
     blocks: HashMap<(i32, i32), Arc<Vec<BlockId>>>,
     chunks: HashMap<(i32, i32), Arc<Chunk>>,
     /// Insertion order, so the oldest entry is the one dropped.
@@ -32,13 +37,78 @@ pub struct World {
 
 impl World {
     pub fn new(seed: u64) -> Self {
+        let mut world = Self::empty(seed);
+        world.set_town(true);
+        world
+    }
+
+    /// A world with no town on it: the negative control for every picture
+    /// of the town (`--no-town`, D38).
+    pub fn without_town(seed: u64) -> Self {
+        Self::empty(seed)
+    }
+
+    fn empty(seed: u64) -> Self {
         Self {
             landform: Landform::new(seed),
+            town: None,
             blocks: HashMap::new(),
             chunks: HashMap::new(),
             order: Vec::new(),
             edits: HashMap::new(),
         }
+    }
+
+    /// Put the town on the country, or take it off again. Taking it off
+    /// takes the pad with it, so the ground goes back to what the landform
+    /// says it is.
+    pub fn set_town(&mut self, enabled: bool) {
+        if enabled {
+            let town = Town::new();
+            self.landform.set_pad(Some(Pad {
+                x0: PAD_X0,
+                x1: PAD_X1,
+                z0: PAD_Z0,
+                z1: PAD_Z1,
+                height: TOWN_GROUND as u32,
+                margin: PAD_MARGIN,
+                surface: block_id("hardpan"),
+            }));
+            self.town = Some(town);
+        } else {
+            self.landform.set_pad(None);
+            self.town = None;
+        }
+        // Everything that was generated was generated with the other answer.
+        self.blocks.clear();
+        self.chunks.clear();
+        self.order.clear();
+    }
+
+    pub fn has_town(&self) -> bool {
+        self.town.is_some()
+    }
+
+    /// The town's plan, for the tests that hold it to its own rules.
+    pub fn town(&self) -> Option<&crate::town::TownPlan> {
+        self.town.as_ref().map(Town::plan)
+    }
+
+    /// The detail boxes of one chunk: the props whose centre falls inside
+    /// it. A box belongs to exactly one chunk, so a seam never draws a prop
+    /// twice and never loses one.
+    pub fn chunk_boxes(&self, cx: i32, cz: i32) -> Arc<Vec<DetailBox>> {
+        let Some(town) = &self.town else {
+            return Arc::new(Vec::new());
+        };
+        let x0 = cx * CHUNK_W as i32;
+        let z0 = cz * CHUNK_W as i32;
+        Arc::new(
+            town.plan()
+                .boxes_in(x0, x0 + CHUNK_W as i32 - 1, z0, z0 + CHUNK_W as i32 - 1)
+                .copied()
+                .collect(),
+        )
     }
 
     pub fn seed(&self) -> u64 {
@@ -178,6 +248,23 @@ impl World {
             }
         }
 
+        // The town, on top of the country and under the edits: a player can
+        // dig a hole in the boardwalk, and the hole is what the log
+        // remembers.
+        if let Some(town) = &self.town {
+            for p in town
+                .plan()
+                .blocks_in(x0, x0 + CHUNK_W as i32 - 1, z0, z0 + CHUNK_W as i32 - 1)
+            {
+                if p.y < 0 || p.y as usize >= CHUNK_H {
+                    continue;
+                }
+                let lx = (p.x - x0) as usize;
+                let lz = (p.z - z0) as usize;
+                blocks[(lz * CHUNK_W + lx) * CHUNK_H + p.y as usize] = p.block;
+            }
+        }
+
         // What the players changed, on top of what the generator made.
         if let Some(records) = self.edits.get(&(cx, cz)) {
             for r in records {
@@ -226,6 +313,7 @@ impl World {
         let light = region.sky_light();
 
         let mut chunk = Chunk::empty(cx, cz);
+        chunk.boxes = self.chunk_boxes(cx, cz).as_ref().clone();
         for lz in 0..CHUNK_W {
             for lx in 0..CHUNK_W {
                 let ox = CHUNK_W + lx;
@@ -350,9 +438,224 @@ fn place_tree(blocks: &mut [BlockId], x0: i32, z0: i32, tree: &crate::landform::
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::town::{STREET_X0, WALK_W0};
     use westworld_core::{block_id, is_opaque, is_solid, wire::cell_index};
 
+    // ---- the town, as the generator puts it into the world ---------------
+
+    /// Every chunk the town touches.
+    fn town_chunks() -> Vec<(i32, i32)> {
+        let mut out = Vec::new();
+        for cx in (PAD_X0.div_euclid(16))..=(PAD_X1.div_euclid(16)) {
+            for cz in (PAD_Z0.div_euclid(16))..=(PAD_Z1.div_euclid(16)) {
+                out.push((cx, cz));
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn the_pad_is_level_and_the_town_stands_on_it() {
+        let mut w = World::new(SEED);
+        assert!(w.has_town());
+        for z in PAD_Z0..=PAD_Z1 {
+            for x in PAD_X0..=PAD_X1 {
+                let col = w.landform().column(x, z);
+                assert_eq!(
+                    col.top, TOWN_GROUND as u32,
+                    "the pad is not level at {x},{z}: {}",
+                    col.top
+                );
+                assert_eq!(col.kind, ColumnKind::Plain);
+            }
+        }
+        // And the ground really is the pad's own material where the town
+        // has not laid something else.
+        let hardpan = block_id("hardpan");
+        assert_eq!(w.block_at(PAD_X0, TOWN_GROUND, PAD_Z0), hardpan);
+    }
+
+    #[test]
+    fn the_ground_eases_into_the_pad_instead_of_stepping() {
+        // A pad that is a cliff is a town on a shelf. Across the margin the
+        // ground may never step by more than one block.
+        let mut w = World::new(SEED);
+        for z in (PAD_Z0 - PAD_MARGIN - 2)..=(PAD_Z1 + PAD_MARGIN + 2) {
+            for x in (PAD_X0 - PAD_MARGIN - 2)..=(PAD_X1 + PAD_MARGIN + 2) {
+                let a = w.landform().column(x, z).top;
+                let b = w.landform().column(x + 1, z).top;
+                let c = w.landform().column(x, z + 1).top;
+                assert!(
+                    a.abs_diff(b) <= 1 && a.abs_diff(c) <= 1,
+                    "the ground steps {a}->{b}/{c} beside the pad at {x},{z}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn no_tree_grows_through_the_town() {
+        let mut w = World::new(SEED);
+        for gx in -20..20 {
+            for gz in -20..20 {
+                let Some(tree) = w.landform().tree_in_cell(gx, gz) else {
+                    continue;
+                };
+                let inside = tree.x >= PAD_X0 - PAD_MARGIN
+                    && tree.x <= PAD_X1 + PAD_MARGIN
+                    && tree.z >= PAD_Z0 - PAD_MARGIN
+                    && tree.z <= PAD_Z1 + PAD_MARGIN;
+                assert!(
+                    !inside,
+                    "a juniper grows in the town at {},{}",
+                    tree.x, tree.z
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_chunks_carry_exactly_the_town_the_plan_describes() {
+        // The seam test for the town: what a chunk holds is what the plan
+        // says falls inside that chunk, whichever chunk asks. A generator
+        // that is chunk-local would put a wall on one side of a border only.
+        //
+        // The plan is a *list* of placements, and a later placement wins —
+        // the door is a hole cut in a wall that was laid first. So the
+        // chunk is compared against the plan's effective block for the
+        // cell, not against each record in turn.
+        let mut w = World::new(SEED);
+        let plan = w.town().expect("the world has a town").clone();
+        let mut placed: std::collections::HashSet<(i32, i32, i32)> =
+            std::collections::HashSet::new();
+        for (cx, cz) in town_chunks() {
+            let blocks = w.blocks(cx, cz);
+            let x0 = cx * CHUNK_W as i32;
+            let z0 = cz * CHUNK_W as i32;
+            for p in plan.blocks_in(x0, x0 + 15, z0, z0 + 15) {
+                let want = plan
+                    .block_at(p.x, p.y, p.z)
+                    .expect("a placed cell has an effective block");
+                let got = blocks[((p.z - z0) as usize * CHUNK_W + (p.x - x0) as usize) * CHUNK_H
+                    + p.y as usize];
+                assert_eq!(
+                    got, want,
+                    "the chunk {cx},{cz} does not hold the town's block at {},{},{}",
+                    p.x, p.y, p.z
+                );
+                placed.insert((p.x, p.y, p.z));
+            }
+        }
+        let every: std::collections::HashSet<(i32, i32, i32)> =
+            plan.blocks.iter().map(|p| (p.x, p.y, p.z)).collect();
+        assert_eq!(placed, every, "some of the town fell outside every chunk");
+    }
+
+    #[test]
+    fn every_prop_is_delivered_exactly_once() {
+        let mut w = World::new(SEED);
+        let plan = w.town().expect("the world has a town").clone();
+        let mut delivered = 0;
+        for (cx, cz) in town_chunks() {
+            delivered += w.chunk_boxes(cx, cz).len();
+            assert_eq!(
+                w.chunk(cx, cz).boxes.len(),
+                w.chunk_boxes(cx, cz).len(),
+                "the chunk {cx},{cz} does not carry its own props"
+            );
+        }
+        assert_eq!(
+            delivered,
+            plan.boxes.len(),
+            "a prop was delivered twice or not at all"
+        );
+    }
+
+    #[test]
+    fn a_building_casts_a_shadow_on_its_own_interior() {
+        // The roof is why the inside of a building is not the inside of a
+        // box of sunlight: the light under it is darker than the light in
+        // the street.
+        let mut w = World::new(SEED);
+        let plan = w.town().expect("the world has a town").clone();
+        let saloon = plan
+            .buildings
+            .iter()
+            .find(|b| b.name == "saloon")
+            .expect("the town has a saloon");
+        let (cx, cz) = (
+            ((saloon.x0() + saloon.x1()) / 2).div_euclid(16),
+            ((saloon.z0 + saloon.z1) / 2).div_euclid(16),
+        );
+        let chunk = w.chunk(cx, cz);
+        let lx = ((saloon.x0() + saloon.x1()) / 2).rem_euclid(16) as usize;
+        let lz = ((saloon.z0 + saloon.z1) / 2).rem_euclid(16) as usize;
+        let inside = chunk.light_at(lx, (TOWN_GROUND + 1) as usize, lz);
+        let street = chunk.light_at(
+            (STREET_X0 + 2).rem_euclid(16) as usize,
+            (TOWN_GROUND + 2) as usize,
+            (saloon.door_z).rem_euclid(16) as usize,
+        );
+        assert!(
+            inside < street,
+            "the saloon's interior is as bright as the street"
+        );
+        assert_eq!(street, 15, "the street is not open to the sky");
+    }
+
+    #[test]
+    fn a_world_without_a_town_has_no_town_in_it() {
+        // The negative control: the same seed, the same camera, no town.
+        let mut with = World::new(SEED);
+        let mut without = World::without_town(SEED);
+        assert!(!without.has_town());
+        let plan = with.town().expect("a town").clone();
+        for p in plan.blocks.iter().filter(|p| p.block != 0) {
+            assert_ne!(
+                without.block_at(p.x, p.y, p.z),
+                p.block,
+                "the town is in a world that was asked not to have one"
+            );
+        }
+        assert!(without.chunk_boxes(2, 2).is_empty());
+        // And the ground is the country's own again, not the pad's.
+        let natural = without.landform().column(PAD_X0 + 4, PAD_Z0 + 4).top;
+        let padded = with.landform().column(PAD_X0 + 4, PAD_Z0 + 4).top;
+        assert_eq!(padded, TOWN_GROUND as u32);
+        assert_ne!(natural, padded, "the pad did not change the ground at all");
+    }
+
+    #[test]
+    fn an_edit_to_the_town_survives_a_rebuild() {
+        // A player may dig up the boardwalk. The town is the generator; the
+        // hole is the log (D35).
+        let mut w = World::new(SEED);
+        let x = WALK_W0;
+        let z = 20;
+        assert_eq!(w.block_at(x, TOWN_GROUND, z), block_id("plank"));
+        w.apply_edit(x, TOWN_GROUND, z, 0);
+        assert_eq!(w.block_at(x, TOWN_GROUND, z), 0);
+        let mut other = World::new(SEED);
+        other.apply_edits(&[EditRecord {
+            x,
+            y: TOWN_GROUND as u16,
+            z,
+            block: 0,
+        }]);
+        assert_eq!(other.block_at(x, TOWN_GROUND, z), 0);
+    }
+
+    // ---- the country ----------------------------------------------------
+
     const SEED: u64 = westworld_core::DEFAULT_SEED;
+
+    /// Is this column inside the town's pad? The town lays its own street,
+    /// boardwalks, floors and walls on the pad, so the country's rules about
+    /// what the ground is made of and what may stand on it do not hold
+    /// there. The country tests skip it; the town's own tests cover it.
+    fn on_the_pad(x: i32, z: i32) -> bool {
+        (PAD_X0..=PAD_X1).contains(&x) && (PAD_Z0..=PAD_Z1).contains(&z)
+    }
 
     #[test]
     fn a_chunk_is_the_same_every_time_it_is_asked_for() {
@@ -389,6 +692,12 @@ mod tests {
                     let col_b = w.landform().column(x_b, z);
                     assert!(is_solid(from_a[col_a.top as usize]));
                     assert!(is_solid(from_b[col_b.top as usize]));
+                    if on_the_pad(x_a, z) || on_the_pad(x_b, z) {
+                        // The town's own ground: solid, but the town's
+                        // street and floors are laid over the pad's
+                        // surface and buildings stand on it.
+                        continue;
+                    }
                     assert_eq!(from_a[col_a.top as usize], col_a.surface);
                     assert_eq!(from_b[col_b.top as usize], col_b.surface);
                     // And the block above the ground is air or part of a
@@ -422,6 +731,9 @@ mod tests {
                     let z = cz * CHUNK_W as i32 + lz as i32;
                     let ca = w.landform().column(x_a, z);
                     let cb = w.landform().column(x_b, z);
+                    if on_the_pad(x_a, z) || on_the_pad(x_b, z) {
+                        continue;
+                    }
                     if ca.kind != ColumnKind::Plain || cb.kind != ColumnKind::Plain {
                         continue;
                     }

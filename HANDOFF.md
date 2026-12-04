@@ -5,6 +5,64 @@ where the build actually is.
 
 ---
 
+## 2026-12-03 — The western town (D46)
+
+- **What landed.** `crates/westworld-world/src/town.rs` — the town, hand-
+  authored on a street axis: one street running north, **nine buildings** on
+  two rows with every street-facing wall on a shared front line
+  (`WEST_FRONT`/`EAST_FRONT`), boardwalks both sides, **four hitching
+  rails** at the kerb, a water tower closing the north end, a **nine-pole,
+  sixteen-wire** telegraph line that leaves town at both ends, a church
+  steeple, a corral, a wagon, barrels, crates and street lamps. It is
+  **4,254 block placements over 4,035 cells and 190 detail boxes**. The
+  generator levels a **29x101 pad** at y=63 and eases the country into it
+  over six blocks, so the town is part of the generator and not an edit the
+  log has to remember (D35); a test asserts the ground never steps by more
+  than one block across the whole margin. The server gained `--no-town`
+  (the negative control) and `--spawn x,z` (the server places the proof's
+  camera, because the server owns the player — a client that teleports
+  itself is corrected straight back).
+- **What was verified, and how.** `cargo test --workspace` — **249 tests, 0
+  failures** (was 229); `cargo clippy --workspace --all-targets -- -D
+  warnings` — clean; `cargo fmt --all -- --check` — clean; `cargo build
+  --release` — clean; `tools/build-wasm.sh` produces a **2,392,954-byte**
+  module and a 35,322-byte `client.js`. In a headless Chromium at 1280x720,
+  **four cameras**, each photographed twice — with the town and with
+  `--no-town`: the approach at the street's south mouth, the middle of the
+  road, the north end looking back south, and the world's own spawn point.
+  With the town the frame is **10,978 to 14,156 triangles** at **30 to 46
+  fps** under software rendering; the controls are **9,362 to 9,884
+  triangles** and show the same camera with no street, no buildings and no
+  tower. The pictures are `docs/proofs/town-*.png`; the harness is
+  `tools/proofs/town.sh` and `tools/proofs/town.py`.
+- **Four real defects the tests caught, all of them silent.** `Town::new`
+  built every building and **never recorded it in the plan**, so all six
+  building tests had been passing against an empty list; the seam test
+  compared a chunk against **each placement in turn** rather than the
+  plan's effective block, so a door (a hole cut in a wall laid first) read
+  as a missing block; the "nothing floats" test demanded something
+  directly under every block, which a roof over a hollow room cannot
+  satisfy — it is now a flood fill from the ground, with the water tank's
+  legs counted as support; and the porch and hitching-rail tests picked
+  their box by z alone, so the **east row's porch answered for the west
+  row's** and the saloon's rail answered for the general store's.
+- **What is NOT verified.** Nothing here was done by a human with a mouse.
+  The town was **looked at in screenshots only** — no one has walked it, so
+  "reads as a western town" is a judgement from four still frames and not
+  from a person standing in the street. The control cameras are **not at
+  the same height** as the town cameras: the pad levels the ground to 63
+  where the natural ground is 62 or 64, so the control eye is up to two
+  blocks off (the approach control is 2 higher, the north-end control 1
+  lower, the middle-of-the-road control identical). The town is **one
+  hand-authored town**: it does not vary with the seed, which is D31's own
+  order. It is **invisible from more than about 24 blocks away** — the
+  client keeps a square of chunks of radius 2 (D28), so from thirty blocks
+  out the town is not streamed at all; that is the streaming radius's
+  business, not the town's. There is still no horse, no NPC, no sound, no
+  inventory, and no second client drawing the first one's body.
+- **Not done on purpose.** No `.github/workflows/` — the pushing identity
+  cannot write workflow files, so CI is Kyle's to wire.
+
 ## 2026-12-03 — The server owns the player (D30, D44)
 
 - **What landed.** Each client has a `Session` on the server holding the
@@ -123,18 +181,23 @@ where the build actually is.
 
 ## THE ONE NEXT TASK
 
-**Phase 0, item 6: the western town (D31/D36/D37).**
+**Phase 0, item 7: ride a horse.**
 
-Concretely: the town is the highest-risk item in the project and the spec's
-own failure condition is that it reads as noise. Build the hand-authored
-town on a street axis — shopfronts fronting it, boardwalks, a hitching
-post, a water tower, a telegraph line — as boxes described as data, with a
-native test for each relationship that can drift (front line, walk reach,
-porch against its own building), and a browser proof that shows the street
-from the spawn approach and from the middle of the road. Add
-`--no-town` so the same camera can be photographed with the town taken away,
-which is the negative control. Do **not** write a generator: D31's order is
-the town by hand first.
+Concretely: a horse is an entity the **server** owns and the client draws —
+the same rule as the player (D30), not a client-side prop. It needs a body
+in `westworld-sim` (so the client predicts mounting and riding with the same
+physics the server runs, D12), a mesh built from data (D36 boxes, or
+whatever **D21** requires of a character — read it before choosing), a
+model file that is generated and not painted (D18), a way to mount and
+dismount that the server decides, and a ride that is faster than walking
+and stops at the foot of a step like the player's does. The town already
+has four hitching rails, so the horse has somewhere to be: put one in front
+of the saloon and prove a browser can walk up to it, mount, ride down the
+street and dismount. Prove it the way the town was proved — a picture, and
+a negative control with the horse taken away.
+
+Read **D21** first. The character requirement is the one place the spec
+allows a model to be more than boxes, and a horse is a character.
 
 ## THE ONE NEXT TASK (superseded)
 
@@ -166,20 +229,25 @@ edit log (D35) comes with it, so the holes survive a restart.
 
 ## CURRENT STATE
 
-**2026-12-03 — The server owns the world and the player. The client draws
-the country and follows the server's answer for its own body.**
+**2026-12-03 — The server owns the world, the player and the town. The
+client draws the country and follows the server's answer for its own body.**
 
 The `westworld` clean-room rebuild has a workspace that builds, a server that
 serves, and a browser client that meshes and draws mesa country streamed from
 the server, breaks and places blocks through it, and reconciles its predicted
-body against the server's authoritative one. See the entries above for what
-was measured.
+body against the server's authoritative one. On the country stands a
+hand-authored western town — a street, two rows of buildings fronting it,
+hitching rails, a water tower and a telegraph line — placed by the generator
+and not remembered by the edit log. See the entries above for what was
+measured.
 
-The Phase 0 checklist in `docs/SPEC.md` § 8 has three boxes ticked — the
+The Phase 0 checklist in `docs/SPEC.md` § 8 has **four** boxes ticked — the
 world renders in a browser, the world is bigger than one chunk with the seam
-lit across it, and break/place with persistence. The architecture check is
-**half** measured: the server owns the player, and a second tab does not yet
-draw the first one's body. Everything else is unticked.
+lit across it, break/place with persistence, and the town. Still unticked:
+walk/sprint/jump/mouse look (proved in pieces, but not by a human with a
+mouse), the horse, the NPC, and the headless full loop. The architecture
+check is **half** measured: the server owns the player, and a second tab
+does not yet draw the first one's body.
 
 | | |
 |---|---|
@@ -188,8 +256,9 @@ draw the first one's body. Everything else is unticked.
 | Canonical spec | `docs/SPEC.md` |
 | Phase | 0 — the proof |
 | Crates | `westworld-core`, `-world`, `-sim`, `-server`, `-client`, `tools/asset-gen` |
-| Tests | 229, all passing |
+| Tests | 249, all passing |
 | Dev server | `./target/release/westworld-server --port 8099` |
+| Proofs | `tools/proofs/*.sh` — each starts its own server on its own port |
 
 ### What the previous session left behind
 
