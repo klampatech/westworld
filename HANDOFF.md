@@ -36,6 +36,16 @@ where the build actually is.
   `spawn_blocking` — an inversion deadlocks under either lock type, so
   that is a blocking-I/O decision of its own, not this fix. No commit to
   `main`; this lands on `feature/phase-0` / PR #1.
+- **Environment left running on this machine (2026-12-04).** The fixed
+  release server runs on **port 8141** (`--spawn 34,30`, log at
+  `/tmp/westworld-8141.log`), and `tailscale serve` points
+  `https://m5.tail1b3795.ts.net:14440` at it for browser testing. The
+  **old, pre-fix** server still runs on **port 8130** — it is a child of
+  the `westworld-loop.sh` build loop and was left alone on purpose. A
+  fresh `cargo build --release` replaces the binary both were started
+  from; the 8130 process keeps running the old inode until it is
+  restarted. `tailscale serve --https=14440 off` removes the proxy when
+  testing is done.
 
 ## 2026-12-04 — One NPC walks a daily schedule (D49, D50)
 
