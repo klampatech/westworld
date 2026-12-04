@@ -1636,6 +1636,49 @@ can disagree about what time it is, which is the whole class of bug D30
 exists to prevent), and a clock that **counts days** — nothing in this slice
 needs a date, and a wrapped `0..24` hour is one less thing to get wrong.
 
+**D51 — 2026-12-04 — The server's locks are taken in one order, always.**
+
+The server holds a dozen mutexes, and two holders that take two of them in
+different orders deadlock the moment their timings interleave — and that is
+what was happening. The sixty-hertz ticker took `sessions` then `world`;
+`/edit` took `world` then `sessions`. A player placing or breaking blocks
+quickly — every click is its own concurrent request, and `/edit` holds
+`world` across an fsync and a chunk rebuild — made the interleave close to
+certain, and the server froze for good: nothing times out on a mutex.
+The same inversion sat in `/entities`, which took `npc` before `clock`
+while the ticker took `clock` before `npc`.
+
+The fix is **one canonical order — `sessions`, `world`, `horses`, `clock`,
+`npc`** — taken by every holder in that order and never in another, with
+the rule written at the ticker so the next lock has an obvious place to
+sit. `/edit` and `/join` now take `sessions` first; `/entities` takes
+`clock` before `npc`. `/mount` and `/dismount` were audited and cannot
+cycle with the ticker (they hold `sessions` first, which the ticker needs
+before anything else), and are left alone.
+
+What it does **not** do: it does not make `/edit` fast. The handler still
+holds the global locks across the edit log's `sync_all()` and the chunk
+rebuild — correct now, but a throughput ceiling waiting for a busy world.
+Moving blocking I/O off the runtime (a `tokio::sync::Mutex`, or
+`spawn_blocking` around the file) is its own decision and is not taken
+here.
+
+Rejected: **one global mutex** (correct, and coarse: an edit would stall
+the tick even when it touched nothing the tick reads); **async-aware
+`tokio::sync::Mutex` as the fix** (it does not fix an inversion — hold-A-
+then-wait-for-B is a deadlock whichever kind of lock it is, it just parks
+a future instead of a thread; it belongs to the blocking-I/O decision
+above, not this one); **detecting and recovering from the deadlock** (two
+holders each waiting on the other are, by definition, waiting for ever —
+there is nothing to time out).
+
+Verified: `cargo test --workspace` — 341 tests, 0 failures; clippy
+`-D warnings` and `fmt --check` clean. Live: a server started and hit with
+**200 concurrent `/edit` requests** in five rounds — the exact storm that
+froze it before — after which `/entities` and `/join` answered instantly,
+and a human placed and broke blocks in a browser through the tailnet URL
+without the server stopping.
+
 **D1 — 2026-12-01 — The deliverable is a game, not an engine.**
 Kyle chose one great western survival crafting game over a reusable voxel
 engine with a western as its proof. The proof *is* the game. Consequence: we

@@ -5,6 +5,38 @@ where the build actually is.
 
 ---
 
+## 2026-12-04 — The server no longer freezes under fast edits (D51)
+
+- **What landed.** Kyle reported the server "crashing" when blocks were
+  placed or removed quickly. It was not crashing: it was **deadlocking**.
+  The sixty-hertz ticker took `sessions` then `world`, while `/edit` (and
+  `/join`) took `world` then `sessions` — the exact inversion, and every
+  click is its own concurrent request with `/edit` holding `world` across
+  an fsync and a chunk rebuild, so fast edits made the interleave close to
+  certain. `/entities` carried a second inversion (`npc` before `clock`
+  against the ticker's `clock` before `npc`). `crates/westworld-server/src/
+  main.rs` now takes the locks in **one canonical order — `sessions`,
+  `world`, `horses`, `clock`, `npc`** — at every acquisition site, with
+  the rule documented at the ticker; `/edit` and `/join` take `sessions`
+  first, `/entities` takes `clock` before `npc`. `/mount`, `/dismount` and
+  `touch_client` were audited and cannot cycle; left alone.
+- **What was verified, and how.** `cargo test --workspace` — **341 tests,
+  0 failures**; clippy `-D warnings` and `fmt --check` clean. Live: the
+  release server started and hit with **200 concurrent `/edit` requests**
+  across five rounds — the storm that froze it before — after which
+  `/entities` and `/join` answered instantly. And a **human played it**:
+  served over the tailnet, blocks placed and broken quickly, no freeze.
+- **What is NOT verified.** No proof script covers the storm — there is no
+  `tools/proofs/` harness that fires concurrent edits at a live server and
+  asserts it stays up; this fix rests on the lock-order argument, the live
+  storm and one human session. **`/edit` is still slow by design**: it
+  holds the global locks across `sync_all()` and a chunk rebuild, which is
+  correct but a throughput ceiling (D51 records the deferral).
+- **Not done on purpose.** No move to `tokio::sync::Mutex` or
+  `spawn_blocking` — an inversion deadlocks under either lock type, so
+  that is a blocking-I/O decision of its own, not this fix. No commit to
+  `main`; this lands on `feature/phase-0` / PR #1.
+
 ## 2026-12-04 — One NPC walks a daily schedule (D49, D50)
 
 - **What landed.** `crates/westworld-server/src/npc.rs` — the townsman is a

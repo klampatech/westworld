@@ -270,6 +270,15 @@ async fn main() {
 
     // The server's own clock: sixty ticks a second, one input per tick, for
     // every session (D30).
+    //
+    // **Lock order.** The locks in `AppState` are always taken in one
+    // order — `sessions`, `world`, `horses`, `clock`, `npc` — by every
+    // holder, including this task. Two tasks that take two locks in
+    // different orders deadlock the moment they interleave, and that is
+    // exactly what happened when blocks were placed quickly: the ticker
+    // held `sessions` and waited for `world`, while `/edit` held `world`
+    // and waited for `sessions`. Nothing timed out; the server simply
+    // stopped.
     let ticker = state.clone();
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(Duration::from_micros(16_667));
@@ -427,7 +436,12 @@ async fn chunk_bin(State(state): State<Arc<AppState>>, Query(q): Query<ChunkQuer
 /// player from the first tick (D30).
 async fn join(State(state): State<Arc<AppState>>) -> Response {
     let id = new_client_id(&state);
+    // `sessions` before `world`: the canonical lock order (see the ticker).
     let position = {
+        let mut sessions = state
+            .sessions
+            .lock()
+            .expect("the sessions lock is not poisoned");
         let mut world = state.world.lock().expect("the world lock is not poisoned");
         let spawn = match state.spawn {
             Some((x, z)) => {
@@ -447,11 +461,7 @@ async fn join(State(state): State<Arc<AppState>>) -> Response {
             session.tick(&mut world);
         }
         let position = session.published(0.0).position;
-        state
-            .sessions
-            .lock()
-            .expect("the sessions lock is not poisoned")
-            .insert(id.clone(), session);
+        sessions.insert(id.clone(), session);
         position
     };
     state
@@ -578,10 +588,16 @@ fn new_client_id(state: &AppState) -> String {
 /// Every horse the server owns, and who is riding it. A second client draws
 /// the first one's horse from this.
 async fn entities(State(state): State<Arc<AppState>>) -> Response {
+    // `horses`, then `clock`, then `npc`: the canonical lock order. This
+    // handler used to take `npc` before `clock`, which is the inversion
+    // that deadlocked it against the ticker whenever a client polled while
+    // the townsman was being ticked.
     let horses = state
         .horses
         .lock()
         .expect("the horses lock is not poisoned");
+    let clock = state.clock.lock().expect("the clock lock is not poisoned");
+    let npc = state.npc.lock().expect("the npc lock is not poisoned");
     let list: Vec<serde_json::Value> = horses
         .all()
         .iter()
@@ -600,7 +616,6 @@ async fn entities(State(state): State<Arc<AppState>>) -> Response {
     // The townsman, and the clock his day is scheduled against. The client
     // draws what it is told (D24) and decides neither where he is nor what
     // time it is.
-    let npc = state.npc.lock().expect("the npc lock is not poisoned");
     let npcs: Vec<serde_json::Value> = npc
         .as_ref()
         .map(|n| {
@@ -617,7 +632,6 @@ async fn entities(State(state): State<Arc<AppState>>) -> Response {
             })]
         })
         .unwrap_or_default();
-    let clock = state.clock.lock().expect("the clock lock is not poisoned");
     (
         [(header::CONTENT_TYPE, "application/json")],
         serde_json::json!({
@@ -802,6 +816,14 @@ async fn edit(State(state): State<Arc<AppState>>, body: Bytes) -> Response {
         return refuse("that is not a block this world has");
     }
 
+    // `sessions` before `world`: the canonical lock order. This handler used
+    // to take `world` first and `sessions` second, which is the exact
+    // inversion that deadlocked the server against the sixty-hertz ticker
+    // the moment a player placed or broke blocks quickly.
+    let mut sessions = state
+        .sessions
+        .lock()
+        .expect("the sessions lock is not poisoned");
     let mut world = state.world.lock().expect("the world lock is not poisoned");
     let current = world.block_at(request.x, request.y, request.z);
     let placing = request.block != 0;
@@ -833,20 +855,15 @@ async fn edit(State(state): State<Arc<AppState>>, body: Bytes) -> Response {
     }
 
     world.apply_edit(record.x, record.y as i32, record.z, record.block);
-    {
-        // An edit rebuilds the ground of the chunk it touched, for every
-        // player standing on it (D32).
-        let mut sessions = state
-            .sessions
-            .lock()
-            .expect("the sessions lock is not poisoned");
-        for session in sessions.values_mut() {
-            session.on_edit(
-                &mut world,
-                request.x.div_euclid(CHUNK_W as i32),
-                request.z.div_euclid(CHUNK_W as i32),
-            );
-        }
+    // An edit rebuilds the ground of the chunk it touched, for every
+    // player standing on it (D32). `sessions` is already held, in the
+    // canonical order.
+    for session in sessions.values_mut() {
+        session.on_edit(
+            &mut world,
+            request.x.div_euclid(CHUNK_W as i32),
+            request.z.div_euclid(CHUNK_W as i32),
+        );
     }
     let revision = {
         let mut edits = state.edits.lock().expect("the edits lock is not poisoned");
