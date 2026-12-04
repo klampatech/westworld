@@ -690,8 +690,15 @@ A second *player*, session management, chat and social are later. The
       clicks to lock the pointer, turns the head by exactly sensitivity x
       the delta, and breaks and places a block with the two buttons); the
       old claim that a headless browser cannot lock a pointer was wrong,
-      and it is what hid the bug for a day. *Still unproved in a browser:*
-      sprint and jump. The box stays unticked until a human has done all
+      and it is what hid the bug for a day. *Measured in `westworld` on
+      2026-12-04:* **sprint and jump are now proved in the browser**
+      (`tools/proofs/loop.sh` — the full loop): a sprint covers **4.73
+      blocks a second** against the **3.45** of the same `W` key walked
+      without shift (the simulation's 4.7 and 3.4), and a jump measured
+      against the control of standing — a second with zero height spread,
+      grounded throughout — leaves the ground, clears **1.20 blocks**
+      (the simulation's 1.31, undershot by 20 Hz sampling) and lands within
+      **0.01 blocks**. The box stays unticked until a human has done all
       four with a mouse.
 - [x] Break and place blocks (**D32** — the server owns the edits: the
       client asks, the server decides, the changed chunk comes back, and
@@ -775,7 +782,17 @@ A second *player*, session management, chat and social are later. The
       the contract; the irrigated valley is in the first slice, and the
       town plan is decided: hand-authored templates before any generator)
 - [ ] The full loop runs **headless in CI** via Playwright, producing
-      screenshots that a human can review
+      screenshots that a human can review. *The loop itself exists and
+      passes headless in `westworld` on 2026-12-04:* `tools/proofs/loop.sh`
+      drives the whole game the way a person plays it — join, walk, sprint,
+      jump, mouse look, break, place, watch the townsman, ride a horse —
+      and then proves the world is a file: a hole dug and a block placed
+      beside it survive a page reload **and a restart of the server**, in a
+      scratch world file of its own. It produced **11 pictures**
+      (`docs/proofs/loop-*.png`) from one exit-0 run with no console errors.
+      *What is left is the **CI** half:* there is still no
+      `.github/workflows/` — the pushing identity cannot write workflow
+      files, so the workflow that runs this in CI is Kyle's to wire.
 
 *Architecture checks — these must hold, but they are not the target.
 They prove the Minecraft-style split is real, not that multiplayer works:*
