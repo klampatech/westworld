@@ -16,6 +16,7 @@ pub mod math;
 pub mod mesh;
 #[cfg(target_arch = "wasm32")]
 pub mod net;
+pub mod predict;
 pub mod ray;
 pub mod render;
 pub mod stream;

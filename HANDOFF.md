@@ -5,6 +5,56 @@ where the build actually is.
 
 ---
 
+## 2026-12-03 — The server owns the player (D30, D44)
+
+- **What landed.** Each client has a `Session` on the server holding the
+  same `westworld-sim` capsule the client predicts with, advanced on the
+  server's own **60 Hz** clock, one queued input per tick. `POST /input`
+  carries a client's ordered inputs and **waits for the server's clock to
+  consume them** before answering with the authoritative position, the
+  velocity, and **the number of the last input consumed** — so the client
+  compares the server's answer for input *n* with **its own answer for input
+  *n***, rewinds, replays what the server has not seen, re-records the new
+  answers, and eases the camera over the difference (a correction over two
+  blocks snaps instead). `GET /players` publishes every player. D44 adds the
+  two rules that make it not snap at startup: the server publishes a body
+  that has already landed (120 ticks), and the client does not tick a body
+  with no ground under it.
+- **What was verified, and how.** `cargo test --workspace` — **229 tests, 0
+  failures**; `cargo clippy --workspace --all-targets -- -D warnings` —
+  clean; `cargo fmt --all -- --check` — clean; `cargo build --release` —
+  clean; `tools/build-wasm.sh` produces a **2,392,954-byte** module and a
+  35,322-byte `client.js`. In a headless Chromium against a server started
+  with **`--desync 3`** (it publishes a position three blocks east of what it
+  simulates, and does not touch the simulation): with reconciliation on, the
+  client ends **exactly 3.000 blocks** from the server's own truth, measured
+  error **0.0000**, after **34 corrections** over **573 inputs in 35
+  batches**, having walked **14.17 blocks**; with **`?reconcile=0`**, the same
+  lie leaves the client at its own simulation's answer — **0 corrections**,
+  error still measured at **2.9983**, and the client within **0.002 blocks**
+  of the server's simulation, which is D12's "same code both sides" measured.
+  The harness is `tools/proofs/predict.py`; the pictures are
+  `docs/proofs/predict-reconciled.png` and
+  `docs/proofs/predict-not-reconciled.png`.
+- **Two bugs the negative control caught.** The switches (`?edit=0`,
+  `?reconcile=0`) were applied by the page **before the client existed** —
+  `start()` boots asynchronously — so they were silent no-ops and `?edit=0`
+  had never actually turned the edits off. They are now applied once the
+  client reports ready. And a server left running from an earlier session
+  (18:48, port 8124) answered the proof instead of the one it started: the
+  harness now refuses to run against a server that does not answer
+  `/players`.
+- **What is NOT verified.** Nothing here was done by a human with a mouse.
+  Mouse look still cannot be proved headless (the proofs point the camera
+  with `set_look`); sprint and jump are covered by `westworld-sim`'s tests and
+  were not exercised in a browser. A second client **drawing** the first
+  one's body is not built — `/players` publishes them and the client ignores
+  them, so the § 8 architecture check stays unticked. WebTransport is still
+  not the transport (D29); this is HTTP. There is no town, horse, NPC, sound
+  or inventory.
+- **Not done on purpose.** No `.github/workflows/` — the pushing identity
+  cannot write workflow files, so CI is Kyle's to wire.
+
 ## 2026-12-03 — The foundation: a workspace that builds, a server that serves, a world that renders
 
 - **What landed.** The five crates and the asset generator are in the tree
@@ -73,6 +123,21 @@ where the build actually is.
 
 ## THE ONE NEXT TASK
 
+**Phase 0, item 6: the western town (D31/D36/D37).**
+
+Concretely: the town is the highest-risk item in the project and the spec's
+own failure condition is that it reads as noise. Build the hand-authored
+town on a street axis — shopfronts fronting it, boardwalks, a hitching
+post, a water tower, a telegraph line — as boxes described as data, with a
+native test for each relationship that can drift (front line, walk reach,
+porch against its own building), and a browser proof that shows the street
+from the spawn approach and from the middle of the road. Add
+`--no-town` so the same camera can be photographed with the town taken away,
+which is the negative control. Do **not** write a generator: D31's order is
+the town by hand first.
+
+## THE ONE NEXT TASK (superseded)
+
 **Phase 0, item 3 and the architecture check: the server owns the player
 (D30).**
 
@@ -101,15 +166,20 @@ edit log (D35) comes with it, so the holes survive a restart.
 
 ## CURRENT STATE
 
-**2026-12-03 — The foundation is in. The client draws the country.**
+**2026-12-03 — The server owns the world and the player. The client draws
+the country and follows the server's answer for its own body.**
 
 The `westworld` clean-room rebuild has a workspace that builds, a server that
 serves, and a browser client that meshes and draws mesa country streamed from
-the server. See the entry above for what was measured.
+the server, breaks and places blocks through it, and reconciles its predicted
+body against the server's authoritative one. See the entries above for what
+was measured.
 
-The Phase 0 checklist in `docs/SPEC.md` § 8 has two boxes ticked — the world
-renders in a browser, and the world is bigger than one chunk with the seam
-lit across it. Everything else is unticked.
+The Phase 0 checklist in `docs/SPEC.md` § 8 has three boxes ticked — the
+world renders in a browser, the world is bigger than one chunk with the seam
+lit across it, and break/place with persistence. The architecture check is
+**half** measured: the server owns the player, and a second tab does not yet
+draw the first one's body. Everything else is unticked.
 
 | | |
 |---|---|
@@ -118,7 +188,7 @@ lit across it. Everything else is unticked.
 | Canonical spec | `docs/SPEC.md` |
 | Phase | 0 — the proof |
 | Crates | `westworld-core`, `-world`, `-sim`, `-server`, `-client`, `tools/asset-gen` |
-| Tests | 174, all passing |
+| Tests | 229, all passing |
 | Dev server | `./target/release/westworld-server --port 8099` |
 
 ### What the previous session left behind

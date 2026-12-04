@@ -107,6 +107,22 @@ impl Sim {
         }
     }
 
+    /// Put the player somewhere with a velocity: what a reconciliation does
+    /// when it rewinds to the server's answer (D30). A correction that only
+    /// moved the body and threw the velocity away would make the player
+    /// stumble on every packet.
+    pub fn set_state(&mut self, position: [f32; 3], velocity: [f32; 3]) {
+        let centre = [position[0], position[1] + PLAYER_HEIGHT * 0.5, position[2]];
+        let body = self
+            .world
+            .bodies
+            .get_mut(self.body)
+            .expect("the player's body exists");
+        body.set_translation(Vector::new(centre[0], centre[1], centre[2]), true);
+        body.set_linvel(Vector::new(velocity[0], velocity[1], velocity[2]), true);
+        self.grounded = false;
+    }
+
     /// A simulation with no collision at all, for the negative controls.
     pub fn without_collision(mut self) -> Self {
         self.collision_enabled = false;
@@ -526,6 +542,26 @@ mod tests {
         assert_eq!(sim.collider_count(), CHUNK_W * CHUNK_W);
         sim.remove_chunk(0, 0);
         assert_eq!(sim.collider_count(), 0);
+    }
+
+    #[test]
+    fn setting_the_state_moves_the_body_and_keeps_its_velocity() {
+        let mut sim = Sim::new();
+        sim.set_chunk(0, 0, Arc::new(flat_chunk()));
+        sim.set_state([8.5, GROUND as f32 + 3.0, 8.5], [0.0, -5.0, 0.0]);
+        let state = sim.state();
+        assert!((state.position[0] - 8.5).abs() < 1e-6);
+        assert!((state.position[1] - (GROUND as f32 + 3.0)).abs() < 1e-6);
+        assert!((state.velocity[1] + 5.0).abs() < 1e-6);
+        // The fall continues from the velocity it was given rather than
+        // starting again from rest: a correction that threw the velocity away
+        // would make the player stumble on every packet.
+        let after = sim.step(&PlayerInput::default());
+        assert!(
+            after.velocity[1] < -5.0,
+            "the vertical velocity was thrown away: {}",
+            after.velocity[1]
+        );
     }
 
     #[test]

@@ -20,6 +20,7 @@ use westworld_sim::{PlayerInput, TICK};
 use crate::game::Game;
 use crate::input::{attach, Input};
 use crate::net::{fetch_bytes, fetch_text, post_json};
+use crate::predict::{Answer, Predictor};
 use crate::ray::{ray_cast, Hit};
 use crate::render::webgl2::WebGl2Renderer;
 use crate::render::{Palette, Renderer};
@@ -58,6 +59,13 @@ struct App {
     target: Option<Hit>,
     /// The last thing the server said when it refused an edit.
     last_refusal: String,
+    /// The inputs in flight and what to do with the server's answer (D30).
+    predictor: Predictor,
+    /// Whether an `/input` request is on its way. One at a time: a second
+    /// batch would race the first one's answer.
+    input_in_flight: bool,
+    /// How many input batches have been sent, for the HUD and the proofs.
+    input_batches: usize,
 }
 
 /// The blocks the hotbar offers, by name. A name the server's table does not
@@ -192,6 +200,9 @@ async fn boot(canvas: HtmlCanvasElement, _canvas_id: &str) -> Result<(), JsValue
         selected: 0,
         target: None,
         last_refusal: String::new(),
+        predictor: Predictor::new(),
+        input_in_flight: false,
+        input_batches: 0,
     }));
     APP.with(|slot| *slot.borrow_mut() = Some(app.clone()));
 
@@ -233,18 +244,124 @@ fn frame(app: &Rc<RefCell<App>>, now: f64) {
     let jump = app.input.borrow().jump();
     let sprint = app.input.borrow().sprint();
     let mut ticks = 0;
-    while app.accumulator >= TICK && ticks < 8 {
-        let input = PlayerInput {
-            forward,
-            strafe,
-            jump,
-            sprint,
-            yaw: app.game.yaw,
-        };
-        app.game.tick(&input);
-        app.accumulator -= TICK;
-        ticks += 1;
+    // A body with no ground under it would fall through the world, and the
+    // server would then have to drag it back: the client waits for the chunk
+    // it is standing on (D33).
+    if app.game.has_ground() {
+        while app.accumulator >= TICK && ticks < 8 {
+            let input = PlayerInput {
+                forward,
+                strafe,
+                jump,
+                sprint,
+                yaw: app.game.yaw,
+            };
+            let state = app.game.tick(&input);
+            // Every tick is an input the server has not seen yet, and the
+            // answer the client predicted for it (D30).
+            app.predictor.record(input, state);
+            app.accumulator -= TICK;
+            ticks += 1;
+        }
+    } else {
+        app.accumulator = 0.0;
     }
+
+    // The inputs go to the server, one batch in flight at a time. The server
+    // consumes them on its own clock and answers with where the player is and
+    // which input that answer is about (D30).
+    if !app.input_in_flight && app.predictor.pending_len() > 0 {
+        let pending = app.predictor.pending();
+        let body = serde_json::json!({
+            "client": app.client,
+            "inputs": pending.iter().map(|sent| serde_json::json!({
+                "seq": sent.seq,
+                "forward": sent.input.forward,
+                "strafe": sent.input.strafe,
+                "jump": sent.input.jump,
+                "sprint": sent.input.sprint,
+                "yaw": sent.input.yaw,
+            })).collect::<Vec<_>>(),
+        })
+        .to_string();
+        app.input_in_flight = true;
+        app.input_batches += 1;
+        let app_for_input = APP.with(|slot| slot.borrow().clone());
+        spawn_local(async move {
+            let Some(app) = app_for_input else {
+                return;
+            };
+            match post_json("/input", &body).await {
+                Ok(Ok(bytes)) => {
+                    let Ok(answer) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+                        app.borrow_mut().input_in_flight = false;
+                        return;
+                    };
+                    let position = answer
+                        .get("position")
+                        .and_then(|p| p.as_array())
+                        .map(|p| {
+                            [
+                                p.first().and_then(|v| v.as_f64()).unwrap_or(0.0) as f32,
+                                p.get(1).and_then(|v| v.as_f64()).unwrap_or(0.0) as f32,
+                                p.get(2).and_then(|v| v.as_f64()).unwrap_or(0.0) as f32,
+                            ]
+                        })
+                        .unwrap_or([0.0; 3]);
+                    let velocity = answer
+                        .get("velocity")
+                        .and_then(|v| v.as_array())
+                        .map(|v| {
+                            [
+                                v.first().and_then(|x| x.as_f64()).unwrap_or(0.0) as f32,
+                                v.get(1).and_then(|x| x.as_f64()).unwrap_or(0.0) as f32,
+                                v.get(2).and_then(|x| x.as_f64()).unwrap_or(0.0) as f32,
+                            ]
+                        })
+                        .unwrap_or([0.0; 3]);
+                    let answer = Answer {
+                        seq: answer.get("seq").and_then(|s| s.as_u64()),
+                        position,
+                        velocity,
+                        grounded: answer
+                            .get("grounded")
+                            .and_then(|g| g.as_bool())
+                            .unwrap_or(false),
+                    };
+                    let mut app = app.borrow_mut();
+                    // One deref of the `RefMut`, so the two field borrows are
+                    // disjoint rather than two overlapping borrows of the
+                    // cell.
+                    let app: &mut App = &mut app;
+                    if let Some(plan) = app.predictor.plan(&answer) {
+                        app.game.reconcile(&mut app.predictor, &plan);
+                    }
+                    app.input_in_flight = false;
+                }
+                Ok(Err(why)) => {
+                    // The server refused: its inputs go back, so the two
+                    // simulations are not left permanently apart.
+                    let mut app = app.borrow_mut();
+                    app.predictor.requeue(&pending);
+                    app.input_in_flight = false;
+                    web_sys::console::warn_1(&JsValue::from_str(&format!(
+                        "the server refused the inputs: {why}"
+                    )));
+                }
+                Err(e) => {
+                    let mut app = app.borrow_mut();
+                    app.predictor.requeue(&pending);
+                    app.input_in_flight = false;
+                    web_sys::console::warn_1(&JsValue::from_str(&format!(
+                        "the inputs did not reach the server: {e:?}"
+                    )));
+                }
+            }
+        });
+    }
+
+    // The camera catches up with a body the server moved.
+    app.predictor.decay(dt);
 
     // Ask for the chunks around the camera.
     let wanted = app.game.wanted();
@@ -422,7 +539,7 @@ fn frame(app: &Rc<RefCell<App>>, now: f64) {
     let canvas_size = app.renderer.stats();
     let _ = canvas_size;
     let aspect = aspect_of(&app);
-    let frame = app.game.frame(aspect);
+    let frame = app.game.frame_at(aspect, app.predictor.ease);
     let palette = app.palette;
     app.renderer.draw(&frame, &palette);
 }
@@ -485,6 +602,18 @@ pub fn set_edits(enabled: bool) {
     APP.with(|slot| {
         if let Some(app) = slot.borrow().clone() {
             app.borrow_mut().edits_enabled = enabled;
+        }
+    });
+}
+
+/// Turn reconciliation on or off. `?reconcile=0` in the page's address does
+/// this: the negative control for the proof that the client's correction is
+/// what moves the body when the server's answer disagrees (D30).
+#[wasm_bindgen]
+pub fn set_reconcile(enabled: bool) {
+    APP.with(|slot| {
+        if let Some(app) = slot.borrow().clone() {
+            app.borrow_mut().predictor.reconcile = enabled;
         }
     });
 }
@@ -575,6 +704,13 @@ pub fn hud() -> String {
             "revision": app.revision,
             "client": app.client,
             "edits": app.edits_enabled,
+            "reconcile": app.predictor.reconcile,
+            "pending_inputs": app.predictor.pending_len(),
+            "acked": app.predictor.acked,
+            "error": app.predictor.error,
+            "corrections": app.predictor.corrections,
+            "input_batches": app.input_batches,
+            "ease": app.predictor.ease,
         })
         .to_string()
     })

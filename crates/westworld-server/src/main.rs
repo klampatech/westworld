@@ -26,6 +26,7 @@
 //! reported as done (D35), so a hole the server cannot remember is never
 //! reported as a hole.
 
+mod session;
 mod world_file;
 
 use std::collections::HashMap;
@@ -43,6 +44,7 @@ use serde::Deserialize;
 use westworld_core::{block_def, block_table_json, EditRecord, CHUNK_H, CHUNK_W};
 use westworld_world::World;
 
+use session::{InputMessage, Published, Session, CONSUME_TIMEOUT};
 use world_file::WorldFile;
 
 /// The seed of the world this server serves. The world file records it too,
@@ -54,12 +56,23 @@ const WORLD_SEED: u64 = westworld_core::DEFAULT_SEED;
 /// tab that closes does not say goodbye, so the server notices by itself.
 const CLIENT_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// How many ticks a new session is advanced before its position is published
+/// to the client that joined: two seconds, enough for a body dropped at the
+/// spawn point to land.
+const SETTLE_TICKS: usize = 120;
+
 struct AppState {
     world: Mutex<World>,
     /// `None` when the server was started with `--no-world`.
     file: Mutex<Option<WorldFile>>,
     edits: Mutex<EditLog>,
     clients: Mutex<HashMap<String, Instant>>,
+    /// One session per client: the server owns the player (D30).
+    sessions: Mutex<HashMap<String, Session>>,
+    /// How far the server lies about where a player is, in blocks. `?desync=3`
+    /// publishes a position three blocks from the truth; the simulation is
+    /// not touched, so the client's correction is what moves it.
+    desync: f32,
     web: PathBuf,
     textures: PathBuf,
     client_dir: PathBuf,
@@ -107,6 +120,9 @@ async fn main() {
     let root = flag(&args, "--root").unwrap_or_else(|| ".".to_string());
     let release = !args.iter().any(|a| a == "--debug-client");
     let persist = !args.iter().any(|a| a == "--no-world");
+    let desync: f32 = flag(&args, "--desync")
+        .and_then(|d| d.parse().ok())
+        .unwrap_or(0.0);
 
     let root = PathBuf::from(root);
     let mut world = World::new(WORLD_SEED);
@@ -145,6 +161,8 @@ async fn main() {
         file: Mutex::new(file),
         edits: Mutex::new(EditLog::default()),
         clients: Mutex::new(HashMap::new()),
+        sessions: Mutex::new(HashMap::new()),
+        desync,
         web: root.join("assets/web"),
         textures: root.join("assets/textures"),
         // The dev server serves the **release** client by default: a debug
@@ -169,7 +187,27 @@ async fn main() {
         .route("/join", post(join))
         .route("/edit", post(edit))
         .route("/edits", get(edits))
-        .with_state(state);
+        .route("/input", post(input))
+        .route("/players", get(players))
+        .with_state(state.clone());
+
+    // The server's own clock: sixty ticks a second, one input per tick, for
+    // every session (D30).
+    let ticker = state.clone();
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(Duration::from_micros(16_667));
+        loop {
+            interval.tick().await;
+            let mut sessions = ticker
+                .sessions
+                .lock()
+                .expect("the sessions lock is not poisoned");
+            let mut world = ticker.world.lock().expect("the world lock is not poisoned");
+            for session in sessions.values_mut() {
+                session.tick(&mut world);
+            }
+        }
+    });
 
     let addr = format!("0.0.0.0:{port}");
     let listener = tokio::net::TcpListener::bind(&addr)
@@ -240,14 +278,31 @@ async fn chunk_bin(State(state): State<Arc<AppState>>, Query(q): Query<ChunkQuer
 
 /// A client joins. It is given an id and told where it stands; the id is what
 /// every later request has to carry, so a client the server has never seen
-/// cannot change the world.
+/// cannot change the world. A session is created for it: the server owns the
+/// player from the first tick (D30).
 async fn join(State(state): State<Arc<AppState>>) -> Response {
     let id = new_client_id(&state);
-    let spawn = state
-        .world
-        .lock()
-        .expect("the world lock is not poisoned")
-        .spawn();
+    let position = {
+        let mut world = state.world.lock().expect("the world lock is not poisoned");
+        let spawn = world.spawn();
+        let spawn = [spawn[0] as f32, spawn[1] as f32, spawn[2] as f32];
+        let mut session = Session::new(&mut world, spawn);
+        // The server owns the player, so the position it publishes is one the
+        // client can start from: the body is allowed to land on the ground
+        // before it is announced. A client told to start in mid-air would
+        // spend its first second being corrected for a fall the server had
+        // already finished (D30).
+        for _ in 0..SETTLE_TICKS {
+            session.tick(&mut world);
+        }
+        let position = session.published(0.0).position;
+        state
+            .sessions
+            .lock()
+            .expect("the sessions lock is not poisoned")
+            .insert(id.clone(), session);
+        position
+    };
     state
         .clients
         .lock()
@@ -255,7 +310,104 @@ async fn join(State(state): State<Arc<AppState>>) -> Response {
         .insert(id.clone(), Instant::now());
     (
         [(header::CONTENT_TYPE, "application/json")],
-        serde_json::json!({ "client": id, "position": spawn }).to_string(),
+        serde_json::json!({ "client": id, "position": position }).to_string(),
+    )
+        .into_response()
+}
+
+/// The client's inputs. The server consumes them on its own clock and
+/// answers with where the player actually is, and **the number of the last
+/// input it consumed** — so the client can compare its own answer for that
+/// same input with the server's (D30).
+async fn input(State(state): State<Arc<AppState>>, body: Bytes) -> Response {
+    #[derive(Deserialize)]
+    struct InputRequest {
+        client: String,
+        inputs: Vec<InputMessage>,
+    }
+    let request: InputRequest = match serde_json::from_slice(&body) {
+        Ok(r) => r,
+        Err(e) => return refuse(&format!("the inputs are not JSON: {e}")),
+    };
+    if !touch_client(&state, &request.client) {
+        return refuse("a client that never joined cannot move a player");
+    }
+    let wanted = request.inputs.iter().map(|i| i.seq).max();
+    {
+        let mut sessions = state
+            .sessions
+            .lock()
+            .expect("the sessions lock is not poisoned");
+        let Some(session) = sessions.get_mut(&request.client) else {
+            return refuse("this client has no player");
+        };
+        session.enqueue(&request.inputs);
+    }
+
+    // Wait for the server's own clock to consume the batch. The wait is what
+    // makes the answer an authority rather than an echo.
+    if let Some(wanted) = wanted {
+        let deadline = Instant::now() + CONSUME_TIMEOUT;
+        loop {
+            {
+                let sessions = state
+                    .sessions
+                    .lock()
+                    .expect("the sessions lock is not poisoned");
+                if let Some(session) = sessions.get(&request.client) {
+                    if session.last_seq().unwrap_or(0) >= wanted {
+                        break;
+                    }
+                }
+            }
+            if Instant::now() >= deadline {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+    }
+
+    let published: Option<Published> = {
+        let sessions = state
+            .sessions
+            .lock()
+            .expect("the sessions lock is not poisoned");
+        sessions
+            .get(&request.client)
+            .map(|session| session.published(state.desync))
+    };
+    match published {
+        Some(published) => (
+            [(header::CONTENT_TYPE, "application/json")],
+            serde_json::to_string(&published).unwrap_or_else(|_| "{}".to_string()),
+        )
+            .into_response(),
+        None => refuse("this client has no player"),
+    }
+}
+
+/// Where every player the server knows about is. A second client draws the
+/// first one's body from this.
+async fn players(State(state): State<Arc<AppState>>) -> Response {
+    let sessions = state
+        .sessions
+        .lock()
+        .expect("the sessions lock is not poisoned");
+    let list: Vec<serde_json::Value> = sessions
+        .iter()
+        .map(|(id, session)| {
+            let published = session.published(0.0);
+            serde_json::json!({
+                "client": id,
+                "position": published.position,
+                "velocity": published.velocity,
+                "grounded": published.grounded,
+            })
+        })
+        .collect();
+    (
+        [(header::CONTENT_TYPE, "application/json")],
+        serde_json::json!({ "players": list }).to_string(),
     )
         .into_response()
 }
@@ -279,7 +431,23 @@ fn touch_client(state: &AppState, id: &str) -> bool {
         .lock()
         .expect("the clients lock is not poisoned");
     let now = Instant::now();
+    let gone: Vec<String> = clients
+        .iter()
+        .filter(|(_, seen)| now.duration_since(**seen) >= CLIENT_TIMEOUT)
+        .map(|(id, _)| id.clone())
+        .collect();
     clients.retain(|_, seen| now.duration_since(*seen) < CLIENT_TIMEOUT);
+    if !gone.is_empty() {
+        // A client that has gone is forgotten: its player stood in the street
+        // for ever until this existed (D43).
+        let mut sessions = state
+            .sessions
+            .lock()
+            .expect("the sessions lock is not poisoned");
+        for id in gone {
+            sessions.remove(&id);
+        }
+    }
     match clients.get_mut(id) {
         Some(seen) => {
             *seen = now;
@@ -336,6 +504,21 @@ async fn edit(State(state): State<Arc<AppState>>, body: Bytes) -> Response {
     }
 
     world.apply_edit(record.x, record.y as i32, record.z, record.block);
+    {
+        // An edit rebuilds the ground of the chunk it touched, for every
+        // player standing on it (D32).
+        let mut sessions = state
+            .sessions
+            .lock()
+            .expect("the sessions lock is not poisoned");
+        for session in sessions.values_mut() {
+            session.on_edit(
+                &mut world,
+                request.x.div_euclid(CHUNK_W as i32),
+                request.z.div_euclid(CHUNK_W as i32),
+            );
+        }
+    }
     let revision = {
         let mut edits = state.edits.lock().expect("the edits lock is not poisoned");
         edits.revision += 1;

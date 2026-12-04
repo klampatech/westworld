@@ -50,7 +50,7 @@
 <div id="note" class="hidden"></div>
 <div id="status">loading the country…</div>
 <script type="module">
-import init, { start, hud, set_look, teleport, set_sensitivity, hotbar, select_slot, set_edits, edit_at_crosshair, block_at, eye } from "/client.js";
+import init, { start, hud, set_look, teleport, set_sensitivity, hotbar, select_slot, set_edits, set_reconcile, edit_at_crosshair, block_at, eye } from "/client.js";
 
 const canvas = document.getElementById("view");
 const hudEl = document.getElementById("hud");
@@ -60,9 +60,12 @@ const hotbarEl = document.getElementById("hotbar");
 const noteEl = document.getElementById("note");
 
 // Diagnostics live in the address: `?edit=0` turns the edits off so a proof
-// capture cannot change the world it measures (D38).
+// capture cannot change the world it measures (D38); `?reconcile=0` turns the
+// reconciliation off, the negative control for the server owning the player
+// (D30).
 const params = new URLSearchParams(window.location.search);
 const editsOn = params.get("edit") !== "0";
+const reconcileOn = params.get("reconcile") !== "0";
 
 // The canvas takes the right button too: a right click places a block, and
 // the browser's own menu would eat it.
@@ -105,7 +108,9 @@ function paint(state) {
     `pos   ${fmt(p[0])} ${fmt(p[1])} ${fmt(p[2])}  ${state.grounded ? "ground" : "air"}\n` +
     `frame ${fmt(state.frame_ms, 1)} ms  ${fmt(state.fps, 1)} fps\n` +
     `chunks ${state.chunks} held  ${state.meshed} meshed  ${state.dirty} waiting  ${state.in_flight} in flight\n` +
-    `tris  ${state.triangles}  rev ${state.revision}`;
+    `tris  ${state.triangles}  rev ${state.revision}\n` +
+    `net   ${state.reconcile ? "reconciling" : "OFF"}  ${state.pending_inputs} in flight  ` +
+    `acked ${state.acked ?? "-"}  err ${fmt(state.error, 3)}  fixes ${state.corrections}`;
   clickEl.classList.toggle("hidden", state.locked);
 }
 
@@ -145,12 +150,15 @@ window.__westworld = {
 
 init().then(() => {
   start("view");
-  set_edits(editsOn);
   requestAnimationFrame(tick);
+  // The switches are applied once the client exists: `start` boots
+  // asynchronously, so calling them immediately would set nothing at all.
   const poll = setInterval(() => {
     const state = window.__westworld.state();
     if (state.ready) {
       window.__westworld.ready = true;
+      set_edits(editsOn);
+      set_reconcile(reconcileOn);
       clearInterval(poll);
     }
   }, 100);

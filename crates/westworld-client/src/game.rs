@@ -14,6 +14,7 @@ use westworld_sim::{PlayerInput, PlayerState, Sim, EYE_HEIGHT};
 
 use crate::math::{look_at, multiply, perspective, view_direction, Mat4};
 use crate::mesh::{mesh_chunk, Mesh, Sun};
+use crate::predict::{Plan, Predictor};
 use crate::render::Frame;
 use crate::stream::{chunk_of, StreamStats, Streamer, WANT_RADIUS};
 use crate::world::ChunkStore;
@@ -100,6 +101,45 @@ impl Game {
         self.sim.step(input)
     }
 
+    /// Advance the body by one tick without turning the head. A replay of
+    /// inputs the server has not seen must not drag the camera back to where
+    /// the player was looking when it produced them.
+    pub fn replay(&mut self, input: &PlayerInput) -> PlayerState {
+        self.sim.step(input)
+    }
+
+    /// Whether the client has the ground under the player yet. A body with no
+    /// ground under it falls through the world, and a prediction that falls
+    /// into the void is worse than no prediction at all: the client waits for
+    /// the chunk it is standing on (D33).
+    pub fn has_ground(&self) -> bool {
+        let p = self.sim.state().position;
+        let (cx, cz) = chunk_of(p[0], p[2]);
+        self.store.get(cx, cz).is_some()
+    }
+
+    /// Apply a reconciliation (D30): put the body where the server says it
+    /// is, replay the inputs the server has not seen on top of that, and ease
+    /// the camera over the difference so a correction is not a visible jump.
+    pub fn reconcile(&mut self, predictor: &mut Predictor, plan: &Plan) {
+        let before = self.eye();
+        self.sim.set_state(plan.position, plan.velocity);
+        for sent in &plan.replay {
+            let state = self.replay(&sent.input);
+            predictor.rerecord(sent.seq, state);
+        }
+        let after = self.eye();
+        if plan.snap {
+            // More than two blocks is not lag, it is a different world: the
+            // camera goes with the body rather than being dragged across it.
+            predictor.ease = [0.0; 3];
+        } else {
+            for axis in 0..3 {
+                predictor.ease[axis] += before[axis] - after[axis];
+            }
+        }
+    }
+
     /// The chunk the camera is in.
     pub fn camera_chunk(&self) -> (i32, i32) {
         let p = self.sim.state().position;
@@ -145,7 +185,15 @@ impl Game {
 
     /// The view-projection matrix.
     pub fn view_proj(&self, aspect: f32) -> Mat4 {
-        let view = look_at(self.eye(), self.forward(), [0.0, 1.0, 0.0]);
+        self.view_proj_at(aspect, [0.0; 3])
+    }
+
+    /// The view-projection matrix for an eye displaced by `ease` — the camera
+    /// catching up with a body the server moved (D30).
+    pub fn view_proj_at(&self, aspect: f32, ease: [f32; 3]) -> Mat4 {
+        let eye = self.eye();
+        let eye = [eye[0] + ease[0], eye[1] + ease[1], eye[2] + ease[2]];
+        let view = look_at(eye, self.forward(), [0.0, 1.0, 0.0]);
         let proj = perspective(FOV, aspect, NEAR, FAR);
         multiply(&proj, &view)
     }
@@ -153,10 +201,16 @@ impl Game {
     /// The frame to draw. The haze ramp is tied to the streaming radius, so
     /// it ends where the world ends (D28).
     pub fn frame(&self, aspect: f32) -> Frame {
+        self.frame_at(aspect, [0.0; 3])
+    }
+
+    /// The frame to draw, with the camera eased by `ease`.
+    pub fn frame_at(&self, aspect: f32, ease: [f32; 3]) -> Frame {
         let edge = (WANT_RADIUS + 1) as f32 * CHUNK_W as f32;
+        let eye = self.eye();
         Frame {
-            view_proj: self.view_proj(aspect),
-            eye: self.eye(),
+            view_proj: self.view_proj_at(aspect, ease),
+            eye: [eye[0] + ease[0], eye[1] + ease[1], eye[2] + ease[2]],
             haze_start: edge * 0.5,
             haze_end: edge,
         }
@@ -330,5 +384,90 @@ mod tests {
         assert!(game.streamer.dirty_len() > 0);
         // The new block is solid in the client's world.
         assert!(game.store.solid(8, 41, 8));
+    }
+
+    #[test]
+    fn a_reconciliation_puts_the_body_where_the_server_says_it_is() {
+        let mut game = Game::new(manifest());
+        game.on_chunk(ground_chunk(0, 0, 40));
+        game.teleport([8.5, 41.0, 8.5]);
+        for _ in 0..120 {
+            game.tick(&PlayerInput::default());
+        }
+        let mut predictor = Predictor::new();
+        let input = PlayerInput {
+            forward: 1.0,
+            ..Default::default()
+        };
+        let state = game.tick(&input);
+        predictor.record(input, state);
+        let state = game.tick(&input);
+        predictor.record(input, state);
+        let plan = predictor
+            .plan(&crate::predict::Answer {
+                seq: Some(1),
+                position: [11.5, 41.0, 8.5],
+                velocity: [0.0, 0.0, 0.0],
+                grounded: true,
+            })
+            .expect("a plan");
+        assert!(plan.snap, "three blocks is not lag");
+        game.reconcile(&mut predictor, &plan);
+        let p = game.sim.state().position;
+        // Three blocks over, and the one input the server had not seen has
+        // been replayed on top of it — walking forward at yaw 0 is `-z`.
+        assert!((p[0] - 11.5).abs() < 1e-3, "the body was not moved: {p:?}");
+        assert!(
+            p[2] < 8.5,
+            "the replayed input did not move the body: {p:?}"
+        );
+        assert_eq!(predictor.ease, [0.0, 0.0, 0.0], "a snap is not eased");
+        assert_eq!(predictor.corrections, 1);
+    }
+
+    #[test]
+    fn a_small_correction_eases_the_camera_rather_than_jumping_it() {
+        let mut game = Game::new(manifest());
+        game.on_chunk(ground_chunk(0, 0, 40));
+        game.teleport([8.5, 41.0, 8.5]);
+        for _ in 0..120 {
+            game.tick(&PlayerInput::default());
+        }
+        let mut predictor = Predictor::new();
+        let state = game.tick(&PlayerInput::default());
+        predictor.record(PlayerInput::default(), state);
+        let before = game.eye();
+        let plan = predictor
+            .plan(&crate::predict::Answer {
+                seq: Some(1),
+                position: [8.9, 41.0, 8.5],
+                velocity: [0.0, 0.0, 0.0],
+                grounded: true,
+            })
+            .expect("a plan");
+        assert!(!plan.snap);
+        game.reconcile(&mut predictor, &plan);
+        // The camera is drawn where it was, and the ease carries it to the
+        // body's new place over the next frames.
+        let eased = game.eye();
+        for axis in 0..3 {
+            assert!(
+                (eased[axis] + predictor.ease[axis] - before[axis]).abs() < 1e-3,
+                "the camera jumped on axis {axis}"
+            );
+        }
+        for _ in 0..200 {
+            predictor.decay(1.0 / 60.0);
+        }
+        assert_eq!(predictor.ease, [0.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn the_client_waits_for_the_ground_under_the_player() {
+        let mut game = Game::new(manifest());
+        game.teleport([8.5, 41.0, 8.5]);
+        assert!(!game.has_ground(), "there is no chunk yet");
+        game.on_chunk(ground_chunk(0, 0, 40));
+        assert!(game.has_ground());
     }
 }

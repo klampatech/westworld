@@ -550,6 +550,22 @@ or by a test, so it cannot silently rot:
   variants each, 32x32 tiles in a 512x512 grid with a two-pixel gutter of
   each tile's own edge pixels.
 
+- **The server owns the player, and the proof is a server that lies**
+  (**D30**, 2026-12-03). The server simulates each client's body with the
+  same `westworld-sim` capsule the client predicts with, advancing it on its
+  own **60 Hz** clock and answering with the authoritative position **and the
+  number of the last input it consumed** — so the client compares like with
+  like. Started with `--desync 3`, the server publishes a position three
+  blocks east of what it simulates. A client with reconciliation on ends up
+  **3.000 blocks** from the server's truth, measured error **0.0000**, after
+  **34 corrections** over **573 inputs in 35 batches**; the same lie with
+  `?reconcile=0` leaves the client at its own simulation's answer
+  (**0 corrections**, error still measured at **2.9983**). With the
+  correction off the client's own simulation stays within **0.002 blocks** of
+  the server's, which is the same code running on both sides (D12). The pictures are
+  `docs/proofs/predict-reconciled.png` and
+  `docs/proofs/predict-not-reconciled.png`.
+
 ---
 
 ## 8. Phased plan
@@ -602,6 +618,14 @@ A second *player*, session management, chat and social are later. The
       player walks, sprints, jumps, lands, and stops at the foot of a
       step. **D30** — and the server owns it: the client predicts and
       reconciles, so the architecture check below can be ticked.)
+      *Measured in `westworld` on 2026-12-03:* the walk is proved in the
+      browser (**14.17 blocks** in three seconds of `W`, against the
+      simulation's 3.4 blocks a second plus the two step-downs on the way)
+      and the **server now owns the player** — see the architecture check
+      below for the numbers. *Still unproved in a browser:* mouse look (a
+      headless browser cannot lock a pointer, so the proofs point the
+      camera with `set_look`), sprint, and jump. The box stays unticked
+      until a human has done all four with a mouse.
 - [x] Break and place blocks (**D32** — the server owns the edits: the
       client asks, the server decides, the changed chunk comes back, and
       a second client sees it). *Measured in `westworld` on 2026-12-03: the
@@ -649,18 +673,18 @@ A second *player*, session management, chat and social are later. The
 They prove the Minecraft-style split is real, not that multiplayer works:*
 
 - [ ] The client holds no authoritative state: a second browser tab sees the
-      same world and the same edits (**D30** — the server owns the player
-      and the client reconciles against it. Measured: two browser sessions,
-      each with its own player, and the second draws the first's body at
-      the server's authoritative position; proved by a negative control.
-      **D32** gives the *edits* half its teeth: the client asks the server
-      to change a block and the **server** is the one that changes it, so
-      the second tab's world changes too
-      that changes **571 pixels of one frame** and nothing else. The
-      *edits* half is **D32**: the client asks the server to change a
-      block, the **server** is the one that changes it, and the second
-      client's world changes too — and **D35** makes those edits survive
-      the server, so both clients see the same hole after a restart.)
+      same world and the same edits. *Half of it is measured in `westworld`
+      on 2026-12-03:* **the server owns the player** (**D30**) — a server
+      started with `--desync 3` publishes a position three blocks east of
+      what it simulates, and a client with reconciliation on ends up
+      **exactly 3.000 blocks** from the server's own truth with a measured
+      error of **0.0000** after **34 corrections** over **573 inputs in 35
+      batches**; the same lie against `?reconcile=0` leaves the client where
+      its own simulation put it (**0 corrections**, error still measured at
+      **2.9983**), which is the negative control. *Not done:* a second tab
+      **drawing the first one's body** — `/players` publishes every player
+      and the client does not draw them yet, so this box stays unticked.
+      The *edits* half is **D32** and is measured above.
 - [ ] Single-player is a server session with one client. **No separate
       offline path exists in the code** (**D30** — there is no offline path
       to have: the client cannot start without the server's answer, and
@@ -1059,6 +1083,40 @@ closed, a laptop lid is shut, or the network drops); hiding the other
 players in the client (they are real, and the client should show who
 is here); a longer timeout (a player who has gone should be gone
 before anyone walks to the middle of the road to look at them).
+
+**D44 — 2026-12-03 — Neither side simulates a body it cannot stand on.**
+Two rules that came out of the first run of the reconciliation proof, and
+both of them are about the same thing: a prediction that starts from a
+wrong place costs more than the prediction saves.
+
+- **The server publishes a body that has already landed.** A new session is
+  advanced **120 ticks** — two seconds — before its position is sent to the
+  client that joined. A client told to start in mid-air would spend its first
+  second being corrected for a fall the server had already finished.
+- **The client does not tick a body with no ground under it.** Until the
+  chunk the player is standing in has arrived, the client neither simulates
+  nor sends inputs. A body with no colliders falls through the world, and the
+  server would then have to drag it back up through the ground it fell
+  through — a snap the player sees as the world jumping.
+- **The first answer the client receives is adopted, not compared.** It is
+  the server's state for a moment the client never simulated, so there is
+  nothing to compare it with; the inputs still in flight are replayed on top
+  of it and the camera goes with the body rather than being eased across the
+  country.
+
+Rejected: predicting from the spawn point and letting the corrections clean
+it up (measured: the first second was a visible snap, and the error never
+looked like lag); having the client ask the server for its position before
+starting (the join answer already carries it, and a second round trip is a
+second thing to go wrong); trusting the client to stop itself falling
+(nothing in the client's world is authoritative, including its ground).
+
+Verified: the reconciled client ends **3.000 blocks** from the server's own
+truth with an error of **0.0000**, and the walk from the spawn point moves
+**14.17 blocks** in three seconds with no snap in the middle of it; with
+`?reconcile=0` the same client ends within **0.002 blocks** of the
+server's simulation, which is what "the same code on both sides" means
+measured rather than asserted.
 
 **D41 — 2026-12-02 — A tile keeps its colour to its own edge.**
 The atlas was packed with **no gutter**: every tile butted straight
