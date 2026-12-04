@@ -5,6 +5,120 @@ where the build actually is.
 
 ---
 
+## 2026-12-04 — One NPC walks a daily schedule (D49, D50)
+
+- **What landed.** `crates/westworld-server/src/npc.rs` — the townsman is a
+  **body the server owns** (D30's rule a third time, after the player and
+  the horse): the same `westworld-sim` capsule, fed one input a tick, so
+  that stopping at a wall and landing on the ground are the simulation's
+  rules and not a second implementation. His day is **ten stops** keyed to
+  the hour (**D49** — a fixed list, not a chooser), calling on **every one
+  of the nine buildings** the town has and coming home to the hotel twice;
+  his route is a breadth-first search over the cells a body can stand in;
+  his gait is distance over stride (D47), so he stands still when he stops.
+  `crates/westworld-server/src/clock.rs` — the server owns the hour and
+  publishes it (**D50** — a number, not a sky). `assets/models/townsman.json`
+  is **generated** by `tools/asset-gen` (D18): 19 tapered, pivoted boxes in
+  a dark coat and a black hat, so he is not mistaken for the rider. The
+  client draws what `/entities` publishes and decides neither where he is
+  nor what time it is. New flags: `--no-npc` (the negative control),
+  `--hour`, `--day-length`.
+- **What was verified, and how.** `cargo test --workspace` — **341 tests, 0
+  failures** (was 339); `cargo clippy --workspace --all-targets -- -D
+  warnings` — clean; `cargo fmt --all -- --check` — clean; `cargo build
+  --release` — clean; `tools/build-wasm.sh` — a **2,447,953-byte** module and
+  a **37,709-byte** `client.js`; `asset-gen check` — **109 checks, 0
+  failures**. In a headless Chromium at 1280x720 against a server started
+  `--no-world --spawn 34,27 --hour 11.0 --day-length 1800`: at **11:01** he
+  stood on the bank's doorstep **not walking**; he set off at **12:00** (the
+  published clock read **12.0001** hours) and arrived at the saloon at
+  **12:05**, having walked **10.16 blocks** against an **8.08-block**
+  straight line. Over **41 samples** of the crossing he covered **10.02
+  blocks in 5.12 seconds — 1.96 blocks a second**, a stroll below a player's
+  walk. He is **228 triangles**: the frame is **15,296** with him and
+  **15,068** without. The control (D38) is the **same camera pointed at the
+  same doorstep** against `--no-npc`, and the two pictures differ by the man
+  and nothing else. The pictures are `docs/proofs/npc-*.png`; the harness is
+  `tools/proofs/npc.sh` + `tools/proofs/npc.py`.
+- **Four defects this session's proof caught, three of them in the proof
+  itself.** The **townsman walked through a horse**: a horse is not a block,
+  so the search over blocks could not see the two standing at the rails
+  between the bank and the saloon, and the straight 8-block route went
+  through one. He is now told where the horses are and plans round them —
+  that is the **2.08-block detour**, and a native test asserts no route cell
+  is inside a horse's clearance *and* that the same route planned without
+  the horses does pass through one, so the test can fail. The **first
+  camera was inside a horse** (`33,22` is a horse's own cell — the pictures
+  were a horse's flank). The **second had a porch post exactly on the sight
+  line** (from `34,32` the post at (36.5,28.7) hid him completely; the cell
+  `34,27` was chosen from the town's own box list so that no post, rail,
+  crate or pole crosses the line to either doorstep). And the **negative
+  control photographed an unloaded world** — it sampled the frame before
+  the chunks had arrived, so it showed empty sky, "failed" because the
+  horses then appeared, and proved nothing; the proof now waits for the
+  world to settle (`in_flight == 0`, `dirty == 0`, 25 chunks meshed) before
+  it measures anything. A stale `docs/proofs/npc-walking.png` from an
+  earlier harness version, which no script produces, was deleted.
+- **What is NOT verified.** No human has watched him: the walk is **five
+  still frames and two numbers**, so "reads as a man going about his day"
+  is a judgement from pictures. **The gait is not checked against anything**
+  — no test says the legs move correctly, only that the model poses and
+  draws. **The sky does not follow the clock** (D50): the hour is a number
+  and the light does not change with it. **One townsman is not a
+  population.** His **position is not persisted** — he is back at his
+  morning stop after a restart, which is the same stated limit the horses
+  have (the world file is a log of block edits). A horse **ridden onto a
+  doorstep** makes him stop short of it rather than walk into it; that path
+  is tested but was never seen in a browser. The detour depends on the
+  horses being at the rails: move them and his route changes.
+- **Not done on purpose.** No `.github/workflows/` — the pushing identity
+  cannot write workflow files, so CI is Kyle's to wire. The previous
+  session's mouse fix (D48) is committed with this, as its own commit.
+
+## 2026-12-04 — The mouse works: click to lock, look, break, place (D48)
+
+- **What landed.** The client ignored the mouse: `pointerlockchange` is
+  fired **at the document** and does **not bubble**, so the bubble-phase
+  listener that sat on the window never ran once — the cached `locked`
+  flag stayed `false` forever, mouse look was dropped, clicks were never
+  registered as edits (they re-requested the lock instead) and the "click
+  to look around" hint never went away. The bug has been in the tree since
+  the first commit, because every proof pointed the camera with `set_look`.
+  Fixed in `crates/westworld-client/src/input.rs` and
+  `assets/web/index.html`: the pointer-lock listeners are on the document;
+  every gate reads `document.pointerLockElement` through
+  `pointer_is_locked()` (the DOM is the authority, the flag is for the HUD);
+  the lock request catches the promise web-sys 0.3.107 drops, so a refusal
+  is logged; `pointerlockerror` is logged; and the display-only overlays are
+  `pointer-events: none`, so the hint that asks for a click does not swallow
+  it. The in-progress NPC session had started this fix but left the tree
+  uncompilable — js-sys 0.3.107's `Promise::catch` takes `&ScopedClosure`,
+  not the old `unchecked_ref::<Function>()` spelling — and that is fixed
+  too.
+- **What was verified, and how.** Measured in headless Chromium first: the
+  event's target is `document`, `bubbles` is `false`, and headless **can**
+  lock a pointer — the old belief that it cannot is what hid this bug. Then
+  `cargo test --workspace` — **339 tests, 0 failures**; clippy `-D warnings`
+  clean; `cargo fmt --all -- --check` clean; `cargo build --release` and
+  `tools/build-wasm.sh` clean (2,447,953-byte module). New proof
+  `tools/proofs/mouse.sh` + `mouse.py` (port 8190, `--no-world`): a trusted
+  click locks the pointer (`pointerLockElement` is the canvas), the look
+  turns the head by exactly sensitivity x the delta (yaw -0.300 rad for
+  +120 px), a left click breaks block (34,63,18) and a right click places a
+  plank back into the hole (server-owned edits, D32, rev 2), and releasing
+  the lock brings the hint back. The negative control (D38) is built in: the
+  click that takes the pointer edits nothing. Pictures are
+  `docs/proofs/mouse-*.png`.
+- **What is NOT verified.** No human has held a mouse yet: the look step
+  dispatches a synthetic movement event (headless injected moves carry no
+  delta under a lock) and the post-lock clicks are dispatched on the canvas
+  in the same shape a real click takes (the headless cursor warp on lock is
+  racy). The § 8 box stays unticked until a person clicks through it. Sprint
+  and jump are still unproved in a browser. The NPC session's uncommitted
+  work is untouched by this fix apart from `input.rs` compiling again.
+- **Not done on purpose.** No commit: the tree also carries the in-progress
+  NPC session's work, and branch, PR and merge are Kyle's.
+
 ## 2026-12-04 — Ride a horse (D47)
 
 - **What landed.** `westworld_core::model` — a character is a tree of
@@ -232,26 +346,34 @@ where the build actually is.
 
 ## THE ONE NEXT TASK
 
-**Phase 0, item 8: one NPC walks a daily schedule.**
+**Phase 0, item 10: the full loop runs headless — and it must prove sprint
+and jump on the way.**
 
-Concretely: a townsman the **server** owns (D30's rule again — the horse is
-the pattern to copy, `crates/westworld-server/src/horses.rs`), with a
-schedule keyed to the world's clock: a place to be at each hour of the day,
-and a walk between them along the street the town already generates (D46).
-It needs a model from `tools/asset-gen` (D18, D47 — a tree of tapered,
-pivoted boxes; the horse and the rider are the worked examples), a gait
-posed by distance over stride so it stands still when it stops, a path that
-goes along the boardwalk and through doorways without walking through
-walls, and a way for the client to draw it from what the server publishes.
-Prove it the way the town and the horse were proved: a picture of the NPC
-at each stop of its day, a measurement that it actually moved between them,
-and a negative control with the NPC taken away (`--no-npc`, D38).
+This is the last Phase 0 box a machine can earn. The pieces exist as
+separate proofs (`foundation`, `edits`, `predict`, `town`, `horse`,
+`mouse`, `npc`); what is missing is **one** script that drives the whole
+game the way a person would — join, walk, sprint, jump, look, break a
+block, place one, ride a horse, watch the townsman, reload the page and
+find the world still there — and writes a set of screenshots a human can
+review in one sitting. Concretely: `tools/proofs/loop.sh`, on its own
+ports, with `--no-world` for every step except persistence, which must use
+a real world file and then **restart the server**; plus a
+`docs/proofs/loop-*.png` set.
 
-Two things to decide and write down as the next D-number: whether the
-schedule is a **fixed list of stops** or something the NPC chooses, and
-whether the world's clock is a **real day/night** (which Tier B's day/night
-and Tier C's heat both want) or only a number the schedule reads. Pick one
-and say what was rejected.
+Two things make this the right next task rather than a formality. First,
+**sprint and jump are still unproved in a browser** — they are the only two
+of the four things in the walk/sprint/jump/look box that no measurement
+covers, and that box cannot be ticked without them. Drive them with the
+keys a person presses and measure them (a sprint is 4.7 blocks a second; a
+jump leaves the ground and lands), each with a negative control. Second, a
+single run is what catches the **integration** bugs separate proofs cannot:
+a step that works alone and breaks after another one.
+
+Not chosen, and why: **the concept-art box** (§ 8) is also unticked, and
+`concept-art/` does not exist in this repo at all, though § 6 and D31
+describe nine exploration renders. That is a real gap, but the direction is
+already chosen (D31) and judging renders is Kyle's; report it rather than
+inventing them.
 
 ## THE ONE NEXT TASK (superseded)
 
@@ -283,8 +405,9 @@ edit log (D35) comes with it, so the holes survive a restart.
 
 ## CURRENT STATE
 
-**2026-12-03 — The server owns the world, the player and the town. The
-client draws the country and follows the server's answer for its own body.**
+**2026-12-04 — The server owns the world, the player, the horses, the
+townsman and the hour. The client draws the country and follows the
+server's answer for its own body.**
 
 The `westworld` clean-room rebuild has a workspace that builds, a server that
 serves, and a browser client that meshes and draws mesa country streamed from
@@ -292,16 +415,23 @@ the server, breaks and places blocks through it, and reconciles its predicted
 body against the server's authoritative one. On the country stands a
 hand-authored western town — a street, two rows of buildings fronting it,
 hitching rails, a water tower and a telegraph line — placed by the generator
-and not remembered by the edit log. See the entries above for what was
-measured.
+and not remembered by the edit log. Four horses stand at its rails and a
+townsman walks its street on a daily schedule, both owned by the server.
+See the entries above for what was measured.
 
-The Phase 0 checklist in `docs/SPEC.md` § 8 has **four** boxes ticked — the
+The Phase 0 checklist in `docs/SPEC.md` § 8 has **six** boxes ticked — the
 world renders in a browser, the world is bigger than one chunk with the seam
-lit across it, break/place with persistence, and the town. Still unticked:
-walk/sprint/jump/mouse look (proved in pieces, but not by a human with a
-mouse), the horse, the NPC, and the headless full loop. The architecture
+lit across it, break/place with persistence, the town, the horse, and the
+NPC. Still unticked: walk/sprint/jump/mouse look (mouse look, walk and
+collide are measured; **sprint and jump are not proved in a browser at
+all**, and no human has held a mouse), the concept-art box (`concept-art/`
+does not exist in this repo), and the headless full loop. The architecture
 check is **half** measured: the server owns the player, and a second tab
 does not yet draw the first one's body.
+
+**Nothing in this repo has been run by a human.** Every picture in
+`docs/proofs/` came from a headless Chromium under software rendering, and
+every number from a script. That is what the proofs are worth and no more.
 
 | | |
 |---|---|
@@ -310,7 +440,7 @@ does not yet draw the first one's body.
 | Canonical spec | `docs/SPEC.md` |
 | Phase | 0 — the proof |
 | Crates | `westworld-core`, `-world`, `-sim`, `-server`, `-client`, `tools/asset-gen` |
-| Tests | 249, all passing |
+| Tests | 341, all passing |
 | Dev server | `./target/release/westworld-server --port 8099` |
 | Proofs | `tools/proofs/*.sh` — each starts its own server on its own port |
 
