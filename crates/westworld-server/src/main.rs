@@ -1,0 +1,933 @@
+//! The westworld server: it serves the client and it owns the world.
+//!
+//! There is **no offline path** (D13): a single-player session is a server
+//! session with one connected client. The client fetches the atlas manifest,
+//! the block table, the atlas pixels and the chunks (D24); it decides nothing
+//! about what a block is or what the country looks like.
+//!
+//! Endpoints:
+//!
+//! ```text
+//! GET  /                      the page
+//! GET  /client.js             the wasm glue
+//! GET  /client.wasm           the client module
+//! GET  /client_bg.wasm        the same module under the name the glue fetches
+//! GET  /atlas.png             the generated atlas
+//! GET  /atlas.json            the atlas manifest
+//! GET  /blocks.json           the block table
+//! GET  /chunk.bin?x=&z=       one chunk, in the wire format
+//! POST /join                  a client joins: its id and where it stands
+//! POST /edit                  break or place one block; the changed chunk comes back
+//! GET  /edits?since=&client=  what has changed since a revision
+//! POST /mount                 get on a horse; the server decides
+//! POST /dismount              get off it
+//! GET  /entities              every horse, and who is riding it
+//! GET  /models/horse.json     the generated horse model
+//! GET  /models/rider.json     the generated rider model
+//! ```
+//!
+//! **The server owns the edits** (D32): the client says what it wants and the
+//! server decides. The edit is written to the world's edit log *before* it is
+//! reported as done (D35), so a hole the server cannot remember is never
+//! reported as a hole.
+
+mod clock;
+mod horses;
+mod npc;
+mod session;
+mod world_file;
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use axum::body::Bytes;
+use axum::extract::{Query, State};
+use axum::http::{header, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::Router;
+use serde::Deserialize;
+use westworld_core::{block_def, block_table_json, EditRecord, CHUNK_H, CHUNK_W};
+use westworld_world::World;
+
+use clock::Clock;
+use horses::Horses;
+use npc::Npc;
+use session::{InputMessage, Published, Session, CONSUME_TIMEOUT};
+use world_file::WorldFile;
+
+/// The seed of the world this server serves. The world file records it too,
+/// and a file whose seed is not this world's is refused rather than mixed in
+/// (D35).
+const WORLD_SEED: u64 = westworld_core::DEFAULT_SEED;
+
+/// A client that has sent nothing for this long has gone (D43). A browser
+/// tab that closes does not say goodbye, so the server notices by itself.
+const CLIENT_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// How many ticks a new session is advanced before its position is published
+/// to the client that joined: two seconds, enough for a body dropped at the
+/// spawn point to land.
+const SETTLE_TICKS: usize = 120;
+
+struct AppState {
+    world: Mutex<World>,
+    /// Where a joining player starts, when `--spawn` said so.
+    spawn: Option<(i32, i32)>,
+    /// `None` when the server was started with `--no-world`.
+    file: Mutex<Option<WorldFile>>,
+    edits: Mutex<EditLog>,
+    clients: Mutex<HashMap<String, Instant>>,
+    /// One session per client: the server owns the player (D30).
+    sessions: Mutex<HashMap<String, Session>>,
+    /// The horses: placed by the generator, owned by the server (D30).
+    horses: Mutex<Horses>,
+    /// The world's clock: the server owns the time of day.
+    clock: Mutex<Clock>,
+    /// The townsman who walks a daily schedule, if this country has one.
+    npc: Mutex<Option<Npc>>,
+    /// Where the generated models are on disk.
+    models: PathBuf,
+    /// How far the server lies about where a player is, in blocks. `?desync=3`
+    /// publishes a position three blocks from the truth; the simulation is
+    /// not touched, so the client's correction is what moves it.
+    desync: f32,
+    web: PathBuf,
+    textures: PathBuf,
+    client_dir: PathBuf,
+}
+
+/// The edits the server has applied, with the revision each one got. A client
+/// asks what has changed since the revision it has seen; the usual answer is
+/// an empty list, so asking on a timer costs nothing (D32).
+#[derive(Default)]
+struct EditLog {
+    revision: u64,
+    records: Vec<(u64, EditRecord)>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ChunkQuery {
+    x: i32,
+    z: i32,
+}
+
+#[derive(Debug, Deserialize)]
+struct EditsQuery {
+    #[serde(default)]
+    since: u64,
+    #[serde(default)]
+    client: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct EditRequest {
+    client: String,
+    x: i32,
+    y: i32,
+    z: i32,
+    /// `0` breaks the block; anything else places that block.
+    block: u16,
+}
+
+#[tokio::main]
+async fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let port: u16 = flag(&args, "--port")
+        .and_then(|p| p.parse().ok())
+        .unwrap_or(8080);
+    let root = flag(&args, "--root").unwrap_or_else(|| ".".to_string());
+    let release = !args.iter().any(|a| a == "--debug-client");
+    let persist = !args.iter().any(|a| a == "--no-world");
+    // `--no-town` takes the town off the country: the negative control for
+    // every picture of the town (D38). The same seed, the same camera, and no
+    // street — so a picture that still shows a street proves nothing.
+    let town = !args.iter().any(|a| a == "--no-town");
+    // `--spawn x,z` puts every joining player on one column instead of the
+    // world's own spawn point. The server owns the player (D30), so a proof
+    // that needs a camera somewhere cannot move the client and hope it
+    // stays: it asks the server to start the body there. The y is the
+    // ground's own, so the body is placed standing rather than dropped.
+    let spawn_override: Option<(i32, i32)> = flag(&args, "--spawn").and_then(|s| {
+        let (x, z) = s.split_once(',')?;
+        Some((x.trim().parse().ok()?, z.trim().parse().ok()?))
+    });
+    let desync: f32 = flag(&args, "--desync")
+        .and_then(|d| d.parse().ok())
+        .unwrap_or(0.0);
+    // `--no-horse` takes the horses away: the negative control for every
+    // picture of a horse (D38). The same seed, the same camera, no horse.
+    let horses_on = !args.iter().any(|a| a == "--no-horse");
+    // `--no-npc` takes the townsman away: the negative control for every
+    // picture of him (D38). The same seed, the same camera, no NPC.
+    let npc_on = !args.iter().any(|a| a == "--no-npc");
+    // `--hour` is the time of day the world starts at, and `--day-length` is
+    // how many real seconds a whole day takes. A proof that wants to watch
+    // the schedule change needs to start just before a stop and know how
+    // long an hour is; a player wants the afternoon.
+    let start_hour: f32 = flag(&args, "--hour")
+        .and_then(|h| h.parse().ok())
+        .unwrap_or(9.0);
+    let day_length: f32 = flag(&args, "--day-length")
+        .and_then(|d| d.parse().ok())
+        .unwrap_or(1440.0);
+
+    let root = PathBuf::from(root);
+    let mut world = if town {
+        World::new(WORLD_SEED)
+    } else {
+        World::without_town(WORLD_SEED)
+    };
+
+    // The world is a file, not a memory (D35): the generator brings the
+    // country back and the log brings the holes back.
+    let file = if persist {
+        let path = root.join(".world/edits.wed");
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).expect("create the world directory");
+        }
+        match WorldFile::open(&path, WORLD_SEED) {
+            Ok((file, opened)) => {
+                world.apply_edits(&opened.records);
+                println!(
+                    "  world file   {} ({} edits{})",
+                    path.display(),
+                    opened.records.len(),
+                    if opened.skipped_tail > 0 {
+                        format!(", {} bytes of torn tail dropped", opened.skipped_tail)
+                    } else {
+                        String::new()
+                    }
+                );
+                Some(file)
+            }
+            Err(e) => panic!("the world file cannot be opened: {e}"),
+        }
+    } else {
+        println!("  world file   none (--no-world): edits will not survive a restart");
+        None
+    };
+
+    // The horses are placed from the town's hitching rails, so they are
+    // spawned while the world is still in hand.
+    let horses = Horses::spawn(&mut world, horses_on);
+    // The townsman is placed on the doorstep his schedule says he is at when
+    // the world starts, which is also why he is spawned here: the generator's
+    // town is in hand and nothing else will be able to see it.
+    let clock = Clock::new(start_hour, day_length);
+    // He is told where the horses are, so his first route is planned round
+    // them exactly as every later one is.
+    let horse_positions: Vec<[f32; 3]> = horses.all().iter().map(|h| h.position).collect();
+    let npc = Npc::spawn(&mut world, npc_on, &clock, &horse_positions);
+
+    let state = Arc::new(AppState {
+        world: Mutex::new(world),
+        spawn: spawn_override,
+        file: Mutex::new(file),
+        edits: Mutex::new(EditLog::default()),
+        clients: Mutex::new(HashMap::new()),
+        sessions: Mutex::new(HashMap::new()),
+        horses: Mutex::new(horses),
+        clock: Mutex::new(clock),
+        npc: Mutex::new(npc),
+        models: root.join("assets/models"),
+        desync,
+        web: root.join("assets/web"),
+        textures: root.join("assets/textures"),
+        // The dev server serves the **release** client by default: a debug
+        // wasm is eight times the size and seven times the work, and the
+        // mesher runs on the browser's main thread (D33).
+        client_dir: root.join(if release {
+            "target/wasm-release"
+        } else {
+            "target/wasm-debug"
+        }),
+    });
+
+    let app = Router::new()
+        .route("/", get(index))
+        .route("/client.js", get(client_js))
+        .route("/client.wasm", get(client_wasm))
+        .route("/client_bg.wasm", get(client_wasm))
+        .route("/atlas.png", get(atlas_png))
+        .route("/atlas.json", get(atlas_json))
+        .route("/blocks.json", get(blocks_json))
+        .route("/chunk.bin", get(chunk_bin))
+        .route("/join", post(join))
+        .route("/edit", post(edit))
+        .route("/edits", get(edits))
+        .route("/input", post(input))
+        .route("/players", get(players))
+        .route("/entities", get(entities))
+        .route("/mount", post(mount))
+        .route("/dismount", post(dismount))
+        .route("/models/horse.json", get(model_horse))
+        .route("/models/rider.json", get(model_rider))
+        .route("/models/townsman.json", get(model_townsman))
+        .with_state(state.clone());
+
+    // The server's own clock: sixty ticks a second, one input per tick, for
+    // every session (D30).
+    //
+    // **Lock order.** The locks in `AppState` are always taken in one
+    // order — `sessions`, `world`, `horses`, `clock`, `npc` — by every
+    // holder, including this task. Two tasks that take two locks in
+    // different orders deadlock the moment they interleave, and that is
+    // exactly what happened when blocks were placed quickly: the ticker
+    // held `sessions` and waited for `world`, while `/edit` held `world`
+    // and waited for `sessions`. Nothing timed out; the server simply
+    // stopped.
+    let ticker = state.clone();
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(Duration::from_micros(16_667));
+        loop {
+            interval.tick().await;
+            let mut sessions = ticker
+                .sessions
+                .lock()
+                .expect("the sessions lock is not poisoned");
+            let mut world = ticker.world.lock().expect("the world lock is not poisoned");
+            for session in sessions.values_mut() {
+                session.tick(&mut world);
+            }
+            // A ridden horse goes where its rider is: the horse *is* the
+            // rider's body, published for everybody else to draw.
+            let mut horses = ticker
+                .horses
+                .lock()
+                .expect("the horses lock is not poisoned");
+            for session in sessions.values() {
+                if let Some(id) = session.mounted() {
+                    let state = session.sim.state();
+                    horses.follow(id, state.position, state.velocity, session.yaw());
+                }
+            }
+            // The world's clock, and the townsman who schedules against it.
+            // He is ticked on the same clock as the sessions, so his walk is
+            // the same sixty ticks a second a player's is.
+            let mut clock = ticker.clock.lock().expect("the clock lock is not poisoned");
+            clock.advance(westworld_sim::TICK);
+            // The townsman plans round the horses, and the horses are in
+            // hand: a horse is a body the server owns, not a block, so
+            // nothing else can tell him where they are.
+            let horse_positions: Vec<[f32; 3]> = horses.all().iter().map(|h| h.position).collect();
+            let mut npc = ticker.npc.lock().expect("the npc lock is not poisoned");
+            if let Some(npc) = npc.as_mut() {
+                npc.tick(&mut world, &clock, &horse_positions);
+            }
+        }
+    });
+
+    let addr = format!("0.0.0.0:{port}");
+    let listener = tokio::net::TcpListener::bind(&addr)
+        .await
+        .unwrap_or_else(|e| panic!("cannot listen on {addr}: {e}"));
+    println!("westworld server on http://localhost:{port}");
+    println!("  world seed   {WORLD_SEED}");
+    println!(
+        "  town         {}",
+        if town {
+            "on"
+        } else {
+            "off (--no-town): the negative control"
+        }
+    );
+    println!(
+        "  client       {}",
+        if release { "release" } else { "debug" }
+    );
+    println!("  horses       {}", {
+        let horses = state.horses.lock().expect("the horses lock");
+        if !horses_on {
+            "off (--no-horse): the negative control".to_string()
+        } else if horses.is_empty() {
+            "none: this country has no hitching rail to stand at".to_string()
+        } else {
+            format!("{} at the hitching rails", horses.len())
+        }
+    });
+    if let Some((x, z)) = spawn_override {
+        println!("  spawn        {x},{z} (--spawn): every player starts on that column");
+    }
+    println!(
+        "  clock        {} now, a day is {:.0} real seconds",
+        clock_label(&state),
+        day_length
+    );
+    println!("  npc          {}", {
+        let npc = state.npc.lock().expect("the npc lock");
+        match npc.as_ref() {
+            None if !npc_on => "off (--no-npc): the negative control".to_string(),
+            None => "none: this country has no town to walk about in".to_string(),
+            Some(n) => format!("the townsman, at the {}", n.published().stop),
+        }
+    });
+    axum::serve(listener, app).await.expect("the server runs");
+}
+
+fn flag(args: &[String], name: &str) -> Option<String> {
+    args.iter()
+        .position(|a| a == name)
+        .and_then(|i| args.get(i + 1))
+        .cloned()
+}
+
+/// The time of day, as the HUD shows it.
+fn clock_label(state: &AppState) -> String {
+    state
+        .clock
+        .lock()
+        .expect("the clock lock is not poisoned")
+        .label()
+}
+
+async fn index(State(state): State<Arc<AppState>>) -> Response {
+    file(&state.web.join("index.html"), "text/html; charset=utf-8").await
+}
+
+async fn client_js(State(state): State<Arc<AppState>>) -> Response {
+    file(
+        &state.client_dir.join("client.js"),
+        "application/javascript; charset=utf-8",
+    )
+    .await
+}
+
+async fn client_wasm(State(state): State<Arc<AppState>>) -> Response {
+    file(&state.client_dir.join("client_bg.wasm"), "application/wasm").await
+}
+
+async fn atlas_png(State(state): State<Arc<AppState>>) -> Response {
+    file(&state.textures.join("atlas.png"), "image/png").await
+}
+
+async fn atlas_json(State(state): State<Arc<AppState>>) -> Response {
+    file(&state.textures.join("atlas.json"), "application/json").await
+}
+
+async fn blocks_json() -> Response {
+    (
+        [(header::CONTENT_TYPE, "application/json")],
+        block_table_json(),
+    )
+        .into_response()
+}
+
+async fn chunk_bin(State(state): State<Arc<AppState>>, Query(q): Query<ChunkQuery>) -> Response {
+    // The world is generated on demand and cached, so the cost of the country
+    // is paid once (D26).
+    let chunk = state
+        .world
+        .lock()
+        .expect("the world lock is not poisoned")
+        .chunk(q.x, q.z);
+    (
+        [(header::CONTENT_TYPE, "application/octet-stream")],
+        chunk.encode(),
+    )
+        .into_response()
+}
+
+/// A client joins. It is given an id and told where it stands; the id is what
+/// every later request has to carry, so a client the server has never seen
+/// cannot change the world. A session is created for it: the server owns the
+/// player from the first tick (D30).
+async fn join(State(state): State<Arc<AppState>>) -> Response {
+    let id = new_client_id(&state);
+    // `sessions` before `world`: the canonical lock order (see the ticker).
+    let position = {
+        let mut sessions = state
+            .sessions
+            .lock()
+            .expect("the sessions lock is not poisoned");
+        let mut world = state.world.lock().expect("the world lock is not poisoned");
+        let spawn = match state.spawn {
+            Some((x, z)) => {
+                let ground = world.ground_height(x, z);
+                [x as f64 + 0.5, ground as f64 + 1.0, z as f64 + 0.5]
+            }
+            None => world.spawn(),
+        };
+        let spawn = [spawn[0] as f32, spawn[1] as f32, spawn[2] as f32];
+        let mut session = Session::new(&mut world, spawn);
+        // The server owns the player, so the position it publishes is one the
+        // client can start from: the body is allowed to land on the ground
+        // before it is announced. A client told to start in mid-air would
+        // spend its first second being corrected for a fall the server had
+        // already finished (D30).
+        for _ in 0..SETTLE_TICKS {
+            session.tick(&mut world);
+        }
+        let position = session.published(0.0).position;
+        sessions.insert(id.clone(), session);
+        position
+    };
+    state
+        .clients
+        .lock()
+        .expect("the clients lock is not poisoned")
+        .insert(id.clone(), Instant::now());
+    (
+        [(header::CONTENT_TYPE, "application/json")],
+        serde_json::json!({ "client": id, "position": position }).to_string(),
+    )
+        .into_response()
+}
+
+/// The client's inputs. The server consumes them on its own clock and
+/// answers with where the player actually is, and **the number of the last
+/// input it consumed** — so the client can compare its own answer for that
+/// same input with the server's (D30).
+async fn input(State(state): State<Arc<AppState>>, body: Bytes) -> Response {
+    #[derive(Deserialize)]
+    struct InputRequest {
+        client: String,
+        inputs: Vec<InputMessage>,
+    }
+    let request: InputRequest = match serde_json::from_slice(&body) {
+        Ok(r) => r,
+        Err(e) => return refuse(&format!("the inputs are not JSON: {e}")),
+    };
+    if !touch_client(&state, &request.client) {
+        return refuse("a client that never joined cannot move a player");
+    }
+    let wanted = request.inputs.iter().map(|i| i.seq).max();
+    {
+        let mut sessions = state
+            .sessions
+            .lock()
+            .expect("the sessions lock is not poisoned");
+        let Some(session) = sessions.get_mut(&request.client) else {
+            return refuse("this client has no player");
+        };
+        session.enqueue(&request.inputs);
+    }
+
+    // Wait for the server's own clock to consume the batch. The wait is what
+    // makes the answer an authority rather than an echo.
+    if let Some(wanted) = wanted {
+        let deadline = Instant::now() + CONSUME_TIMEOUT;
+        loop {
+            {
+                let sessions = state
+                    .sessions
+                    .lock()
+                    .expect("the sessions lock is not poisoned");
+                if let Some(session) = sessions.get(&request.client) {
+                    if session.last_seq().unwrap_or(0) >= wanted {
+                        break;
+                    }
+                }
+            }
+            if Instant::now() >= deadline {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+    }
+
+    let published: Option<Published> = {
+        let sessions = state
+            .sessions
+            .lock()
+            .expect("the sessions lock is not poisoned");
+        sessions
+            .get(&request.client)
+            .map(|session| session.published(state.desync))
+    };
+    match published {
+        Some(published) => (
+            [(header::CONTENT_TYPE, "application/json")],
+            serde_json::to_string(&published).unwrap_or_else(|_| "{}".to_string()),
+        )
+            .into_response(),
+        None => refuse("this client has no player"),
+    }
+}
+
+/// Where every player the server knows about is. A second client draws the
+/// first one's body from this.
+async fn players(State(state): State<Arc<AppState>>) -> Response {
+    let sessions = state
+        .sessions
+        .lock()
+        .expect("the sessions lock is not poisoned");
+    let list: Vec<serde_json::Value> = sessions
+        .iter()
+        .map(|(id, session)| {
+            let published = session.published(0.0);
+            serde_json::json!({
+                "client": id,
+                "position": published.position,
+                "velocity": published.velocity,
+                "grounded": published.grounded,
+            })
+        })
+        .collect();
+    (
+        [(header::CONTENT_TYPE, "application/json")],
+        serde_json::json!({ "players": list }).to_string(),
+    )
+        .into_response()
+}
+
+fn new_client_id(state: &AppState) -> String {
+    let mut clients = state
+        .clients
+        .lock()
+        .expect("the clients lock is not poisoned");
+    // Clients that have gone are forgotten (D43).
+    let now = Instant::now();
+    clients.retain(|_, seen| now.duration_since(*seen) < CLIENT_TIMEOUT);
+    let n = clients.len() as u64;
+    format!("c{:x}-{:x}", now.elapsed().as_nanos() as u64, n)
+}
+
+/// Every horse the server owns, and who is riding it. A second client draws
+/// the first one's horse from this.
+async fn entities(State(state): State<Arc<AppState>>) -> Response {
+    // `horses`, then `clock`, then `npc`: the canonical lock order. This
+    // handler used to take `npc` before `clock`, which is the inversion
+    // that deadlocked it against the ticker whenever a client polled while
+    // the townsman was being ticked.
+    let horses = state
+        .horses
+        .lock()
+        .expect("the horses lock is not poisoned");
+    let clock = state.clock.lock().expect("the clock lock is not poisoned");
+    let npc = state.npc.lock().expect("the npc lock is not poisoned");
+    let list: Vec<serde_json::Value> = horses
+        .all()
+        .iter()
+        .map(|h| {
+            let p = h.published();
+            serde_json::json!({
+                "id": p.id,
+                "position": p.position,
+                "yaw": p.yaw,
+                "velocity": p.velocity,
+                "distance": p.distance,
+                "rider": p.rider,
+            })
+        })
+        .collect();
+    // The townsman, and the clock his day is scheduled against. The client
+    // draws what it is told (D24) and decides neither where he is nor what
+    // time it is.
+    let npcs: Vec<serde_json::Value> = npc
+        .as_ref()
+        .map(|n| {
+            let p = n.published();
+            vec![serde_json::json!({
+                "id": p.id,
+                "position": p.position,
+                "yaw": p.yaw,
+                "velocity": p.velocity,
+                "distance": p.distance,
+                "stop": p.stop,
+                "walking": p.walking,
+                "hour": p.hour,
+            })]
+        })
+        .unwrap_or_default();
+    (
+        [(header::CONTENT_TYPE, "application/json")],
+        serde_json::json!({
+            "horses": list,
+            "npcs": npcs,
+            "clock": {
+                "hour": clock.hour(),
+                "label": clock.label(),
+                "day_length": clock.day_length(),
+                "night": clock.is_night(),
+            },
+        })
+        .to_string(),
+    )
+        .into_response()
+}
+
+/// Get on a horse. **The server decides** (D32's rule, applied to an
+/// entity): the horse must exist, must be free, and must be within reach of
+/// where the server says this player is.
+async fn mount(State(state): State<Arc<AppState>>, body: Bytes) -> Response {
+    #[derive(Deserialize)]
+    struct MountRequest {
+        client: String,
+        horse: u32,
+    }
+    let request: MountRequest = match serde_json::from_slice(&body) {
+        Ok(r) => r,
+        Err(e) => return refuse(&format!("the mount is not JSON: {e}")),
+    };
+    if !touch_client(&state, &request.client) {
+        return refuse("a client that never joined cannot mount a horse");
+    }
+    let mut sessions = state
+        .sessions
+        .lock()
+        .expect("the sessions lock is not poisoned");
+    let Some(session) = sessions.get_mut(&request.client) else {
+        return refuse("this client has no player");
+    };
+    let mut horses = state
+        .horses
+        .lock()
+        .expect("the horses lock is not poisoned");
+    let player = session.sim.state().position;
+    if let Err(why) = horses.check_mount(&request.client, request.horse, player) {
+        return refuse(&why);
+    }
+    let horse = match horses.mount(&request.client, request.horse) {
+        Ok(horse) => horse,
+        Err(why) => return refuse(&why),
+    };
+    // The rider's body becomes the horse's body, standing where the horse
+    // stands and facing where the horse faces.
+    session.set_mounted(Some(horse.id));
+    session.place(horse.position);
+    session.set_yaw(horse.yaw);
+    (
+        [(header::CONTENT_TYPE, "application/json")],
+        serde_json::json!({
+            "mounted": horse.id,
+            "position": horse.position,
+            "yaw": horse.yaw,
+        })
+        .to_string(),
+    )
+        .into_response()
+}
+
+/// Get off. The rider is put beside the horse on a free block — never inside
+/// one — and the horse stays where it was left.
+async fn dismount(State(state): State<Arc<AppState>>, body: Bytes) -> Response {
+    #[derive(Deserialize)]
+    struct DismountRequest {
+        client: String,
+    }
+    let request: DismountRequest = match serde_json::from_slice(&body) {
+        Ok(r) => r,
+        Err(e) => return refuse(&format!("the dismount is not JSON: {e}")),
+    };
+    if !touch_client(&state, &request.client) {
+        return refuse("a client that never joined cannot dismount");
+    }
+    let mut sessions = state
+        .sessions
+        .lock()
+        .expect("the sessions lock is not poisoned");
+    let Some(session) = sessions.get_mut(&request.client) else {
+        return refuse("this client has no player");
+    };
+    let mut horses = state
+        .horses
+        .lock()
+        .expect("the horses lock is not poisoned");
+    let horse = match horses.dismount(&request.client) {
+        Ok(horse) => horse,
+        Err(why) => return refuse(&why),
+    };
+    let spot = {
+        let mut world = state.world.lock().expect("the world lock is not poisoned");
+        Horses::dismount_spot(&mut world, &horse)
+    };
+    session.set_mounted(None);
+    session.place(spot);
+    (
+        [(header::CONTENT_TYPE, "application/json")],
+        serde_json::json!({ "mounted": serde_json::Value::Null, "position": spot }).to_string(),
+    )
+        .into_response()
+}
+
+async fn model_horse(State(state): State<Arc<AppState>>) -> Response {
+    file(
+        &state.models.join("horse.json"),
+        "application/json; charset=utf-8",
+    )
+    .await
+}
+
+async fn model_rider(State(state): State<Arc<AppState>>) -> Response {
+    file(
+        &state.models.join("rider.json"),
+        "application/json; charset=utf-8",
+    )
+    .await
+}
+
+async fn model_townsman(State(state): State<Arc<AppState>>) -> Response {
+    file(
+        &state.models.join("townsman.json"),
+        "application/json; charset=utf-8",
+    )
+    .await
+}
+
+/// Is this a client the server knows, and has it been heard from recently?
+fn touch_client(state: &AppState, id: &str) -> bool {
+    let mut clients = state
+        .clients
+        .lock()
+        .expect("the clients lock is not poisoned");
+    let now = Instant::now();
+    let gone: Vec<String> = clients
+        .iter()
+        .filter(|(_, seen)| now.duration_since(**seen) >= CLIENT_TIMEOUT)
+        .map(|(id, _)| id.clone())
+        .collect();
+    clients.retain(|_, seen| now.duration_since(*seen) < CLIENT_TIMEOUT);
+    if !gone.is_empty() {
+        // A client that has gone is forgotten: its player stood in the street
+        // for ever until this existed (D43).
+        let mut sessions = state
+            .sessions
+            .lock()
+            .expect("the sessions lock is not poisoned");
+        for id in gone {
+            sessions.remove(&id);
+        }
+    }
+    match clients.get_mut(id) {
+        Some(seen) => {
+            *seen = now;
+            true
+        }
+        None => false,
+    }
+}
+
+/// Break or place one block. **The server decides** (D32).
+async fn edit(State(state): State<Arc<AppState>>, body: Bytes) -> Response {
+    let request: EditRequest = match serde_json::from_slice(&body) {
+        Ok(r) => r,
+        Err(e) => return refuse(&format!("the edit is not JSON: {e}")),
+    };
+    if !touch_client(&state, &request.client) {
+        return refuse("a client that never joined cannot change the world");
+    }
+    if request.y < 0 || request.y >= CHUNK_H as i32 {
+        return refuse("that height is not in the world");
+    }
+    if request.block != 0 && block_def(request.block).name == "air" {
+        return refuse("that is not a block this world has");
+    }
+
+    // `sessions` before `world`: the canonical lock order. This handler used
+    // to take `world` first and `sessions` second, which is the exact
+    // inversion that deadlocked the server against the sixty-hertz ticker
+    // the moment a player placed or broke blocks quickly.
+    let mut sessions = state
+        .sessions
+        .lock()
+        .expect("the sessions lock is not poisoned");
+    let mut world = state.world.lock().expect("the world lock is not poisoned");
+    let current = world.block_at(request.x, request.y, request.z);
+    let placing = request.block != 0;
+    if placing && current != 0 {
+        // Replacing a solid block with another solid block is not an edit —
+        // it is a way to erase a wall without breaking it.
+        return refuse("there is already a block there");
+    }
+    if !placing && current == 0 {
+        return refuse("there is nothing there to break");
+    }
+
+    let record = EditRecord {
+        x: request.x,
+        y: request.y as u16,
+        z: request.z,
+        block: request.block,
+    };
+
+    // The edit is written down **before** it is reported as done (D35): a
+    // hole the server cannot remember is not a hole.
+    {
+        let file = state.file.lock().expect("the file lock is not poisoned");
+        if let Some(file) = file.as_ref() {
+            if let Err(e) = file.append(&record) {
+                return refuse(&format!("the edit could not be saved: {e}"));
+            }
+        }
+    }
+
+    world.apply_edit(record.x, record.y as i32, record.z, record.block);
+    // An edit rebuilds the ground of the chunk it touched, for every
+    // player standing on it (D32). `sessions` is already held, in the
+    // canonical order.
+    for session in sessions.values_mut() {
+        session.on_edit(
+            &mut world,
+            request.x.div_euclid(CHUNK_W as i32),
+            request.z.div_euclid(CHUNK_W as i32),
+        );
+    }
+    let revision = {
+        let mut edits = state.edits.lock().expect("the edits lock is not poisoned");
+        edits.revision += 1;
+        let revision = edits.revision;
+        edits.records.push((revision, record));
+        revision
+    };
+
+    // The changed chunk comes back, so what the client draws is what the
+    // server decided and not what it hoped for.
+    let chunk = world.chunk(
+        request.x.div_euclid(CHUNK_W as i32),
+        request.z.div_euclid(CHUNK_W as i32),
+    );
+    let revision = revision.to_string();
+    (
+        [
+            (header::CONTENT_TYPE, "application/octet-stream".to_string()),
+            (header::HeaderName::from_static("x-revision"), revision),
+        ],
+        chunk.encode(),
+    )
+        .into_response()
+}
+
+fn refuse(why: &str) -> Response {
+    (StatusCode::BAD_REQUEST, why.to_string()).into_response()
+}
+
+/// What has changed since a revision. The usual answer is an empty list.
+async fn edits(State(state): State<Arc<AppState>>, Query(q): Query<EditsQuery>) -> Response {
+    if !q.client.is_empty() && !touch_client(&state, &q.client) {
+        return refuse("a client that never joined cannot ask what changed");
+    }
+    let edits = state.edits.lock().expect("the edits lock is not poisoned");
+    let list: Vec<serde_json::Value> = edits
+        .records
+        .iter()
+        .filter(|(revision, _)| *revision > q.since)
+        .map(|(revision, r)| {
+            serde_json::json!({
+                "revision": revision,
+                "x": r.x,
+                "y": r.y,
+                "z": r.z,
+                "block": r.block,
+            })
+        })
+        .collect();
+    (
+        [(header::CONTENT_TYPE, "application/json")],
+        serde_json::json!({ "revision": edits.revision, "edits": list }).to_string(),
+    )
+        .into_response()
+}
+
+async fn file(path: &PathBuf, content_type: &'static str) -> Response {
+    match tokio::fs::read(path).await {
+        Ok(bytes) => ([(header::CONTENT_TYPE, content_type)], bytes).into_response(),
+        Err(e) => (
+            StatusCode::NOT_FOUND,
+            format!("{} is not on disk: {e}", path.display()),
+        )
+            .into_response(),
+    }
+}

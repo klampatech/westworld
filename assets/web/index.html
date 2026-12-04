@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>westworld</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --ink: #2a1d17;
+    --paper: #e8dcc8;
+    --rust: #b5502b;
+    --shade: #4a3357;
+    --sky: #6fa8a7;
+  }
+  html, body { margin: 0; height: 100%; background: #1b1410; color: var(--paper);
+    font: 14px/1.4 ui-monospace, "SF Mono", Menlo, Consolas, monospace; overflow: hidden; }
+  #view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  #hud { position: fixed; left: 12px; top: 10px; padding: 8px 10px; background: rgba(27,20,16,.72);
+    border: 1px solid rgba(232,220,200,.22); border-radius: 3px; white-space: pre; pointer-events: none; }
+  #crosshair { position: fixed; left: 50%; top: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px;
+    pointer-events: none; }
+  #crosshair::before, #crosshair::after { content: ""; position: absolute; background: rgba(232,220,200,.85); }
+  #crosshair::before { left: 8px; top: 0; width: 2px; height: 18px; }
+  #crosshair::after { left: 0; top: 8px; width: 18px; height: 2px; }
+  /* The overlays are display-only: they must never eat the click that is
+     meant to take the mouse. The hint that says "click to look around" is
+     the one a person aims at, and a click it swallows is a click that never
+     locks the pointer. */
+  #status { position: fixed; left: 50%; top: 50%; transform: translate(-50%,-50%); padding: 10px 16px;
+    background: rgba(27,20,16,.82); border: 1px solid rgba(232,220,200,.22); border-radius: 3px;
+    pointer-events: none; }
+  #status.hidden { display: none; }
+  #click { position: fixed; left: 50%; bottom: 18%; transform: translateX(-50%); padding: 8px 14px;
+    background: rgba(27,20,16,.72); border: 1px solid rgba(232,220,200,.22); border-radius: 3px;
+    pointer-events: none; }
+  #click.hidden { display: none; }
+  #hotbar { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%);
+    display: flex; gap: 6px; }
+  .slot { min-width: 78px; padding: 6px 8px; background: rgba(27,20,16,.72);
+    border: 1px solid rgba(232,220,200,.22); border-radius: 3px; cursor: pointer;
+    text-align: center; }
+  .slot .key { color: #c9a27a; font-size: 11px; }
+  .slot.selected { border-color: var(--rust); background: rgba(181,80,43,.28); }
+  #note { position: fixed; left: 12px; bottom: 16px; max-width: 42ch; padding: 6px 10px;
+    background: rgba(27,20,16,.72); border: 1px solid rgba(232,220,200,.22);
+    border-radius: 3px; pointer-events: none; }
+  #note.hidden { display: none; }
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="crosshair"></div>
+<div id="hud">westworld</div>
+<div id="click">click to look around · WASD walk · shift sprint · space jump · E ride</div>
+<div id="hotbar"></div>
+<div id="note" class="hidden"></div>
+<div id="status">loading the country…</div>
+<script type="module">
+import init, { start, hud, set_look, teleport, set_sensitivity, hotbar, select_slot, set_edits, set_reconcile, edit_at_crosshair, block_at, eye, mount_nearest, dismount, horses, npcs } from "/client.js";
+
+const canvas = document.getElementById("view");
+const hudEl = document.getElementById("hud");
+const statusEl = document.getElementById("status");
+const clickEl = document.getElementById("click");
+const hotbarEl = document.getElementById("hotbar");
+const noteEl = document.getElementById("note");
+
+// Diagnostics live in the address: `?edit=0` turns the edits off so a proof
+// capture cannot change the world it measures (D38); `?reconcile=0` turns the
+// reconciliation off, the negative control for the server owning the player
+// (D30).
+const params = new URLSearchParams(window.location.search);
+const editsOn = params.get("edit") !== "0";
+const reconcileOn = params.get("reconcile") !== "0";
+
+// The canvas takes the right button too: a right click places a block, and
+// the browser's own menu would eat it.
+canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+
+let hotbarKey = "";
+function paintHotbar() {
+  const slots = JSON.parse(hotbar());
+  const key = JSON.stringify(slots);
+  if (key === hotbarKey) return;
+  hotbarKey = key;
+  hotbarEl.innerHTML = "";
+  for (const slot of slots) {
+    const el = document.createElement("div");
+    el.className = "slot" + (slot.selected ? " selected" : "");
+    el.innerHTML = `<div class="key">${slot.slot + 1}</div><div>${slot.name.replace(/_/g, " ")}</div>`;
+    el.addEventListener("click", () => select_slot(slot.slot));
+    hotbarEl.appendChild(el);
+  }
+}
+
+function fit() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = Math.max(1, Math.floor(window.innerWidth * dpr));
+  canvas.height = Math.max(1, Math.floor(window.innerHeight * dpr));
+}
+fit();
+window.addEventListener("resize", fit);
+
+const fmt = (n, d = 2) => Number(n).toFixed(d);
+
+function paint(state) {
+  if (!state.ready) {
+    hudEl.textContent = "westworld\nwaiting for the server…";
+    return;
+  }
+  statusEl.classList.add("hidden");
+  const p = state.position;
+  hudEl.textContent =
+    `pos   ${fmt(p[0])} ${fmt(p[1])} ${fmt(p[2])}  ${state.grounded ? "ground" : "air"}\n` +
+    `ride  ${state.mounted === null || state.mounted === undefined ? "on foot" : "horse " + state.mounted}` +
+    `  ${state.horses} horses` +
+    (state.nearest_horse ? `  nearest ${fmt(state.nearest_horse.distance, 1)}` : "") + "\n" +
+    `frame ${fmt(state.frame_ms, 1)} ms  ${fmt(state.fps, 1)} fps\n` +
+    `chunks ${state.chunks} held  ${state.meshed} meshed  ${state.dirty} waiting  ${state.in_flight} in flight\n` +
+    `tris  ${state.triangles}  rev ${state.revision}\n` +
+    `time  ${state.clock ? state.clock.label : "--:--"}` +
+    `  ${state.npcs} ${state.npcs === 1 ? "townsman" : "townsmen"}\n` +
+    `net   ${state.reconcile ? "reconciling" : "OFF"}  ${state.pending_inputs} in flight  ` +
+    `acked ${state.acked ?? "-"}  err ${fmt(state.error, 3)}  fixes ${state.corrections}`;
+  clickEl.classList.toggle("hidden", state.locked);
+}
+
+// The page owns the DOM; the client owns the frame. It is asked once a
+// frame, and the answer is the client's own numbers.
+function tick() {
+  try {
+    const state = JSON.parse(hud());
+    paint(state);
+    paintHotbar();
+    if (state.refusal) {
+      noteEl.textContent = "the server refused: " + state.refusal;
+      noteEl.classList.remove("hidden");
+    } else if (!state.edits) {
+      noteEl.textContent = "edits are off (?edit=0)";
+      noteEl.classList.remove("hidden");
+    } else {
+      noteEl.classList.add("hidden");
+    }
+  } catch (e) {
+    hudEl.textContent = "hud: " + e;
+  }
+  requestAnimationFrame(tick);
+}
+
+window.__westworld = {
+  ready: false,
+  set_look,
+  teleport,
+  set_sensitivity,
+  select_slot,
+  edit_at_crosshair,
+  block_at,
+  eye,
+  mount_nearest,
+  dismount,
+  horses,
+  npcs,
+  // A page that asks the client a question before the client has finished
+  // loading must not throw: the answer is "not ready yet".
+  state: () => {
+    try {
+      return JSON.parse(hud());
+    } catch (e) {
+      return { ready: false, error: String(e) };
+    }
+  },
+};
+
+init().then(() => {
+  start("view");
+  requestAnimationFrame(tick);
+  // The switches are applied once the client exists: `start` boots
+  // asynchronously, so calling them immediately would set nothing at all.
+  const poll = setInterval(() => {
+    const state = window.__westworld.state();
+    if (state.ready) {
+      window.__westworld.ready = true;
+      set_edits(editsOn);
+      set_reconcile(reconcileOn);
+      clearInterval(poll);
+    }
+  }, 100);
+}).catch((e) => {
+  statusEl.textContent = "the client did not start: " + e;
+});
+</script>
+</body>
+</html>

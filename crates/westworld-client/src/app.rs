@@ -1,0 +1,1136 @@
+//! The browser application: the frame loop, the network, and the glue
+//! between the DOM and the game.
+//!
+//! The client is a view plus input plus prediction (D13). Everything it
+//! draws arrived from the server; the only thing it decides is what the
+//! player is asking for.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use wasm_bindgen::prelude::*;
+use wasm_bindgen::JsCast;
+use wasm_bindgen_futures::spawn_local;
+use web_sys::HtmlCanvasElement;
+
+use westworld_core::atlas::AtlasManifest;
+use westworld_core::model::Model;
+use westworld_core::Chunk;
+use westworld_sim::{PlayerInput, TICK};
+
+use crate::game::{Game, HorseEntity, NpcEntity, WorldClock};
+use crate::input::{attach, Input};
+use crate::net::{fetch_bytes, fetch_text, post_json};
+use crate::predict::{Answer, Predictor};
+use crate::ray::{ray_cast, Hit};
+use crate::render::webgl2::WebGl2Renderer;
+use crate::render::{Palette, Renderer};
+use crate::stream::MESH_BUDGET;
+use westworld_core::BlockId;
+
+/// The frame loop's own handle: a cell that holds the callback that
+/// re-registers itself with `requestAnimationFrame`.
+type FrameLoop = Rc<RefCell<Option<Closure<dyn FnMut(f64)>>>>;
+
+thread_local! {
+    static APP: RefCell<Option<Rc<RefCell<App>>>> = const { RefCell::new(None) };
+}
+
+struct App {
+    game: Game,
+    renderer: WebGl2Renderer,
+    input: Rc<RefCell<Input>>,
+    last: f64,
+    accumulator: f32,
+    palette: Palette,
+    ready: bool,
+    /// The id the server gave this client when it joined. Every request
+    /// carries it; a client the server has never seen cannot change the
+    /// world (D32).
+    client: String,
+    /// The newest edit revision this client has seen.
+    revision: u64,
+    /// The last time the client asked the server what had changed.
+    last_poll: f64,
+    /// `?edit=0` turns the edits off, so a proof capture cannot change the
+    /// world it measures (D38).
+    edits_enabled: bool,
+    /// The blocks the hotbar offers, and which one is selected. The ids come
+    /// from the server's block table; the client decides nothing about what
+    /// a block is (D24).
+    hotbar: Vec<(BlockId, String)>,
+    selected: usize,
+    /// What the crosshair is on, if anything.
+    target: Option<Hit>,
+    /// The last thing the server said when it refused an edit.
+    last_refusal: String,
+    /// The inputs in flight and what to do with the server's answer (D30).
+    predictor: Predictor,
+    /// Whether an `/input` request is on its way. One at a time: a second
+    /// batch would race the first one's answer.
+    input_in_flight: bool,
+    /// How many input batches have been sent, for the HUD and the proofs.
+    input_batches: usize,
+    /// The last time the client asked the server what the horses were doing.
+    last_entities: f64,
+    /// The last thing the server said when it refused a mount or a dismount.
+    mount_refusal: String,
+}
+
+/// The blocks the hotbar offers, by name. A name the server's table does not
+/// have is skipped rather than guessed at.
+const HOTBAR_NAMES: [&str; 8] = [
+    "plank",
+    "adobe",
+    "red_sandstone",
+    "bleached_wood",
+    "glass",
+    "tin",
+    "lamp",
+    "dark_stone",
+];
+
+/// Start the client. The canvas must already be in the page.
+#[wasm_bindgen]
+pub fn start(canvas_id: &str) -> Result<(), JsValue> {
+    let window = web_sys::window().ok_or("no window")?;
+    let document = window.document().ok_or("no document")?;
+    let canvas: HtmlCanvasElement = document
+        .get_element_by_id(canvas_id)
+        .ok_or_else(|| JsValue::from_str(&format!("no element with id {canvas_id}")))?
+        .dyn_into()?;
+    let canvas_id = canvas_id.to_string();
+
+    spawn_local(async move {
+        if let Err(e) = boot(canvas, &canvas_id).await {
+            web_sys::console::error_1(&JsValue::from_str(&format!("westworld: {e:?}")));
+            report_error(&format!("{e:?}"));
+        }
+    });
+    Ok(())
+}
+
+fn report_error(message: &str) {
+    if let Some(window) = web_sys::window() {
+        if let Some(document) = window.document() {
+            if let Some(element) = document.get_element_by_id("status") {
+                element.set_text_content(Some(message));
+            }
+        }
+    }
+}
+
+async fn boot(canvas: HtmlCanvasElement, _canvas_id: &str) -> Result<(), JsValue> {
+    let window = web_sys::window().ok_or("no window")?;
+    let performance = window.performance().ok_or("no performance clock")?;
+
+    let manifest_text = fetch_text("/atlas.json").await?;
+    let manifest: AtlasManifest = serde_json::from_str(&manifest_text)
+        .map_err(|e| JsValue::from_str(&format!("the atlas manifest is not JSON: {e}")))?;
+    let atlas_png = fetch_bytes("/atlas.png").await?;
+    let decoder = png::Decoder::new(std::io::Cursor::new(atlas_png));
+    let mut reader = decoder
+        .read_info()
+        .map_err(|e| JsValue::from_str(&format!("the atlas is not a PNG: {e}")))?;
+    let mut pixels = vec![0; reader.output_buffer_size()];
+    let info = reader
+        .next_frame(&mut pixels)
+        .map_err(|e| JsValue::from_str(&format!("the atlas does not decode: {e}")))?;
+    pixels.truncate(info.buffer_size());
+
+    // The block table, so the hotbar is built from what the server says
+    // exists rather than from ids the client made up (D24).
+    let blocks_text = fetch_text("/blocks.json").await?;
+    let table: Vec<serde_json::Value> = serde_json::from_str(&blocks_text)
+        .map_err(|e| JsValue::from_str(&format!("the block table is not JSON: {e}")))?;
+    let hotbar: Vec<(BlockId, String)> = HOTBAR_NAMES
+        .iter()
+        .filter_map(|name| {
+            table
+                .iter()
+                .find(|b| b.get("name").and_then(|n| n.as_str()) == Some(*name))
+                .and_then(|b| {
+                    Some((
+                        b.get("id")?.as_u64()? as BlockId,
+                        b.get("name")?.as_str()?.to_string(),
+                    ))
+                })
+        })
+        .collect();
+
+    // Join: the server says who this client is and where it stands.
+    let joined = post_json("/join", "{}").await?;
+    let joined = match joined {
+        Ok(bytes) => bytes,
+        Err(why) => {
+            return Err(JsValue::from_str(&format!(
+                "the server refused the join: {why}"
+            )))
+        }
+    };
+    let joined: serde_json::Value = serde_json::from_slice(&joined)
+        .map_err(|e| JsValue::from_str(&format!("the join answer is not JSON: {e}")))?;
+    let client = joined
+        .get("client")
+        .and_then(|c| c.as_str())
+        .ok_or("the join answer has no client id")?
+        .to_string();
+    let position = joined
+        .get("position")
+        .and_then(|p| p.as_array())
+        .ok_or("the join answer has no position")?;
+    let spawn = [
+        position[0].as_f64().unwrap_or(0.0) as f32,
+        position[1].as_f64().unwrap_or(0.0) as f32,
+        position[2].as_f64().unwrap_or(0.0) as f32,
+    ];
+
+    let renderer =
+        WebGl2Renderer::new(&canvas, &pixels, info.width as usize, info.height as usize)?;
+
+    // The generated character models (D18, D24). The client poses and draws
+    // them; it decides nothing about what a horse looks like.
+    let horse_model: Model = serde_json::from_str(&fetch_text("/models/horse.json").await?)
+        .map_err(|e| JsValue::from_str(&format!("the horse model is not JSON: {e}")))?;
+    let rider_model: Model = serde_json::from_str(&fetch_text("/models/rider.json").await?)
+        .map_err(|e| JsValue::from_str(&format!("the rider model is not JSON: {e}")))?;
+    let townsman_model: Model =
+        serde_json::from_str(&fetch_text("/models/townsman.json").await?)
+            .map_err(|e| JsValue::from_str(&format!("the townsman model is not JSON: {e}")))?;
+
+    let mut game = Game::new(manifest);
+    game.set_models(horse_model, rider_model);
+    game.set_townsman(townsman_model);
+    game.client = client.clone();
+    game.teleport(spawn);
+
+    let input = Rc::new(RefCell::new(Input::new()));
+    attach(input.clone(), canvas.clone());
+
+    let app = Rc::new(RefCell::new(App {
+        game,
+        renderer,
+        input,
+        last: performance.now(),
+        accumulator: 0.0,
+        palette: Palette::default(),
+        ready: true,
+        client,
+        revision: 0,
+        last_poll: 0.0,
+        edits_enabled: true,
+        hotbar,
+        selected: 0,
+        target: None,
+        last_refusal: String::new(),
+        predictor: Predictor::new(),
+        input_in_flight: false,
+        input_batches: 0,
+        last_entities: 0.0,
+        mount_refusal: String::new(),
+    }));
+    APP.with(|slot| *slot.borrow_mut() = Some(app.clone()));
+
+    // The frame loop: requestAnimationFrame hands us a timestamp, we advance
+    // the body in fixed ticks, mesh what arrived, and draw.
+    let loop_cell: FrameLoop = Rc::new(RefCell::new(None));
+    let loop_ref = loop_cell.clone();
+    let app_for_loop = app.clone();
+    *loop_cell.borrow_mut() = Some(Closure::new(move |now: f64| {
+        frame(&app_for_loop, now);
+        let window = web_sys::window().expect("a window");
+        if let Some(callback) = loop_ref.borrow().as_ref() {
+            let _ = window.request_animation_frame(callback.as_ref().unchecked_ref());
+        }
+    }));
+    let window2 = web_sys::window().ok_or("no window")?;
+    if let Some(callback) = loop_cell.borrow().as_ref() {
+        window2.request_animation_frame(callback.as_ref().unchecked_ref())?;
+    }
+    Ok(())
+}
+
+fn frame(app: &Rc<RefCell<App>>, now: f64) {
+    // The cell itself, kept for the calls that hand it to an async task: the
+    // `RefMut` below is a borrow of it, not the thing.
+    let cell = app.clone();
+    let mut app = app.borrow_mut();
+    let dt = ((now - app.last) / 1000.0).clamp(0.0, 0.1) as f32;
+    app.last = now;
+    app.game.record_frame(dt * 1000.0);
+
+    // Look: the mouse turns the head, and the head is what the body faces.
+    // `take` also hands back the keys pressed since the last frame. Reading
+    // them again later would read an empty list — `take` has already emptied
+    // it — so the hotbar's number keys would silently do nothing.
+    let (dx, dy, pressed) = app.input.borrow_mut().take();
+    let sensitivity = app.input.borrow().sensitivity;
+    app.game.yaw -= dx * sensitivity;
+    app.game.pitch = (app.game.pitch - dy * sensitivity).clamp(-1.55, 1.55);
+
+    // The body advances in fixed ticks, the same tick the server uses, so the
+    // prediction and the authority agree.
+    app.accumulator += dt;
+    let (forward, strafe) = app.input.borrow().axes();
+    let jump = app.input.borrow().jump();
+    let sprint = app.input.borrow().sprint();
+    let mut ticks = 0;
+    // A body with no ground under it would fall through the world, and the
+    // server would then have to drag it back: the client waits for the chunk
+    // it is standing on (D33).
+    if app.game.has_ground() {
+        while app.accumulator >= TICK && ticks < 8 {
+            let input = PlayerInput {
+                forward,
+                strafe,
+                jump,
+                sprint,
+                yaw: app.game.yaw,
+            };
+            let state = app.game.tick(&input);
+            // Every tick is an input the server has not seen yet, and the
+            // answer the client predicted for it (D30).
+            app.predictor.record(input, state);
+            app.accumulator -= TICK;
+            ticks += 1;
+        }
+    } else {
+        app.accumulator = 0.0;
+    }
+
+    // The inputs go to the server, one batch in flight at a time. The server
+    // consumes them on its own clock and answers with where the player is and
+    // which input that answer is about (D30).
+    if !app.input_in_flight && app.predictor.pending_len() > 0 {
+        let pending = app.predictor.pending();
+        let body = serde_json::json!({
+            "client": app.client,
+            "inputs": pending.iter().map(|sent| serde_json::json!({
+                "seq": sent.seq,
+                "forward": sent.input.forward,
+                "strafe": sent.input.strafe,
+                "jump": sent.input.jump,
+                "sprint": sent.input.sprint,
+                "yaw": sent.input.yaw,
+            })).collect::<Vec<_>>(),
+        })
+        .to_string();
+        app.input_in_flight = true;
+        app.input_batches += 1;
+        let app_for_input = APP.with(|slot| slot.borrow().clone());
+        spawn_local(async move {
+            let Some(app) = app_for_input else {
+                return;
+            };
+            match post_json("/input", &body).await {
+                Ok(Ok(bytes)) => {
+                    let Ok(answer) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+                        app.borrow_mut().input_in_flight = false;
+                        return;
+                    };
+                    let position = answer
+                        .get("position")
+                        .and_then(|p| p.as_array())
+                        .map(|p| {
+                            [
+                                p.first().and_then(|v| v.as_f64()).unwrap_or(0.0) as f32,
+                                p.get(1).and_then(|v| v.as_f64()).unwrap_or(0.0) as f32,
+                                p.get(2).and_then(|v| v.as_f64()).unwrap_or(0.0) as f32,
+                            ]
+                        })
+                        .unwrap_or([0.0; 3]);
+                    let velocity = answer
+                        .get("velocity")
+                        .and_then(|v| v.as_array())
+                        .map(|v| {
+                            [
+                                v.first().and_then(|x| x.as_f64()).unwrap_or(0.0) as f32,
+                                v.get(1).and_then(|x| x.as_f64()).unwrap_or(0.0) as f32,
+                                v.get(2).and_then(|x| x.as_f64()).unwrap_or(0.0) as f32,
+                            ]
+                        })
+                        .unwrap_or([0.0; 3]);
+                    let mounted = answer
+                        .get("mounted")
+                        .and_then(|m| m.as_u64())
+                        .map(|m| m as u32);
+                    let answer = Answer {
+                        seq: answer.get("seq").and_then(|s| s.as_u64()),
+                        position,
+                        velocity,
+                        grounded: answer
+                            .get("grounded")
+                            .and_then(|g| g.as_bool())
+                            .unwrap_or(false),
+                    };
+                    let mut app = app.borrow_mut();
+                    // One deref of the `RefMut`, so the two field borrows are
+                    // disjoint rather than two overlapping borrows of the
+                    // cell.
+                    let app: &mut App = &mut app;
+                    // The server says which body this client has. A client
+                    // that mounted or dismounted by any other route — a
+                    // second tab on the same id, a refused request it
+                    // misread — is put right here, before the correction,
+                    // because a correction applied to the wrong body shape
+                    // is a correction to the wrong place.
+                    if mounted != app.game.mounted {
+                        app.game.set_mounted(mounted);
+                    }
+                    if let Some(plan) = app.predictor.plan(&answer) {
+                        app.game.reconcile(&mut app.predictor, &plan);
+                    }
+                    app.input_in_flight = false;
+                }
+                Ok(Err(why)) => {
+                    // The server refused: its inputs go back, so the two
+                    // simulations are not left permanently apart.
+                    let mut app = app.borrow_mut();
+                    app.predictor.requeue(&pending);
+                    app.input_in_flight = false;
+                    web_sys::console::warn_1(&JsValue::from_str(&format!(
+                        "the server refused the inputs: {why}"
+                    )));
+                }
+                Err(e) => {
+                    let mut app = app.borrow_mut();
+                    app.predictor.requeue(&pending);
+                    app.input_in_flight = false;
+                    web_sys::console::warn_1(&JsValue::from_str(&format!(
+                        "the inputs did not reach the server: {e:?}"
+                    )));
+                }
+            }
+        });
+    }
+
+    // The camera catches up with a body the server moved.
+    app.predictor.decay(dt);
+
+    // Ask for the chunks around the camera.
+    let wanted = app.game.wanted();
+    for key in wanted {
+        app.game.streamer.mark_requested(key);
+        let app_for_chunk = APP.with(|slot| slot.borrow().clone());
+        spawn_local(async move {
+            let Some(app) = app_for_chunk else {
+                return;
+            };
+            let url = format!("/chunk.bin?x={}&z={}", key.0, key.1);
+            match fetch_bytes(&url).await {
+                Ok(bytes) => match Chunk::decode(&bytes) {
+                    Ok(chunk) => app.borrow_mut().game.on_chunk(chunk),
+                    Err(e) => {
+                        web_sys::console::error_1(&JsValue::from_str(&format!(
+                            "chunk {key:?} did not decode: {e}"
+                        )));
+                        app.borrow_mut().game.streamer.mark_failed(key);
+                    }
+                },
+                Err(e) => {
+                    web_sys::console::error_1(&JsValue::from_str(&format!(
+                        "chunk {key:?} did not arrive: {e:?}"
+                    )));
+                    app.borrow_mut().game.streamer.mark_failed(key);
+                }
+            }
+        });
+    }
+
+    // The crosshair: what block is the camera looking at, and which face of
+    // it? A pure function of the world the client was sent (D32).
+    let eye = app.game.eye();
+    let forward = app.game.forward();
+    let target = ray_cast(&app.game.store, eye, forward, REACH);
+
+    // The hotbar: number keys and the wheel choose a block.
+    let (clicks, wheel) = app.input.borrow_mut().take_clicks();
+    // `E` is the horse: it asks the server to mount the nearest horse, or to
+    // get off the one this client is riding. The server decides (D30) — a
+    // client cannot put itself on a horse across the country.
+    // The body is built under the borrow this frame already holds; only the
+    // sending is handed to a task. Borrowing the cell again here would be a
+    // second borrow of a cell that is already mutably borrowed, and the
+    // client would panic on the key press.
+    if pressed.iter().any(|code| code == "KeyE") {
+        if app.game.mounted.is_some() {
+            let body = dismount_request(&app);
+            spawn_dismount(&cell, body);
+        } else if let Some(body) = mount_request(&app) {
+            spawn_mount(&cell, body);
+        }
+    }
+    if !app.hotbar.is_empty() {
+        for code in &pressed {
+            if let Some(digit) = code.strip_prefix("Digit") {
+                if let Ok(n) = digit.parse::<usize>() {
+                    if n >= 1 && n <= app.hotbar.len() {
+                        app.selected = n - 1;
+                    }
+                }
+            }
+        }
+        if wheel > 0.0 {
+            app.selected = (app.selected + 1) % app.hotbar.len();
+        } else if wheel < 0.0 {
+            app.selected = (app.selected + app.hotbar.len() - 1) % app.hotbar.len();
+        }
+    }
+
+    // The edits: the client asks, the server decides (D32).
+    if app.edits_enabled && app.input.borrow().locked {
+        for button in clicks {
+            let Some(hit) = target else {
+                continue;
+            };
+            let (x, y, z, block) = if button == 0 {
+                (hit.block[0], hit.block[1], hit.block[2], 0u16)
+            } else if button == 2 {
+                let Some((id, _)) = app.hotbar.get(app.selected).cloned() else {
+                    continue;
+                };
+                (hit.place[0], hit.place[1], hit.place[2], id)
+            } else {
+                continue;
+            };
+            let body = serde_json::json!({
+                "client": app.client,
+                "x": x,
+                "y": y,
+                "z": z,
+                "block": block,
+            })
+            .to_string();
+            let app_for_edit = APP.with(|slot| slot.borrow().clone());
+            spawn_local(async move {
+                let Some(app) = app_for_edit else {
+                    return;
+                };
+                match post_json("/edit", &body).await {
+                    Ok(Ok(bytes)) => match Chunk::decode(&bytes) {
+                        Ok(chunk) => app.borrow_mut().game.on_chunk_changed(chunk),
+                        Err(e) => {
+                            web_sys::console::error_1(&JsValue::from_str(&format!(
+                                "the changed chunk did not decode: {e}"
+                            )));
+                        }
+                    },
+                    Ok(Err(why)) => {
+                        app.borrow_mut().last_refusal = why;
+                    }
+                    Err(e) => {
+                        web_sys::console::error_1(&JsValue::from_str(&format!(
+                            "the edit did not reach the server: {e:?}"
+                        )));
+                    }
+                }
+            });
+        }
+    }
+    app.target = target;
+
+    // What has changed since the revision this client has seen? The usual
+    // answer is an empty list, so asking on a timer costs nothing (D32).
+    if now - app.last_poll > 1000.0 {
+        app.last_poll = now;
+        let since = app.revision;
+        let client = app.client.clone();
+        let app_for_poll = APP.with(|slot| slot.borrow().clone());
+        spawn_local(async move {
+            let Some(app) = app_for_poll else {
+                return;
+            };
+            let url = format!("/edits?since={since}&client={client}");
+            let Ok(text) = fetch_text(&url).await else {
+                return;
+            };
+            let Ok(answer) = serde_json::from_str::<serde_json::Value>(&text) else {
+                return;
+            };
+            let revision = answer
+                .get("revision")
+                .and_then(|r| r.as_u64())
+                .unwrap_or(since);
+            let mut chunks: Vec<(i32, i32)> = Vec::new();
+            if let Some(list) = answer.get("edits").and_then(|e| e.as_array()) {
+                for edit in list {
+                    let x = edit.get("x").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+                    let z = edit.get("z").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+                    let key = (x.div_euclid(16), z.div_euclid(16));
+                    if !chunks.contains(&key) {
+                        chunks.push(key);
+                    }
+                }
+            }
+            {
+                let mut app = app.borrow_mut();
+                app.revision = app.revision.max(revision);
+            }
+            // The chunk is re-fetched rather than patched: a chunk that
+            // arrives is by definition the newest one (D32).
+            for key in chunks {
+                let url = format!("/chunk.bin?x={}&z={}", key.0, key.1);
+                if let Ok(bytes) = fetch_bytes(&url).await {
+                    if let Ok(chunk) = Chunk::decode(&bytes) {
+                        let mut app = app.borrow_mut();
+                        if app.game.store.get(key.0, key.1).is_some() {
+                            app.game.on_chunk_changed(chunk);
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    // Mesh what arrived, a couple of chunks a frame (D33).
+    for (key, mesh) in app.game.mesh_jobs(MESH_BUDGET) {
+        app.renderer.upload(key, &mesh);
+    }
+
+    // What are the horses doing? The server owns them (D30), so this is a
+    // question, not a decision. It is asked four times a second: a horse
+    // standing at a rail does not move, and one being ridden by somebody
+    // else is corrected by the same reconciliation this client's own body
+    // gets.
+    if now - app.last_entities > 250.0 {
+        app.last_entities = now;
+        let app_for_entities = APP.with(|slot| slot.borrow().clone());
+        spawn_local(async move {
+            let Some(app) = app_for_entities else {
+                return;
+            };
+            let Ok(text) = fetch_text("/entities").await else {
+                return;
+            };
+            let Ok(answer) = serde_json::from_str::<serde_json::Value>(&text) else {
+                return;
+            };
+            let list = answer
+                .get("horses")
+                .and_then(|h| h.as_array())
+                .cloned()
+                .unwrap_or_default();
+            let vec3 = |v: Option<&serde_json::Value>| {
+                v.and_then(|v| v.as_array()).map(|a| {
+                    [
+                        a.first().and_then(|x| x.as_f64()).unwrap_or(0.0) as f32,
+                        a.get(1).and_then(|x| x.as_f64()).unwrap_or(0.0) as f32,
+                        a.get(2).and_then(|x| x.as_f64()).unwrap_or(0.0) as f32,
+                    ]
+                })
+            };
+            let entities: Vec<HorseEntity> = list
+                .iter()
+                .filter_map(|h| {
+                    Some(HorseEntity {
+                        id: h.get("id")?.as_u64()? as u32,
+                        position: vec3(h.get("position"))?,
+                        yaw: h.get("yaw").and_then(|y| y.as_f64()).unwrap_or(0.0) as f32,
+                        velocity: vec3(h.get("velocity")).unwrap_or([0.0; 3]),
+                        distance: h.get("distance").and_then(|d| d.as_f64()).unwrap_or(0.0) as f32,
+                        rider: h
+                            .get("rider")
+                            .and_then(|r| r.as_str())
+                            .map(|r| r.to_string()),
+                    })
+                })
+                .collect();
+            // The townsmen, and the clock their day is scheduled against.
+            let npc_list = answer
+                .get("npcs")
+                .and_then(|n| n.as_array())
+                .cloned()
+                .unwrap_or_default();
+            let npcs: Vec<NpcEntity> = npc_list
+                .iter()
+                .filter_map(|n| {
+                    Some(NpcEntity {
+                        id: n.get("id")?.as_u64()? as u32,
+                        position: vec3(n.get("position"))?,
+                        yaw: n.get("yaw").and_then(|y| y.as_f64()).unwrap_or(0.0) as f32,
+                        velocity: vec3(n.get("velocity")).unwrap_or([0.0; 3]),
+                        distance: n.get("distance").and_then(|d| d.as_f64()).unwrap_or(0.0) as f32,
+                        stop: n
+                            .get("stop")
+                            .and_then(|s| s.as_str())
+                            .unwrap_or("")
+                            .to_string(),
+                        walking: n.get("walking").and_then(|w| w.as_bool()).unwrap_or(false),
+                        hour: n.get("hour").and_then(|h| h.as_f64()).unwrap_or(0.0) as f32,
+                    })
+                })
+                .collect();
+            let clock = answer
+                .get("clock")
+                .map(|c| WorldClock {
+                    hour: c.get("hour").and_then(|h| h.as_f64()).unwrap_or(0.0) as f32,
+                    label: c
+                        .get("label")
+                        .and_then(|l| l.as_str())
+                        .unwrap_or("")
+                        .to_string(),
+                    night: c.get("night").and_then(|n| n.as_bool()).unwrap_or(false),
+                })
+                .unwrap_or_default();
+            let mut app = app.borrow_mut();
+            app.game.set_entities(entities);
+            app.game.set_world_state(npcs, clock);
+        });
+    }
+
+    // The horses and their riders, posed for this frame. They are rebuilt
+    // every frame because they are posed every frame (D47).
+    let entities = app.game.entity_meshes();
+    app.renderer.set_dynamic(&entities);
+
+    // Drop what the camera has walked away from.
+    for key in app.game.chunks_to_drop() {
+        app.renderer.forget(key);
+        app.game.drop_chunk(key);
+    }
+
+    let canvas_size = app.renderer.stats();
+    let _ = canvas_size;
+    let aspect = aspect_of(&app);
+    let frame = app.game.frame_at(aspect, app.predictor.ease);
+    let palette = app.palette;
+    app.renderer.draw(&frame, &palette);
+}
+
+/// The request that asks the server to put this client on the nearest horse.
+/// `None` when there is no horse to ask about. The client does not decide
+/// whether it may ride: the server measures the distance against its own
+/// position for the player and refuses if the horse is out of reach, is
+/// already ridden, or does not exist.
+fn mount_request(app: &App) -> Option<String> {
+    let (id, _) = app.game.nearest_horse()?;
+    Some(serde_json::json!({ "client": app.client, "horse": id }).to_string())
+}
+
+/// Send a mount request and apply the server's answer.
+fn spawn_mount(cell: &Rc<RefCell<App>>, body: String) {
+    let app_for_mount = cell.clone();
+    spawn_local(async move {
+        match post_json("/mount", &body).await {
+            Ok(Ok(bytes)) => {
+                let Ok(answer) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+                    return;
+                };
+                let mut app = app_for_mount.borrow_mut();
+                let app: &mut App = &mut app;
+                let id = answer
+                    .get("mounted")
+                    .and_then(|m| m.as_u64())
+                    .map(|m| m as u32);
+                let position = answer
+                    .get("position")
+                    .and_then(|p| p.as_array())
+                    .map(|p| {
+                        [
+                            p.first().and_then(|v| v.as_f64()).unwrap_or(0.0) as f32,
+                            p.get(1).and_then(|v| v.as_f64()).unwrap_or(0.0) as f32,
+                            p.get(2).and_then(|v| v.as_f64()).unwrap_or(0.0) as f32,
+                        ]
+                    })
+                    .unwrap_or_else(|| app.game.sim.state().position);
+                // The body changes shape, so the inputs in flight were
+                // simulated by a body that no longer exists: they go, and
+                // the server's next answer is adopted.
+                app.predictor.forget_pending();
+                app.game.set_mounted(id);
+                app.game.teleport(position);
+                if let Some(yaw) = answer.get("yaw").and_then(|y| y.as_f64()) {
+                    app.game.yaw = yaw as f32;
+                }
+                app.mount_refusal.clear();
+            }
+            Ok(Err(why)) => app_for_mount.borrow_mut().mount_refusal = why,
+            Err(e) => {
+                app_for_mount.borrow_mut().mount_refusal =
+                    format!("the mount did not reach the server: {e:?}")
+            }
+        }
+    });
+}
+
+/// The request that asks the server to take this client off its horse.
+fn dismount_request(app: &App) -> String {
+    serde_json::json!({ "client": app.client }).to_string()
+}
+
+/// Send a dismount request and apply the server's answer. The server picks
+/// the spot: beside the horse, on a block that is free, never inside a wall.
+fn spawn_dismount(cell: &Rc<RefCell<App>>, body: String) {
+    let app_for_dismount = cell.clone();
+    spawn_local(async move {
+        match post_json("/dismount", &body).await {
+            Ok(Ok(bytes)) => {
+                let Ok(answer) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+                    return;
+                };
+                let mut app = app_for_dismount.borrow_mut();
+                let app: &mut App = &mut app;
+                let position = answer
+                    .get("position")
+                    .and_then(|p| p.as_array())
+                    .map(|p| {
+                        [
+                            p.first().and_then(|v| v.as_f64()).unwrap_or(0.0) as f32,
+                            p.get(1).and_then(|v| v.as_f64()).unwrap_or(0.0) as f32,
+                            p.get(2).and_then(|v| v.as_f64()).unwrap_or(0.0) as f32,
+                        ]
+                    })
+                    .unwrap_or_else(|| app.game.sim.state().position);
+                app.predictor.forget_pending();
+                app.game.set_mounted(None);
+                app.game.teleport(position);
+                app.mount_refusal.clear();
+            }
+            Ok(Err(why)) => app_for_dismount.borrow_mut().mount_refusal = why,
+            Err(e) => {
+                app_for_dismount.borrow_mut().mount_refusal =
+                    format!("the dismount did not reach the server: {e:?}")
+            }
+        }
+    });
+}
+
+fn aspect_of(app: &App) -> f32 {
+    let window = web_sys::window().expect("a window");
+    let document = window.document().expect("a document");
+    let Some(canvas) = document.get_element_by_id("view") else {
+        return 16.0 / 9.0;
+    };
+    let Ok(canvas) = canvas.dyn_into::<HtmlCanvasElement>() else {
+        return 16.0 / 9.0;
+    };
+    let w = canvas.width().max(1) as f32;
+    let h = canvas.height().max(1) as f32;
+    let _ = app;
+    w / h
+}
+
+/// How far the crosshair reaches, in blocks.
+pub const REACH: f32 = 6.0;
+
+/// The hotbar, for the page to draw. The ids and names are the server's.
+#[wasm_bindgen]
+pub fn hotbar() -> String {
+    APP.with(|slot| {
+        let Some(app) = slot.borrow().clone() else {
+            return "[]".to_string();
+        };
+        let app = app.borrow();
+        let slots: Vec<serde_json::Value> = app
+            .hotbar
+            .iter()
+            .enumerate()
+            .map(|(i, (id, name))| {
+                serde_json::json!({ "slot": i, "id": id, "name": name, "selected": i == app.selected })
+            })
+            .collect();
+        serde_json::Value::Array(slots).to_string()
+    })
+}
+
+/// Choose a hotbar slot.
+#[wasm_bindgen]
+pub fn select_slot(slot: usize) {
+    APP.with(|slot_cell| {
+        if let Some(app) = slot_cell.borrow().clone() {
+            let mut app = app.borrow_mut();
+            if slot < app.hotbar.len() {
+                app.selected = slot;
+            }
+        }
+    });
+}
+
+/// Turn the edits on or off. `?edit=0` in the page's address does this, so a
+/// proof capture cannot change the world it measures (D38).
+#[wasm_bindgen]
+pub fn set_edits(enabled: bool) {
+    APP.with(|slot| {
+        if let Some(app) = slot.borrow().clone() {
+            app.borrow_mut().edits_enabled = enabled;
+        }
+    });
+}
+
+/// Turn reconciliation on or off. `?reconcile=0` in the page's address does
+/// this: the negative control for the proof that the client's correction is
+/// what moves the body when the server's answer disagrees (D30).
+#[wasm_bindgen]
+pub fn set_reconcile(enabled: bool) {
+    APP.with(|slot| {
+        if let Some(app) = slot.borrow().clone() {
+            app.borrow_mut().predictor.reconcile = enabled;
+        }
+    });
+}
+
+/// Break or place a block where the crosshair is. The page's own buttons and
+/// the proofs use this; the answer arrives through the chunk the server sends
+/// back, or in `refusal` on the HUD if the server said no.
+#[wasm_bindgen]
+pub fn edit_at_crosshair(place: bool) {
+    let Some(app) = APP.with(|slot| slot.borrow().clone()) else {
+        return;
+    };
+    let body = {
+        let app = app.borrow();
+        let Some(hit) = app.target else {
+            return;
+        };
+        let (x, y, z, block) = if place {
+            let Some((id, _)) = app.hotbar.get(app.selected) else {
+                return;
+            };
+            (hit.place[0], hit.place[1], hit.place[2], *id)
+        } else {
+            (hit.block[0], hit.block[1], hit.block[2], 0u16)
+        };
+        serde_json::json!({
+            "client": app.client,
+            "x": x,
+            "y": y,
+            "z": z,
+            "block": block,
+        })
+        .to_string()
+    };
+    spawn_local(async move {
+        match post_json("/edit", &body).await {
+            Ok(Ok(bytes)) => match Chunk::decode(&bytes) {
+                Ok(chunk) => app.borrow_mut().game.on_chunk_changed(chunk),
+                Err(e) => {
+                    app.borrow_mut().last_refusal =
+                        format!("the changed chunk did not decode: {e}");
+                }
+            },
+            Ok(Err(why)) => app.borrow_mut().last_refusal = why,
+            Err(e) => {
+                app.borrow_mut().last_refusal = format!("the edit did not reach the server: {e:?}")
+            }
+        }
+    });
+}
+
+/// What the HUD shows. The page asks for this once a frame; the numbers are
+/// the client's own, and they are what a proof quotes (D39).
+#[wasm_bindgen]
+pub fn hud() -> String {
+    APP.with(|slot| {
+        let Some(app) = slot.borrow().clone() else {
+            return serde_json::json!({ "ready": false }).to_string();
+        };
+        let app = app.borrow();
+        let state = app.game.sim.state();
+        let stats = app.game.stats();
+        let render = app.renderer.stats();
+        serde_json::json!({
+            "ready": app.ready,
+            "position": state.position,
+            "grounded": state.grounded,
+            "yaw": app.game.yaw,
+            "pitch": app.game.pitch,
+            "frame_ms": app.game.frame_ms,
+            "fps": if app.game.frame_ms > 0.0 { 1000.0 / app.game.frame_ms } else { 0.0 },
+            "chunks": stats.held,
+            "meshed": stats.meshed,
+            "dirty": stats.dirty,
+            "in_flight": stats.in_flight,
+            "triangles": render.triangles,
+            "meshes_built": app.game.meshes_built,
+            "quads": app.game.quads,
+            "locked": app.input.borrow().locked,
+            "selected": app.selected,
+            "target": app.target.map(|h| serde_json::json!({
+                "block": h.block,
+                "face": h.face,
+                "place": h.place,
+                "distance": h.distance,
+            })),
+            "refusal": app.last_refusal,
+            "revision": app.revision,
+            "client": app.client,
+            "edits": app.edits_enabled,
+            "reconcile": app.predictor.reconcile,
+            "pending_inputs": app.predictor.pending_len(),
+            "acked": app.predictor.acked,
+            "error": app.predictor.error,
+            "corrections": app.predictor.corrections,
+            "input_batches": app.input_batches,
+            "ease": app.predictor.ease,
+            "mounted": app.game.mounted,
+            "riding": app.game.sim.mounted(),
+            "horses": app.game.entities.len(),
+            "nearest_horse": app.game.nearest_horse().map(|(id, distance)| {
+                serde_json::json!({ "id": id, "distance": distance })
+            }),
+            "entities": render.entities,
+            "entity_triangles": render.entity_triangles,
+            "mount_refusal": app.mount_refusal,
+            "npcs": app.game.npcs.len(),
+            "clock": {
+                "hour": app.game.clock.hour,
+                "label": app.game.clock.label,
+                "night": app.game.clock.night,
+            },
+        })
+        .to_string()
+    })
+}
+
+/// Mount the nearest horse. The page's key handler and the proofs use this;
+/// the server decides whether it happens.
+#[wasm_bindgen]
+pub fn mount_nearest() {
+    if let Some(app) = APP.with(|slot| slot.borrow().clone()) {
+        let body = {
+            let borrowed = app.borrow();
+            if borrowed.game.mounted.is_some() {
+                None
+            } else {
+                mount_request(&borrowed)
+            }
+        };
+        if let Some(body) = body {
+            spawn_mount(&app, body);
+        }
+    }
+}
+
+/// Get off the horse this client is riding.
+#[wasm_bindgen]
+pub fn dismount() {
+    if let Some(app) = APP.with(|slot| slot.borrow().clone()) {
+        let body = {
+            let borrowed = app.borrow();
+            if borrowed.game.mounted.is_some() {
+                Some(dismount_request(&borrowed))
+            } else {
+                None
+            }
+        };
+        if let Some(body) = body {
+            spawn_dismount(&app, body);
+        }
+    }
+}
+
+/// Every horse the client has been told about, for the proofs.
+#[wasm_bindgen]
+pub fn horses() -> String {
+    APP.with(|slot| {
+        let Some(app) = slot.borrow().clone() else {
+            return "[]".to_string();
+        };
+        let app = app.borrow();
+        serde_json::Value::Array(
+            app.game
+                .entities
+                .iter()
+                .map(|h| {
+                    serde_json::json!({
+                        "id": h.id,
+                        "position": h.position,
+                        "yaw": h.yaw,
+                        "distance": h.distance,
+                        "rider": h.rider,
+                    })
+                })
+                .collect(),
+        )
+        .to_string()
+    })
+}
+
+/// Every NPC the client has been told about, for the proofs.
+#[wasm_bindgen]
+pub fn npcs() -> String {
+    APP.with(|slot| {
+        let Some(app) = slot.borrow().clone() else {
+            return "[]".to_string();
+        };
+        let app = app.borrow();
+        serde_json::Value::Array(
+            app.game
+                .npcs
+                .iter()
+                .map(|n| {
+                    serde_json::json!({
+                        "id": n.id,
+                        "position": n.position,
+                        "yaw": n.yaw,
+                        "distance": n.distance,
+                        "stop": n.stop,
+                        "walking": n.walking,
+                        "hour": n.hour,
+                    })
+                })
+                .collect(),
+        )
+        .to_string()
+    })
+}
+
+/// Point the camera. The page uses this for the title screen and for proofs,
+/// which cannot lock a pointer in a headless browser.
+#[wasm_bindgen]
+pub fn set_look(yaw: f32, pitch: f32) {
+    APP.with(|slot| {
+        if let Some(app) = slot.borrow().clone() {
+            let mut app = app.borrow_mut();
+            app.game.yaw = yaw;
+            app.game.pitch = pitch.clamp(-1.55, 1.55);
+        }
+    });
+}
+
+/// Put the player somewhere. Used by the page's respawn and by proofs.
+#[wasm_bindgen]
+pub fn teleport(x: f32, y: f32, z: f32) {
+    APP.with(|slot| {
+        if let Some(app) = slot.borrow().clone() {
+            app.borrow_mut().game.teleport([x, y, z]);
+        }
+    });
+}
+
+/// Mouse sensitivity, in radians per pixel.
+#[wasm_bindgen]
+pub fn set_sensitivity(radians_per_pixel: f32) {
+    APP.with(|slot| {
+        if let Some(app) = slot.borrow().clone() {
+            app.borrow().input.borrow_mut().sensitivity = radians_per_pixel;
+        }
+    });
+}
+
+/// The block the client holds at a world position, for proofs that need to
+/// know what the client thinks is there. Air when the client does not have
+/// the chunk.
+#[wasm_bindgen]
+pub fn block_at(x: i32, y: i32, z: i32) -> u16 {
+    APP.with(|slot| {
+        let Some(app) = slot.borrow().clone() else {
+            return 0;
+        };
+        let app = app.borrow();
+        app.game.store.block(x, y, z)
+    })
+}
+
+/// The camera's eye, for proofs that need to know where the picture was
+/// taken from.
+#[wasm_bindgen]
+pub fn eye() -> Vec<f32> {
+    APP.with(|slot| {
+        let Some(app) = slot.borrow().clone() else {
+            return vec![0.0, 0.0, 0.0];
+        };
+        let app = app.borrow();
+        app.game.eye().to_vec()
+    })
+}

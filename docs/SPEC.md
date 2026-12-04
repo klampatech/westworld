@@ -355,6 +355,10 @@ the choice is not reopened blindly.
 
 ### What is already verified true
 
+> **What `westworld` itself has measured** (2026-12-03, the foundation
+> slice) is in the subsection at the end of this list. Everything above it is
+> the sibling repo's.
+
 > These are `klampatech/western`'s measurements, not this repo's.
 > They were carried over with the plan as the bar to hit. In `westworld` every
 > one of them starts at zero. Re-earn them, and re-measure them here — the
@@ -512,6 +516,119 @@ or by a test, so it cannot silently rot:
   brought it to `#9b8a6a` (0.31). Judging it by eye would have missed
   that entirely.
 
+**What `westworld` has measured for itself** (2026-12-03):
+
+- **The workspace builds and the tests pass** — five crates and the asset
+  generator, **174 tests**, green on Rust 1.95.0; `cargo clippy --workspace
+  --all-targets -- -D warnings` is clean and `cargo fmt --check` is clean.
+- **The browser client runs, and it was proved by looking at it.** The
+  client is Rust compiled to `wasm32-unknown-unknown` (a 2.3 MB release
+  module and 32 KB of glue), served by the Rust server over HTTP. In a
+  headless Chromium at 1280x720 it holds **25 chunks**, draws **11,898
+  triangles** and runs at **39 fps** under *software* rendering.
+- **The player walks.** Holding `W` for two seconds in the browser moved the
+  body **6.85 blocks**, which is **3.43 blocks a second** against the
+  simulation's 3.4 — and it walked down a step on the way, from y=64.00 to
+  y=63.00.
+- **The mesher's light crosses chunk borders, and a native test says so.**
+  A pillar in the chunk to the west casts a shadow into the chunk being
+  meshed; meshed in isolation, that chunk does not see the pillar at all.
+- **The client renders the same frame in software as on the GPU.** The
+  software backend exists so the whole pipeline — mesher, camera, palette,
+  haze — is testable natively, and `cargo run --release -p westworld-client
+  --example mesa` writes the country to a PNG with no browser at all.
+- **The server owns the edits, and it says no out loud.** Every rule is a
+  400 with its reason: a client that never joined, a block this world does
+  not have, a height outside the world, placing into a solid block, breaking
+  air. The edit is appended to the world file **before** it is reported as
+  done, and the changed chunk comes back in the reply.
+- **The world is a file.** `.world/edits.wed` is a sixteen-byte header (magic,
+  version, seed) and fourteen bytes an edit, each with a CRC-16. A file whose
+  seed is another world's is refused rather than mixed in; a torn tail is
+  dropped, reported and cut off so the next append is readable.
+- **The atlas is the pipeline's, not a hand-made file.** 21 materials in 4
+  variants each, 32x32 tiles in a 512x512 grid with a two-pixel gutter of
+  each tile's own edge pixels.
+
+- **The server owns the player, and the proof is a server that lies**
+  (**D30**, 2026-12-03). The server simulates each client's body with the
+  same `westworld-sim` capsule the client predicts with, advancing it on its
+  own **60 Hz** clock and answering with the authoritative position **and the
+  number of the last input it consumed** — so the client compares like with
+  like. Started with `--desync 3`, the server publishes a position three
+  blocks east of what it simulates. A client with reconciliation on ends up
+  **3.000 blocks** from the server's truth, measured error **0.0000**, after
+  **34 corrections** over **573 inputs in 35 batches**; the same lie with
+  `?reconcile=0` leaves the client at its own simulation's answer
+  (**0 corrections**, error still measured at **2.9983**). With the
+  correction off the client's own simulation stays within **0.002 blocks** of
+  the server's, which is the same code running on both sides (D12). The pictures are
+  `docs/proofs/predict-reconciled.png` and
+  `docs/proofs/predict-not-reconciled.png`.
+
+- **The town reads as a town, and the proof is a world with the town taken
+  away** (**D46**, 2026-12-03). The town is part of the *generator*, not the
+  edit log: it is a function of the seed and the position, so the country
+  comes back with the town on it and only what a player changed has to be
+  remembered (D35). Measured: **nine buildings** on two rows across one
+  street, **4,254 block placements** over **4,035 cells**, **190 detail
+  boxes**, **four hitching rails**, a water tower and a **nine-pole,
+  sixteen-wire** telegraph line. The generator levels a **29x101 pad** at
+  y=63 and eases the country into it over six blocks, so the ground under a
+  boardwalk never steps by more than one block. Native tests hold the
+  relationships that make it read — the front line, every doorstep reachable
+  on foot from the street's south end without jumping, every porch against
+  its own building and reaching its own kerb, every rail in front of the
+  building it names, the line continuous, the tower closing the street, no
+  block floating, and a chunk seam that delivers every prop exactly once.
+  In a headless Chromium at 1280x720 the street was photographed from **four
+  cameras**, each twice: with the town, and with `--no-town` (D38). The
+  controls show the same camera with no street, no buildings and no tower;
+  with the town the frame is **10,978 to 14,156 triangles** against the
+  control's **9,362 to 9,884**, at **30 to 46 fps** under *software*
+  rendering. The pictures are `docs/proofs/town-*.png`.
+
+- **A horse can be ridden, and the proof is a server with the horses taken
+  away** (**D47**, 2026-12-04). The horse is an entity the server owns: it
+  publishes **four horses** at the town's hitching rails (**1,056 entity
+  triangles**), it decides who may mount one by measuring reach against its
+  own position for the player, and it moves the horse while it is ridden.
+  Measured in a headless Chromium at 1280x720: the proof walked to the
+  nearest horse with the `W` key (**3.74 blocks**, arriving **2.35** from
+  it), pressed `E`, and the server mounted the body (`riding: true`, at the
+  horse's own position); `W`+`Shift` then covered **26.21 blocks in 2.92
+  seconds, 8.97 blocks a second**, still mounted; `E` again put the player
+  on the ground (`grounded: true`) with the horse **38.58 blocks** behind
+  and its `rider` null. Against `--no-horse` the same keys mount nothing
+  and the frame draws **0 entity triangles** (D38). A character is a tree of
+  tapered, pivoted boxes posed by a gait whose phase is **distance over
+  stride**, drawn through the same atlas and vertex format as the terrain;
+  the models are generated by `tools/asset-gen` (D18). The pictures are
+  `docs/proofs/horse-*.png`; the harness is `tools/proofs/horse.sh`.
+
+- **A townsman walks a daily schedule, and the proof is a server with the
+  townsman taken away** (**D49**, **D50**, 2026-12-04). He is a body the
+  server owns — the same `westworld-sim` capsule the player and the horse
+  use, fed one input a tick — so he cannot walk through a wall, and his
+  route is a breadth-first search over the cells a body can actually stand
+  in. His day is **ten stops** keyed to the hour, calling on **every one of
+  the nine buildings** the town has and coming home to the hotel twice.
+  Measured in a headless Chromium at 1280x720: at **11:01** he was standing
+  on the bank's doorstep, not walking; he set off at **12:00** (the clock
+  read **12.0001** hours) and arrived at the saloon at **12:05**, having
+  walked **10.16 blocks** against a **8.08-block** straight line — a
+  **2.08-block detour**, because two horses stand at the rails between the
+  two doorsteps and a horse is not a block. Over **41 samples** of the
+  crossing he covered **10.02 blocks in 5.12 seconds, 1.96 blocks a
+  second**: a stroll, below a player's walk. He is **228 triangles** — the
+  frame is **15,296** with him and **15,068** without — and the control
+  (`--no-npc`, D38) is the **same camera pointed at the same doorstep** with
+  him removed, so the two pictures differ by the man and nothing else. His
+  model is generated by `tools/asset-gen` (D18, D47): 19 tapered, pivoted
+  boxes, in a dark coat and a black hat so he is not mistaken for the
+  rider. The pictures are `docs/proofs/npc-*.png`; the harness is
+  `tools/proofs/npc.sh`.
+
 ---
 
 ## 8. Phased plan
@@ -541,14 +658,22 @@ A second *player*, session management, chat and social are later. The
 
 *Single-player experience — the actual acceptance target:*
 
-- [ ] Open the game in a browser tab; a mesa-and-canyon world renders
-      (**D23/D24/D25**, PR #6 — the renderer is WebGL2 and the world
-      arrives from the server). *Frame rate at 1080p on a mid-range GPU is
-      not yet measured.*
-- [ ] The world is **bigger than one chunk**: the server generates any
+- [x] Open the game in a browser tab; a mesa-and-canyon world renders
+      (**D23/D24/D25** — the renderer is WebGL2 and the world arrives from
+      the server). *Measured in `westworld` on 2026-12-03: a 1280x720
+      headless Chromium frame of the country at the spawn point, 25 chunks
+      held and meshed, 11,898 triangles, 39 fps under software rendering
+      (SwiftShader). The picture is `docs/proofs/foundation-mesa.png`.
+      Frame rate at 1080p on a mid-range GPU is not yet measured.*
+- [x] The world is **bigger than one chunk**: the server generates any
       chunk on demand, the client keeps a square of chunks around the
       camera, and the seam between chunks is seamless — the light and the
-      shadow are computed across it (**D26**). *Measured: 34 chunks live
+      shadow are computed across it (**D26**). *Measured in `westworld` on
+      2026-12-03: 25 chunks held and meshed around the camera in the
+      browser; the mesher reads a padded region, and a native test proves a
+      pillar in the chunk to the west casts its shadow into the chunk being
+      meshed — and that the same chunk meshed in isolation does not see it
+      (the negative control).* *Measured: 34 chunks live
       at once, 51 fps under software rendering; the horizon is still a
       hard edge where the world stops, because there is no fog yet.*
 - [ ] Walk, sprint, jump, collide, and look around with mouse look
@@ -556,31 +681,94 @@ A second *player*, session management, chat and social are later. The
       player walks, sprints, jumps, lands, and stops at the foot of a
       step. **D30** — and the server owns it: the client predicts and
       reconciles, so the architecture check below can be ticked.)
-- [ ] Break and place blocks (**D32** — the server owns the edits: the
+      *Measured in `westworld` on 2026-12-03:* the walk is proved in the
+      browser (**14.17 blocks** in three seconds of `W`, against the
+      simulation's 3.4 blocks a second plus the two step-downs on the way)
+      and the **server now owns the player** — see the architecture check
+      below for the numbers. *Measured in `westworld` on 2026-12-04:* mouse
+      look is proved in the browser (**D48** — `tools/proofs/mouse.sh`
+      clicks to lock the pointer, turns the head by exactly sensitivity x
+      the delta, and breaks and places a block with the two buttons); the
+      old claim that a headless browser cannot lock a pointer was wrong,
+      and it is what hid the bug for a day. *Still unproved in a browser:*
+      sprint and jump. The box stays unticked until a human has done all
+      four with a mouse.
+- [x] Break and place blocks (**D32** — the server owns the edits: the
       client asks, the server decides, the changed chunk comes back, and
-      a second client sees it)
-- [ ] Reload the page — the world is **still there** (server-side
+      a second client sees it). *Measured in `westworld` on 2026-12-03: the
+      crosshair found block (7,63,7) and its east face; the client asked the
+      server to break it; the client then held air there and the server's own
+      chunk had changed. Every refusal path was exercised against a live
+      server: placing into a solid block, breaking air, an unknown client, an
+      unknown block id and a height outside the world all answer **HTTP 400**
+      with the reason.*
+- [x] Reload the page — the world is **still there** (server-side
       persistence, **D35** — the server writes its edits down and reads
-      them back when it starts. *Measured: the hole survives a restart of
+      them back when it starts. *Measured in `westworld` on 2026-12-03: the
+      server was killed and started again, the chunk's payload came back
+      byte-identical, and a fresh page still held air at (7,63,7). The
+      pictures are `docs/proofs/edits-hole.png` and
+      `docs/proofs/edits-hole-after-restart.png`.* *Measured: the hole survives a restart of
       the server and a reload of the page; two servers of the same country
       differ in exactly 99 blocks, all of them the ones that were dug;
       112,347 pixels of difference in the browser against a 166-pixel
       noise floor, and the difference is a picture of the hole and nothing
       else. The pictures are in `docs/proofs/`.*)
-- [ ] A **western town** generates and *reads as a western town*: a street
-      axis, buildings fronting it, a hitching post, a water tower
-      (**D36** — the town now *reads*: it is hand-authored, on a street
-      axis, with the shopfronts fronting it, hitching posts, a water
-      tower and a telegraph line, and the proof pictures are in
-      `docs/proofs/`. What is **not** done is the half that says
-      *generates* — the generator that varies this town does not exist
-      yet, which is D31's own order: the town is built by hand first.
-      **D37** adds the second pass: the street has boardwalks, the
-      shopfronts have parapets and sign boards, the buildings are
-      hollow, and the church and the windmill stand up. The town reads;
-      it is still hand-authored.)
-- [ ] **Ride a horse**
-- [ ] One NPC walks a daily schedule
+- [x] A **western town** generates and *reads as a western town*: a street
+      axis, buildings fronting it, a hitching post, a water tower, a
+      telegraph line (**D36**, **D46**). *Measured in `westworld` on
+      2026-12-03:* one street running north with **nine buildings** — four
+      on the west row, five on the east — every front wall on a fixed front
+      line, boardwalks both sides, **four hitching rails** at the kerb, a
+      water tower closing the north end and a **nine-pole, sixteen-wire**
+      telegraph line that leaves town at both ends. It is **4,254 block
+      placements** over **4,035 cells** and **190 detail boxes**. Every
+      relationship that makes it read is a native test: the front line,
+      every doorstep reachable on foot from the street's south end without
+      jumping, every porch against its own building and reaching its own
+      kerb, every rail in front of the building it names, the line
+      continuous, the tower at the end of the street, and no block floating.
+      Proved in a headless Chromium at 1280x720 from **four cameras**, each
+      photographed twice — with the town and with `--no-town` (D38). The
+      controls show the same camera with no street, no buildings and no
+      tower. The pictures are `docs/proofs/town-*.png`. *What is **not**
+      done is the half that says "varies":* this is **one hand-authored
+      town**, which is D31's own order — the town is built by hand first —
+      and the generator that varies it from seed to seed does not exist.
+- [x] **Ride a horse** (**D47** — the horse is an entity the server owns,
+      and a character is a skeleton of tapered boxes posed by a gait).
+      *Measured in `westworld` on 2026-12-04:* the server published **four
+      horses** standing at the town's hitching rails, drawn at **1,056
+      entity triangles**; the proof walked to one with the `W` key a person
+      presses (**3.74 blocks**, to within **2.35** of it), pressed `E`, and
+      the server mounted the body — the client reported `riding: true` at
+      the horse's own position. Holding `W`+`Shift` then covered **26.21
+      blocks in 2.92 seconds — 8.97 blocks a second** — still mounted, and
+      `E` again put the player back on the ground (`grounded: true`) with
+      the horse **38.58 blocks** behind and its `rider` null again. Against
+      a server started with `--no-horse` the same keys mount nothing and the
+      frame draws **0 entity triangles** (D38's negative control). The
+      pictures are `docs/proofs/horse-*.png`; the harness is
+      `tools/proofs/horse.sh`.*
+- [x] One NPC walks a daily schedule (**D49** — the day is a fixed list of
+      stops; **D50** — the clock it reads is a number the server owns).
+      *Measured in `westworld` on 2026-12-04:* the townsman is a body the
+      server owns and feeds one input a tick, so the simulation's rules —
+      not a special case — are what stop him at a wall and land him on the
+      ground. He stood on the bank's doorstep at **11:01**, set off at
+      **12:00**, and arrived at the saloon at **12:05** having walked
+      **10.16 blocks** against an **8.08-block** straight line. The
+      **2.08-block detour** is the horses: they stand at the rails between
+      the two doorsteps, and a horse is not a block, so a search over blocks
+      alone walked him straight through one. Over **41 samples** of the
+      crossing he did **1.96 blocks a second**, a stroll below a player's
+      walk. The negative control (D38) is the **same camera pointed at the
+      same doorstep** against `--no-npc`: **15,296 triangles** with him,
+      **15,068** without, and the same horse, crate and rail in both. The
+      pictures are `docs/proofs/npc-*.png`; the harness is
+      `tools/proofs/npc.sh`. *Not done:* the sky does not follow the clock
+      (D50), and one townsman is not a population — he is the proof that the
+      pattern works.
 - [ ] Concept art exists for the art direction and **one direction is
       chosen** (§ 6 — this is a Phase 0 deliverable, not a Phase 3 one)
       (**D31** — 09, *strata canyon town*, with the five-rule rulebook as
@@ -593,18 +781,18 @@ A second *player*, session management, chat and social are later. The
 They prove the Minecraft-style split is real, not that multiplayer works:*
 
 - [ ] The client holds no authoritative state: a second browser tab sees the
-      same world and the same edits (**D30** — the server owns the player
-      and the client reconciles against it. Measured: two browser sessions,
-      each with its own player, and the second draws the first's body at
-      the server's authoritative position; proved by a negative control.
-      **D32** gives the *edits* half its teeth: the client asks the server
-      to change a block and the **server** is the one that changes it, so
-      the second tab's world changes too
-      that changes **571 pixels of one frame** and nothing else. The
-      *edits* half is **D32**: the client asks the server to change a
-      block, the **server** is the one that changes it, and the second
-      client's world changes too — and **D35** makes those edits survive
-      the server, so both clients see the same hole after a restart.)
+      same world and the same edits. *Half of it is measured in `westworld`
+      on 2026-12-03:* **the server owns the player** (**D30**) — a server
+      started with `--desync 3` publishes a position three blocks east of
+      what it simulates, and a client with reconciliation on ends up
+      **exactly 3.000 blocks** from the server's own truth with a measured
+      error of **0.0000** after **34 corrections** over **573 inputs in 35
+      batches**; the same lie against `?reconcile=0` leaves the client where
+      its own simulation put it (**0 corrections**, error still measured at
+      **2.9983**), which is the negative control. *Not done:* a second tab
+      **drawing the first one's body** — `/players` publishes every player
+      and the client does not draw them yet, so this box stays unticked.
+      The *edits* half is **D32** and is measured above.
 - [ ] Single-player is a server session with one client. **No separate
       offline path exists in the code** (**D30** — there is no offline path
       to have: the client cannot start without the server's answer, and
@@ -1004,6 +1192,40 @@ players in the client (they are real, and the client should show who
 is here); a longer timeout (a player who has gone should be gone
 before anyone walks to the middle of the road to look at them).
 
+**D44 — 2026-12-03 — Neither side simulates a body it cannot stand on.**
+Two rules that came out of the first run of the reconciliation proof, and
+both of them are about the same thing: a prediction that starts from a
+wrong place costs more than the prediction saves.
+
+- **The server publishes a body that has already landed.** A new session is
+  advanced **120 ticks** — two seconds — before its position is sent to the
+  client that joined. A client told to start in mid-air would spend its first
+  second being corrected for a fall the server had already finished.
+- **The client does not tick a body with no ground under it.** Until the
+  chunk the player is standing in has arrived, the client neither simulates
+  nor sends inputs. A body with no colliders falls through the world, and the
+  server would then have to drag it back up through the ground it fell
+  through — a snap the player sees as the world jumping.
+- **The first answer the client receives is adopted, not compared.** It is
+  the server's state for a moment the client never simulated, so there is
+  nothing to compare it with; the inputs still in flight are replayed on top
+  of it and the camera goes with the body rather than being eased across the
+  country.
+
+Rejected: predicting from the spawn point and letting the corrections clean
+it up (measured: the first second was a visible snap, and the error never
+looked like lag); having the client ask the server for its position before
+starting (the join answer already carries it, and a second round trip is a
+second thing to go wrong); trusting the client to stop itself falling
+(nothing in the client's world is authoritative, including its ground).
+
+Verified: the reconciled client ends **3.000 blocks** from the server's own
+truth with an error of **0.0000**, and the walk from the spawn point moves
+**14.17 blocks** in three seconds with no snap in the middle of it; with
+`?reconcile=0` the same client ends within **0.002 blocks** of the
+server's simulation, which is what "the same code on both sides" means
+measured rather than asserted.
+
 **D41 — 2026-12-02 — A tile keeps its colour to its own edge.**
 The atlas was packed with **no gutter**: every tile butted straight
 against its neighbour, and the client samples the atlas **linearly**.
@@ -1146,6 +1368,316 @@ bytes a box** — chunk (2,−2) from 1,998 to 8,088 (203 boxes), chunk
 camera, the same country, the town taken away — differ by **157,088
 pixels** of strong difference in a 780×437 frame, and the difference is
 a picture of a street. The pictures are in `docs/proofs/`.
+
+**D44 — 2026-12-03 — The client's first slice: one vertex format, one
+shader, and a second renderer that runs without a GPU.**
+`westworld`'s client is written from nothing, so the first slice had to
+choose its own shape, and four things were decided rather than discovered.
+
+**A merged quad repeats one tile, and the shader takes `fract`.** Greedy
+meshing merges a face with its neighbour when the material and the light at
+all four corners agree — but every block hashes to its own atlas variant
+(D18), so a merge key that included the tile would merge nothing at all. The
+vertex therefore carries the tile's origin and *world* texture coordinates,
+and the shader takes `fract` inside the tile. A merged run of blocks shows
+one variant repeated, which is a price worth paying for a mesh that is a
+few thousand quads instead of tens of thousands. The tile is deliberately
+**not** part of the merge key.
+
+**The vertex carries light, not colour.** Nine floats: position, texture
+coordinates, the tile's origin, how much sun the corner sees, and its
+ambient occlusion times sky light. The shader is a texture fetch, a mix
+between the palette's violet shade and the sun's warmth, and a haze toward
+the sky's teal — and the same arithmetic is written in Rust so the software
+backend and the GLSL cannot drift apart in what they mean.
+
+**A software renderer ships beside WebGL2, and it is not a fallback.** It
+renders the same frame on the CPU: no GPU, no browser, no network. That is
+what makes the whole pipeline testable in `cargo test`, and it is how the
+country gets *looked at* while the browser path is being built. It does no
+perspective clipping beyond the near plane and it is slower by orders of
+magnitude; it is a proof instrument, not a renderer for the game.
+
+**A chunk waits for the neighbours it will actually get.** A chunk is meshed
+from a padded region (D26), so it waits for its neighbours — but a neighbour
+*outside* the wanted square is never requested, and waiting for it would
+leave a hole at the edge of the world for ever. So a chunk is meshed when
+every neighbour **inside the wanted radius** has arrived. The shadow a
+missing outer neighbour would have cast is absent, and the haze is what
+hides that (D28).
+
+Rejected: a per-block quad with no merging (tens of thousands of quads a
+chunk, and the mesher runs on the browser's main thread); putting the tile
+in the merge key (no merging at all); a vertex format that carried the final
+colour (the palette would then live in the mesher, which D25 says it must
+not); waiting for all eight neighbours always (a permanent hole at the edge
+of the world).
+
+**D45 — 2026-12-03 — The edit is written down before it is answered, and
+the client re-fetches rather than patches.**
+The first slice of D32 in `westworld`, and the two things it had to decide.
+
+**The log is written first.** The server appends the record to the world
+file, and only then applies it and answers. If the write fails, nothing is
+applied and the client is told the edit was not saved — a hole the server
+cannot remember is not a hole. This is D35's rule, applied at the moment it
+costs something.
+
+**A client learns about somebody else's edit by revision, and re-fetches the
+chunk.** The server counts its edits; a client asks what has changed since
+the revision it has seen, on a timer, and the usual answer is an empty list.
+When it is not, the client re-fetches the chunks named and re-meshes them
+with their neighbours. The revision is **not** carried in the chunk: a chunk
+that arrives is by definition the newest one, and a second field to keep in
+step buys nothing.
+
+**A client has to have joined.** `POST /join` hands out an id and the spawn
+point; every later request carries it, and a client that has not been heard
+from for five seconds is forgotten (D43). An edit from a client the server
+does not know is refused — which is also what stops a stale tab from editing
+a world it is no longer part of.
+
+**What an edit means is the server's rule.** A break is solid to air; a place
+is air to that block. Replacing a solid block with another solid block is
+**not** an edit — it is a way to erase a wall without breaking it — so it is
+refused.
+
+Rejected: the client patching its own copy of the block and telling the
+server afterwards (a world of one); pushing edits to clients (the server
+would have to keep a list of who is watching what, and the revision answers
+the same question for free); writing the log after answering (a crash between
+the two leaves a hole the server has already promised).
+
+**D46 — 2026-12-03 — The town is one front line, and it stands on a pad the
+generator levels.**
+`westworld`'s town is hand-authored (D31's order: by hand first), and it
+differs from the sibling repo's in two ways that are worth writing down
+because both are load-bearing.
+
+**One front line per side, not a front per building.** Every building on the
+west row has its street-facing wall in the column `WEST_FRONT`, and every
+building on the east row in `EAST_FRONT`; the boardwalk is laid against
+those two columns and the porch roofs are built from the same number. D42's
+principle — a relationship is a number, not a thing to eyeball — is kept,
+but the number is **global to the row** rather than carried per building.
+The reason is that the thing which makes a street read is that the fronts
+agree with *each other*, and a per-building front lets two neighbours drift
+apart without either being wrong. A test walks every building and asserts
+its front is the row's. The street runs north along **z** here, where the
+sibling repo's ran along x; the axis is a convention, not a design.
+
+**The town stands on a levelled pad, and the pad is part of the generator.**
+A town cannot sit on rolling country: a boardwalk that steps, a door half
+buried, a street that climbs. So the generator levels a **29x101** rectangle
+at y=63 and eases the surrounding ground into it over six blocks with a
+smoothstep, which keeps the pad from being a cliff — a test asserts the
+ground never steps by more than one block across the whole margin. The pad
+is a function of the seed and the position, so the country comes back with
+the town on it and the edit log only has to remember what a player changed
+(D35). It also means `--no-town` takes the pad with it, which is what makes
+the negative control honest: the same camera shows the country's own ground.
+
+**A proof camera is placed by the server.** The server owns the player
+(D30), so a proof cannot teleport the client and hope — it is corrected
+straight back. `--spawn x,z` makes the server start every joining body on
+one column, with the y of the ground, so the proof goes through the real
+join path.
+
+Rejected: a per-building front face (two neighbours can drift apart without
+either being wrong, and the street stops reading); a noise-driven town
+generator (the failure this milestone exists to avoid — the town becomes
+noise); flattening the country by editing it (an edit log that has to
+remember the whole town's ground is not an edit log, and it would not come
+back with the country); a client-side teleport for proofs (it would measure
+the client's prediction instead of the game).
+
+**D47 — 2026-12-04 — A character is a skeleton of tapered boxes posed by a
+gait, and a horse is an entity the server owns.**
+`westworld`'s first horse had to answer two questions at once — *what does a
+character look like* (D21) and *who decides that you may ride one* (D30) —
+and the answers turned out to be the same decision seen from two sides.
+
+**A character is a tree of tapered, pivoted boxes; it is not a voxel
+minifig.** D21 forbids a character that reads as a voxelised minifig, and
+D36 already gave the pipeline a channel for boxes at a scale finer than a
+block. So a model (`westworld_core::model`) is **data**: a tree of parts,
+each one a box that may be tapered along one axis, rotated about a pivot,
+and swung by a gait with a phase. `tools/asset-gen` writes it (D18 — the
+model is generated, never sculpted), the server serves it, the client poses
+and draws it through **the same atlas and the same vertex format as the
+terrain**, so the renderer learns nothing new and a model costs it nothing
+but triangles. The gait's phase is **distance over stride**, not clock
+time, so a horse's legs move with the ground it covers rather than with the
+frame rate — which is what makes a standing horse stand still. The rider's
+eye height (`RIDE_EYE_HEIGHT`) is authored against the rider model's own
+`RIDER_EYE`, so the camera sits in the rider's head rather than inside the
+horse's neck; a compile-time assertion in `westworld-sim` holds that number
+above the horse's back and below its ears.
+
+**The horse is not a faster player.** Three things differ and all three are
+in `westworld-sim`, so the client predicts a ride with the same code the
+server simulates it (D12): it is **bigger** (2.4 blocks tall, a 2.2-block
+footprint — it cannot walk through a doorway a person can); it is **faster**
+(a trot and a gallop, both asserted at compile time to beat a person's walk
+and sprint); and it **does not strafe** — a horse goes where its head
+points. Its footprint is **three capsules on one body**, turned with the
+heading, because a single capsule would let the horse's head pass through a
+wall while its middle stopped at it.
+
+**The server owns the horse exactly as it owns the player.** The client
+never places a horse and never decides it may mount one: it presses `E` and
+the server answers, measuring reach against **its own** position for the
+player so a client cannot mount a horse from across the country. The
+horses come from the **generator** — they stand at the town's hitching rails
+(D46), so they come back with the country and are not something the edit
+log has to remember (D35). What is deliberately *not* persisted is where a
+ridden horse ends up: a horse ridden across the country is back at its rail
+when the server restarts. That is a stated limit — an entity's position is
+a session fact today, and the world file is a log of block edits.
+
+Rejected: a horse that is the player's body with a speed multiplier (it
+strafes, it fits through doors, and it reads as a fast person rather than a
+horse); a client-side horse prop (D30's rule is about everything that moves,
+not only the player); a single capsule for the footprint (the head passes
+through walls); a gait driven by clock time (a horse standing still keeps
+marching on the spot, and the legs run faster at a higher frame rate); a
+sculpted or downloaded mesh (D18, and D21's requirement that a model be
+reproducible from source by one command).
+
+**D48 — 2026-12-04 — Pointer lock is read from the DOM, and the pointer-lock
+listeners live on the document.**
+
+The client ignored the mouse: a click locked the pointer and the game never
+noticed. One listener was the cause. `pointerlockchange` is fired **at the
+document** and **does not bubble** — measured in Chromium on 2026-12-04:
+the event's target is `document`, `bubbles` is `false`, and only the
+document itself (target phase) and a capture-phase listener on the window
+see it. The client attached a bubble-phase listener to the window, so it
+never ran once: the cached "locked" flag stayed `false` forever, mouse look
+was dropped, clicks were never registered as edits (they re-requested the
+lock instead), and the "click to look around" hint never went away. The bug
+was in the tree from the first commit, because every proof pointed the
+camera with `set_look` and nothing ever exercised the mouse.
+
+The fix is three parts, all in `crates/westworld-client/src/input.rs`:
+the `pointerlockchange` and `pointerlockerror` listeners are attached to
+the **document**; every gate — mousemove, wheel, mousedown — reads
+`document.pointerLockElement` through `pointer_is_locked()` instead of the
+cached flag, because the DOM is the authority and the flag is for the HUD;
+and the lock request goes through a helper that catches the promise
+web-sys 0.3.107 drops, so a refusal is logged instead of silent. On the
+page, the display-only overlays (`#click`, `#note`, `#status`) get
+`pointer-events: none`: the hint that says "click to look around" must not
+swallow the click it is asking for.
+
+Proved by `tools/proofs/mouse.sh` — the first proof driven by a real
+pointer: a trusted click locks the pointer (`pointerLockElement` is the
+canvas), the look turns the head by exactly sensitivity x the delta, a
+left click breaks the block under the crosshair and a right click places
+one (server-owned edits, D32), and releasing the lock brings the hint back.
+The negative control (D38) is built in: the click that takes the pointer
+must not edit anything. Two headless limits are stated in the proof itself:
+injected moves carry no movement delta under a lock, so the look step
+dispatches a synthetic event with an explicit delta; and the cursor warp on
+lock is racy in headless, so post-lock clicks are dispatched on the canvas
+in the same shape a real click takes. Headless Chromium **can** lock a
+pointer — the belief that it cannot is what hid this bug for a day.
+
+Rejected: trusting the cached flag (it was the bug); a capture-phase window
+listener as the only listener (it works, but the document is where the
+event fires and where a reader will look); handling Escape in the client
+(the browser owns that gesture — the proof releases with
+`exitPointerLock()`, which fires the same event); clamping the lock-warp
+delta in the game (a real pointer never produces one; it is a harness
+artifact, and the proof documents it).
+
+**D49 — 2026-12-04 — The townsman's day is a fixed list of stops keyed to
+the hour, not something he chooses.**
+
+The schedule is a table of ten stops — an hour and the building whose
+doorstep he stands on — and he is at the last stop whose hour has come. He
+calls on **every one of the nine buildings** the town has and comes home to
+the hotel twice, which is what makes it a day rather than a list. Two
+native tests hold it to the town: one asserts the schedule visits every
+building the plan contains (so a building added later cannot be quietly
+left out), and one asserts a walkable route exists between every
+consecutive pair of stops (so a door somewhere a body cannot reach fails
+the build rather than a player watching a man walk into a wall).
+
+Rejected: a **needs-driven** townsman who chooses (hungry → the saloon,
+tired → the hotel). Nothing in Phase 0 has needs — hunger and thirst are
+Tier C — so a chooser would be choosing from an empty set, and its
+behaviour could not be asserted against anything; a fixed list is
+checkable against the town the generator actually emits. Rejected too: a
+**per-NPC randomised** day, because "he goes to the saloon at noon" is a
+thing a player can learn and a proof can photograph, and a random walk is
+neither. What is deliberately *not* claimed: one townsman is a pattern
+proof, not a population.
+
+**D50 — 2026-12-04 — The world's clock is a number the server owns, and the
+sky does not follow it yet.**
+
+The server owns the hour (D30's rule applied to time: two clients looking
+at the same street must be looking at the same afternoon), advances it on
+its own tick, and publishes it with the entities. A schedule needs
+something to be a schedule *of*, and this is that thing. It is deliberately
+**only a number**: `is_night()` is the crudest possible reading (outside
+6:00–18:00) and exists so a schedule can say "go home" without knowing
+anything about the sky. The sun does not move, the sky does not change
+colour and the light levels do not follow the hour.
+
+Rejected: a **real day/night renderer** in the same change. It is its own
+piece of work — sun direction, sky colour, the light levels shipped with
+chunks, and every proof picture's lighting would change with it — and
+bundling it with the first NPC would have made the NPC's proof a proof
+about lighting. It is Tier B/C work and it wants its own decision. Rejected:
+a **client-side clock** (a client that keeps its own time is a client that
+can disagree about what time it is, which is the whole class of bug D30
+exists to prevent), and a clock that **counts days** — nothing in this slice
+needs a date, and a wrapped `0..24` hour is one less thing to get wrong.
+
+**D51 — 2026-12-04 — The server's locks are taken in one order, always.**
+
+The server holds a dozen mutexes, and two holders that take two of them in
+different orders deadlock the moment their timings interleave — and that is
+what was happening. The sixty-hertz ticker took `sessions` then `world`;
+`/edit` took `world` then `sessions`. A player placing or breaking blocks
+quickly — every click is its own concurrent request, and `/edit` holds
+`world` across an fsync and a chunk rebuild — made the interleave close to
+certain, and the server froze for good: nothing times out on a mutex.
+The same inversion sat in `/entities`, which took `npc` before `clock`
+while the ticker took `clock` before `npc`.
+
+The fix is **one canonical order — `sessions`, `world`, `horses`, `clock`,
+`npc`** — taken by every holder in that order and never in another, with
+the rule written at the ticker so the next lock has an obvious place to
+sit. `/edit` and `/join` now take `sessions` first; `/entities` takes
+`clock` before `npc`. `/mount` and `/dismount` were audited and cannot
+cycle with the ticker (they hold `sessions` first, which the ticker needs
+before anything else), and are left alone.
+
+What it does **not** do: it does not make `/edit` fast. The handler still
+holds the global locks across the edit log's `sync_all()` and the chunk
+rebuild — correct now, but a throughput ceiling waiting for a busy world.
+Moving blocking I/O off the runtime (a `tokio::sync::Mutex`, or
+`spawn_blocking` around the file) is its own decision and is not taken
+here.
+
+Rejected: **one global mutex** (correct, and coarse: an edit would stall
+the tick even when it touched nothing the tick reads); **async-aware
+`tokio::sync::Mutex` as the fix** (it does not fix an inversion — hold-A-
+then-wait-for-B is a deadlock whichever kind of lock it is, it just parks
+a future instead of a thread; it belongs to the blocking-I/O decision
+above, not this one); **detecting and recovering from the deadlock** (two
+holders each waiting on the other are, by definition, waiting for ever —
+there is nothing to time out).
+
+Verified: `cargo test --workspace` — 341 tests, 0 failures; clippy
+`-D warnings` and `fmt --check` clean. Live: a server started and hit with
+**200 concurrent `/edit` requests** in five rounds — the exact storm that
+froze it before — after which `/entities` and `/join` answered instantly,
+and a human placed and broke blocks in a browser through the tailnet URL
+without the server stopping.
 
 **D1 — 2026-12-01 — The deliverable is a game, not an engine.**
 Kyle chose one great western survival crafting game over a reusable voxel
@@ -1823,6 +2355,16 @@ character treatment by prompt.
 ---
 
 ## 13. Session log
+
+**2026-12-03 — The town, on a pad the generator levels (D46).**
+`westworld`'s town is built: one street running north, nine buildings on
+two rows with every front wall on a shared front line, boardwalks both
+sides, four hitching rails at the kerb, a water tower closing the north end
+and a nine-pole telegraph line that leaves town at both ends. The generator
+levels the ground under it and eases the country into the pad, so the town
+is part of the country and not an edit the log has to remember. The
+relationships that make it read are native tests, and the pictures are
+four cameras each photographed with the town and with `--no-town`.
 
 **2026-12-03 — Ported to `westworld` (clean-room rebuild).** The spec, the art
 direction and the asset pipeline were carried into a new repository. No code
