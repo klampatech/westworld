@@ -51,6 +51,10 @@ pub enum Kind {
     Adobe,
     /// A tilled field.
     Field,
+    /// An animal's coat: short hair lying along the body.
+    Hide,
+    /// Woven cloth or tanned leather: two crossed thread directions.
+    Cloth,
 }
 
 /// One material of the palette.
@@ -67,8 +71,8 @@ pub struct Material {
     pub note: &'static str,
 }
 
-/// The palette. Twenty-one materials, four variants each — 84 tiles.
-pub const MATERIALS: [Material; 21] = [
+/// The palette. Twenty-seven materials, four variants each — 108 tiles.
+pub const MATERIALS: [Material; 27] = [
     Material {
         name: "sandstone_red",
         hex: 0xb5502b,
@@ -216,6 +220,48 @@ pub const MATERIALS: [Material; 21] = [
         allows_green: false,
         note: "sun-bleached boards and posts",
     },
+    Material {
+        name: "horse_coat",
+        hex: 0x7a4a2e,
+        kind: Kind::Hide,
+        allows_green: false,
+        note: "a bay coat: the horse's body, and the reason a horse is not a plank",
+    },
+    Material {
+        name: "horse_dark",
+        hex: 0x2b1d16,
+        kind: Kind::Hide,
+        allows_green: false,
+        note: "mane, tail, ears and hooves",
+    },
+    Material {
+        name: "skin",
+        hex: 0xc68a63,
+        kind: Kind::Cloth,
+        allows_green: false,
+        note: "a face and a pair of hands",
+    },
+    Material {
+        name: "cloth_light",
+        hex: 0x9a8f7c,
+        kind: Kind::Cloth,
+        allows_green: false,
+        note: "an undyed shirt, sun-faded",
+    },
+    Material {
+        name: "cloth_dark",
+        hex: 0x3d352e,
+        kind: Kind::Cloth,
+        allows_green: false,
+        note: "trousers",
+    },
+    Material {
+        name: "leather",
+        hex: 0x5a3b26,
+        kind: Kind::Cloth,
+        allows_green: false,
+        note: "saddle, boots and a hat",
+    },
 ];
 
 /// A material by name. The tests use it to check the table is what the
@@ -284,6 +330,8 @@ pub fn paint(m: &Material, variant: u32) -> Vec<u8> {
                 Kind::Water => paint_water(base, seed, u, v),
                 Kind::Adobe => paint_adobe(base, seed, u, v),
                 Kind::Field => paint_field(base, seed, u, v),
+                Kind::Hide => paint_hide(base, seed, u, v),
+                Kind::Cloth => paint_cloth(base, seed, u, v),
             };
             let i = (py * TILE + px) * 4;
             out[i] = clamp8(c[0]);
@@ -521,13 +569,54 @@ fn paint_field(base: [f64; 3], seed: u64, u: f64, v: f64) -> [f64; 3] {
     c
 }
 
+/// An animal's coat. The hair lies along the body, so the noise is stretched
+/// along `v`; the dappling is the low-frequency tone a groomed coat has, and
+/// the dust is the trail.
+fn paint_hide(base: [f64; 3], seed: u64, u: f64, v: f64) -> [f64; 3] {
+    let hair = tile_fbm(seed, u, v, 14, 3, 3);
+    let dapple = tile_fbm(seed ^ 0x11, u, v, 4, 4, 3);
+    let mut c = scale(base, 1.0 + 0.11 * hair + 0.10 * dapple);
+    // The undercoat shows where the dappling is deepest.
+    if dapple < -0.45 {
+        c = scale(c, 0.84);
+    }
+    // Trail dust: a paler bloom that a horse picks up and never loses.
+    let dust = tile_fbm(seed ^ 0x22, u, v, 3, 3, 3);
+    if dust > 0.4 {
+        c = mix(c, [0.80, 0.70, 0.60], (dust - 0.4) * 0.4);
+    }
+    c
+}
+
+/// Cloth and leather: two crossed thread directions, a sun fade and a stain.
+/// It tiles because both thread directions have a whole number of cycles
+/// across the tile.
+fn paint_cloth(base: [f64; 3], seed: u64, u: f64, v: f64) -> [f64; 3] {
+    let warp = tile_noise(seed, u, v, 16, 2);
+    let weft = tile_noise(seed ^ 0x11, u, v, 2, 16);
+    let wear = tile_fbm(seed ^ 0x22, u, v, 4, 4, 3);
+    let mut c = scale(base, 1.0 + 0.08 * warp + 0.08 * weft + 0.09 * wear);
+    // Sun fade on the high side, a darker crease on the low side.
+    if wear > 0.42 {
+        c = mix(c, [0.86, 0.80, 0.72], (wear - 0.42) * 0.4);
+    } else if wear < -0.5 {
+        c = scale(c, 0.84);
+    }
+    // A scuff: a thin dark line, as a rein or a buckle leaves.
+    let scuff = tile_ridge(seed ^ 0x33, u, v, 5, 5);
+    if scuff > 0.95 {
+        c = scale(c, 0.76);
+    }
+    c
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn there_are_twenty_one_materials() {
-        assert_eq!(MATERIALS.len(), 21);
+    fn there_are_twenty_seven_materials() {
+        assert_eq!(MATERIALS.len(), 27);
     }
 
     #[test]

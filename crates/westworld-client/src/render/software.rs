@@ -38,6 +38,7 @@ pub struct SoftwareRenderer {
     width: usize,
     height: usize,
     chunks: HashMap<(i32, i32), Mesh>,
+    dynamic: Vec<Mesh>,
     atlas: Vec<u8>,
     atlas_w: usize,
     atlas_h: usize,
@@ -51,6 +52,7 @@ impl SoftwareRenderer {
             width: 1,
             height: 1,
             chunks: HashMap::new(),
+            dynamic: Vec::new(),
             atlas,
             atlas_w,
             atlas_h,
@@ -258,6 +260,10 @@ impl Renderer for SoftwareRenderer {
         self.chunks.remove(&key);
     }
 
+    fn set_dynamic(&mut self, meshes: &[Mesh]) {
+        self.dynamic = meshes.to_vec();
+    }
+
     fn draw(&mut self, frame: &Frame, palette: &Palette) {
         let (w, h) = (self.width, self.height);
         let (atlas, atlas_w, atlas_h) = (&self.atlas, self.atlas_w, self.atlas_h);
@@ -271,7 +277,7 @@ impl Renderer for SoftwareRenderer {
         }
         image.depth.iter_mut().for_each(|d| *d = f32::INFINITY);
 
-        for mesh in chunks.values() {
+        for mesh in chunks.values().chain(self.dynamic.iter()) {
             for tri in mesh.indices.chunks(3) {
                 let mut verts = [
                     to_clip(&frame.view_proj, vertex_of(mesh, tri[0])),
@@ -309,7 +315,14 @@ impl Renderer for SoftwareRenderer {
     fn stats(&self) -> RenderStats {
         RenderStats {
             chunks: self.chunks.len(),
-            triangles: self.chunks.values().map(|m| m.indices.len() / 3).sum(),
+            triangles: self
+                .chunks
+                .values()
+                .chain(self.dynamic.iter())
+                .map(|m| m.indices.len() / 3)
+                .sum(),
+            entities: self.dynamic.len(),
+            entity_triangles: self.dynamic.iter().map(|m| m.indices.len() / 3).sum(),
         }
     }
 }

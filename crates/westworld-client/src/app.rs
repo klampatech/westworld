@@ -14,10 +14,11 @@ use wasm_bindgen_futures::spawn_local;
 use web_sys::HtmlCanvasElement;
 
 use westworld_core::atlas::AtlasManifest;
+use westworld_core::model::Model;
 use westworld_core::Chunk;
 use westworld_sim::{PlayerInput, TICK};
 
-use crate::game::Game;
+use crate::game::{Game, HorseEntity};
 use crate::input::{attach, Input};
 use crate::net::{fetch_bytes, fetch_text, post_json};
 use crate::predict::{Answer, Predictor};
@@ -26,6 +27,10 @@ use crate::render::webgl2::WebGl2Renderer;
 use crate::render::{Palette, Renderer};
 use crate::stream::MESH_BUDGET;
 use westworld_core::BlockId;
+
+/// The frame loop's own handle: a cell that holds the callback that
+/// re-registers itself with `requestAnimationFrame`.
+type FrameLoop = Rc<RefCell<Option<Closure<dyn FnMut(f64)>>>>;
 
 thread_local! {
     static APP: RefCell<Option<Rc<RefCell<App>>>> = const { RefCell::new(None) };
@@ -66,6 +71,10 @@ struct App {
     input_in_flight: bool,
     /// How many input batches have been sent, for the HUD and the proofs.
     input_batches: usize,
+    /// The last time the client asked the server what the horses were doing.
+    last_entities: f64,
+    /// The last thing the server said when it refused a mount or a dismount.
+    mount_refusal: String,
 }
 
 /// The blocks the hotbar offers, by name. A name the server's table does not
@@ -178,7 +187,17 @@ async fn boot(canvas: HtmlCanvasElement, _canvas_id: &str) -> Result<(), JsValue
 
     let renderer =
         WebGl2Renderer::new(&canvas, &pixels, info.width as usize, info.height as usize)?;
+
+    // The generated character models (D18, D24). The client poses and draws
+    // them; it decides nothing about what a horse looks like.
+    let horse_model: Model = serde_json::from_str(&fetch_text("/models/horse.json").await?)
+        .map_err(|e| JsValue::from_str(&format!("the horse model is not JSON: {e}")))?;
+    let rider_model: Model = serde_json::from_str(&fetch_text("/models/rider.json").await?)
+        .map_err(|e| JsValue::from_str(&format!("the rider model is not JSON: {e}")))?;
+
     let mut game = Game::new(manifest);
+    game.set_models(horse_model, rider_model);
+    game.client = client.clone();
     game.teleport(spawn);
 
     let input = Rc::new(RefCell::new(Input::new()));
@@ -203,12 +222,14 @@ async fn boot(canvas: HtmlCanvasElement, _canvas_id: &str) -> Result<(), JsValue
         predictor: Predictor::new(),
         input_in_flight: false,
         input_batches: 0,
+        last_entities: 0.0,
+        mount_refusal: String::new(),
     }));
     APP.with(|slot| *slot.borrow_mut() = Some(app.clone()));
 
     // The frame loop: requestAnimationFrame hands us a timestamp, we advance
     // the body in fixed ticks, mesh what arrived, and draw.
-    let loop_cell: Rc<RefCell<Option<Closure<dyn FnMut(f64)>>>> = Rc::new(RefCell::new(None));
+    let loop_cell: FrameLoop = Rc::new(RefCell::new(None));
     let loop_ref = loop_cell.clone();
     let app_for_loop = app.clone();
     *loop_cell.borrow_mut() = Some(Closure::new(move |now: f64| {
@@ -226,13 +247,19 @@ async fn boot(canvas: HtmlCanvasElement, _canvas_id: &str) -> Result<(), JsValue
 }
 
 fn frame(app: &Rc<RefCell<App>>, now: f64) {
+    // The cell itself, kept for the calls that hand it to an async task: the
+    // `RefMut` below is a borrow of it, not the thing.
+    let cell = app.clone();
     let mut app = app.borrow_mut();
     let dt = ((now - app.last) / 1000.0).clamp(0.0, 0.1) as f32;
     app.last = now;
     app.game.record_frame(dt * 1000.0);
 
     // Look: the mouse turns the head, and the head is what the body faces.
-    let (dx, dy, _pressed) = app.input.borrow_mut().take();
+    // `take` also hands back the keys pressed since the last frame. Reading
+    // them again later would read an empty list — `take` has already emptied
+    // it — so the hotbar's number keys would silently do nothing.
+    let (dx, dy, pressed) = app.input.borrow_mut().take();
     let sensitivity = app.input.borrow().sensitivity;
     app.game.yaw -= dx * sensitivity;
     app.game.pitch = (app.game.pitch - dy * sensitivity).clamp(-1.55, 1.55);
@@ -319,6 +346,10 @@ fn frame(app: &Rc<RefCell<App>>, now: f64) {
                             ]
                         })
                         .unwrap_or([0.0; 3]);
+                    let mounted = answer
+                        .get("mounted")
+                        .and_then(|m| m.as_u64())
+                        .map(|m| m as u32);
                     let answer = Answer {
                         seq: answer.get("seq").and_then(|s| s.as_u64()),
                         position,
@@ -333,6 +364,15 @@ fn frame(app: &Rc<RefCell<App>>, now: f64) {
                     // disjoint rather than two overlapping borrows of the
                     // cell.
                     let app: &mut App = &mut app;
+                    // The server says which body this client has. A client
+                    // that mounted or dismounted by any other route — a
+                    // second tab on the same id, a refused request it
+                    // misread — is put right here, before the correction,
+                    // because a correction applied to the wrong body shape
+                    // is a correction to the wrong place.
+                    if mounted != app.game.mounted {
+                        app.game.set_mounted(mounted);
+                    }
                     if let Some(plan) = app.predictor.plan(&answer) {
                         app.game.reconcile(&mut app.predictor, &plan);
                     }
@@ -401,7 +441,21 @@ fn frame(app: &Rc<RefCell<App>>, now: f64) {
 
     // The hotbar: number keys and the wheel choose a block.
     let (clicks, wheel) = app.input.borrow_mut().take_clicks();
-    let pressed = app.input.borrow().pressed.clone();
+    // `E` is the horse: it asks the server to mount the nearest horse, or to
+    // get off the one this client is riding. The server decides (D30) — a
+    // client cannot put itself on a horse across the country.
+    // The body is built under the borrow this frame already holds; only the
+    // sending is handed to a task. Borrowing the cell again here would be a
+    // second borrow of a cell that is already mutably borrowed, and the
+    // client would panic on the key press.
+    if pressed.iter().any(|code| code == "KeyE") {
+        if app.game.mounted.is_some() {
+            let body = dismount_request(&app);
+            spawn_dismount(&cell, body);
+        } else if let Some(body) = mount_request(&app) {
+            spawn_mount(&cell, body);
+        }
+    }
     if !app.hotbar.is_empty() {
         for code in &pressed {
             if let Some(digit) = code.strip_prefix("Digit") {
@@ -418,7 +472,6 @@ fn frame(app: &Rc<RefCell<App>>, now: f64) {
             app.selected = (app.selected + app.hotbar.len() - 1) % app.hotbar.len();
         }
     }
-    app.input.borrow_mut().pressed.clear();
 
     // The edits: the client asks, the server decides (D32).
     if app.edits_enabled && app.input.borrow().locked {
@@ -530,6 +583,61 @@ fn frame(app: &Rc<RefCell<App>>, now: f64) {
         app.renderer.upload(key, &mesh);
     }
 
+    // What are the horses doing? The server owns them (D30), so this is a
+    // question, not a decision. It is asked four times a second: a horse
+    // standing at a rail does not move, and one being ridden by somebody
+    // else is corrected by the same reconciliation this client's own body
+    // gets.
+    if now - app.last_entities > 250.0 {
+        app.last_entities = now;
+        let app_for_entities = APP.with(|slot| slot.borrow().clone());
+        spawn_local(async move {
+            let Some(app) = app_for_entities else {
+                return;
+            };
+            let Ok(text) = fetch_text("/entities").await else {
+                return;
+            };
+            let Ok(answer) = serde_json::from_str::<serde_json::Value>(&text) else {
+                return;
+            };
+            let Some(list) = answer.get("horses").and_then(|h| h.as_array()) else {
+                return;
+            };
+            let vec3 = |v: Option<&serde_json::Value>| {
+                v.and_then(|v| v.as_array()).map(|a| {
+                    [
+                        a.first().and_then(|x| x.as_f64()).unwrap_or(0.0) as f32,
+                        a.get(1).and_then(|x| x.as_f64()).unwrap_or(0.0) as f32,
+                        a.get(2).and_then(|x| x.as_f64()).unwrap_or(0.0) as f32,
+                    ]
+                })
+            };
+            let entities: Vec<HorseEntity> = list
+                .iter()
+                .filter_map(|h| {
+                    Some(HorseEntity {
+                        id: h.get("id")?.as_u64()? as u32,
+                        position: vec3(h.get("position"))?,
+                        yaw: h.get("yaw").and_then(|y| y.as_f64()).unwrap_or(0.0) as f32,
+                        velocity: vec3(h.get("velocity")).unwrap_or([0.0; 3]),
+                        distance: h.get("distance").and_then(|d| d.as_f64()).unwrap_or(0.0) as f32,
+                        rider: h
+                            .get("rider")
+                            .and_then(|r| r.as_str())
+                            .map(|r| r.to_string()),
+                    })
+                })
+                .collect();
+            app.borrow_mut().game.set_entities(entities);
+        });
+    }
+
+    // The horses and their riders, posed for this frame. They are rebuilt
+    // every frame because they are posed every frame (D47).
+    let entities = app.game.entity_meshes();
+    app.renderer.set_dynamic(&entities);
+
     // Drop what the camera has walked away from.
     for key in app.game.chunks_to_drop() {
         app.renderer.forget(key);
@@ -542,6 +650,104 @@ fn frame(app: &Rc<RefCell<App>>, now: f64) {
     let frame = app.game.frame_at(aspect, app.predictor.ease);
     let palette = app.palette;
     app.renderer.draw(&frame, &palette);
+}
+
+/// The request that asks the server to put this client on the nearest horse.
+/// `None` when there is no horse to ask about. The client does not decide
+/// whether it may ride: the server measures the distance against its own
+/// position for the player and refuses if the horse is out of reach, is
+/// already ridden, or does not exist.
+fn mount_request(app: &App) -> Option<String> {
+    let (id, _) = app.game.nearest_horse()?;
+    Some(serde_json::json!({ "client": app.client, "horse": id }).to_string())
+}
+
+/// Send a mount request and apply the server's answer.
+fn spawn_mount(cell: &Rc<RefCell<App>>, body: String) {
+    let app_for_mount = cell.clone();
+    spawn_local(async move {
+        match post_json("/mount", &body).await {
+            Ok(Ok(bytes)) => {
+                let Ok(answer) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+                    return;
+                };
+                let mut app = app_for_mount.borrow_mut();
+                let app: &mut App = &mut app;
+                let id = answer
+                    .get("mounted")
+                    .and_then(|m| m.as_u64())
+                    .map(|m| m as u32);
+                let position = answer
+                    .get("position")
+                    .and_then(|p| p.as_array())
+                    .map(|p| {
+                        [
+                            p.first().and_then(|v| v.as_f64()).unwrap_or(0.0) as f32,
+                            p.get(1).and_then(|v| v.as_f64()).unwrap_or(0.0) as f32,
+                            p.get(2).and_then(|v| v.as_f64()).unwrap_or(0.0) as f32,
+                        ]
+                    })
+                    .unwrap_or_else(|| app.game.sim.state().position);
+                // The body changes shape, so the inputs in flight were
+                // simulated by a body that no longer exists: they go, and
+                // the server's next answer is adopted.
+                app.predictor.forget_pending();
+                app.game.set_mounted(id);
+                app.game.teleport(position);
+                if let Some(yaw) = answer.get("yaw").and_then(|y| y.as_f64()) {
+                    app.game.yaw = yaw as f32;
+                }
+                app.mount_refusal.clear();
+            }
+            Ok(Err(why)) => app_for_mount.borrow_mut().mount_refusal = why,
+            Err(e) => {
+                app_for_mount.borrow_mut().mount_refusal =
+                    format!("the mount did not reach the server: {e:?}")
+            }
+        }
+    });
+}
+
+/// The request that asks the server to take this client off its horse.
+fn dismount_request(app: &App) -> String {
+    serde_json::json!({ "client": app.client }).to_string()
+}
+
+/// Send a dismount request and apply the server's answer. The server picks
+/// the spot: beside the horse, on a block that is free, never inside a wall.
+fn spawn_dismount(cell: &Rc<RefCell<App>>, body: String) {
+    let app_for_dismount = cell.clone();
+    spawn_local(async move {
+        match post_json("/dismount", &body).await {
+            Ok(Ok(bytes)) => {
+                let Ok(answer) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+                    return;
+                };
+                let mut app = app_for_dismount.borrow_mut();
+                let app: &mut App = &mut app;
+                let position = answer
+                    .get("position")
+                    .and_then(|p| p.as_array())
+                    .map(|p| {
+                        [
+                            p.first().and_then(|v| v.as_f64()).unwrap_or(0.0) as f32,
+                            p.get(1).and_then(|v| v.as_f64()).unwrap_or(0.0) as f32,
+                            p.get(2).and_then(|v| v.as_f64()).unwrap_or(0.0) as f32,
+                        ]
+                    })
+                    .unwrap_or_else(|| app.game.sim.state().position);
+                app.predictor.forget_pending();
+                app.game.set_mounted(None);
+                app.game.teleport(position);
+                app.mount_refusal.clear();
+            }
+            Ok(Err(why)) => app_for_dismount.borrow_mut().mount_refusal = why,
+            Err(e) => {
+                app_for_dismount.borrow_mut().mount_refusal =
+                    format!("the dismount did not reach the server: {e:?}")
+            }
+        }
+    });
 }
 
 fn aspect_of(app: &App) -> f32 {
@@ -711,7 +917,80 @@ pub fn hud() -> String {
             "corrections": app.predictor.corrections,
             "input_batches": app.input_batches,
             "ease": app.predictor.ease,
+            "mounted": app.game.mounted,
+            "riding": app.game.sim.mounted(),
+            "horses": app.game.entities.len(),
+            "nearest_horse": app.game.nearest_horse().map(|(id, distance)| {
+                serde_json::json!({ "id": id, "distance": distance })
+            }),
+            "entities": render.entities,
+            "entity_triangles": render.entity_triangles,
+            "mount_refusal": app.mount_refusal,
         })
+        .to_string()
+    })
+}
+
+/// Mount the nearest horse. The page's key handler and the proofs use this;
+/// the server decides whether it happens.
+#[wasm_bindgen]
+pub fn mount_nearest() {
+    if let Some(app) = APP.with(|slot| slot.borrow().clone()) {
+        let body = {
+            let borrowed = app.borrow();
+            if borrowed.game.mounted.is_some() {
+                None
+            } else {
+                mount_request(&borrowed)
+            }
+        };
+        if let Some(body) = body {
+            spawn_mount(&app, body);
+        }
+    }
+}
+
+/// Get off the horse this client is riding.
+#[wasm_bindgen]
+pub fn dismount() {
+    if let Some(app) = APP.with(|slot| slot.borrow().clone()) {
+        let body = {
+            let borrowed = app.borrow();
+            if borrowed.game.mounted.is_some() {
+                Some(dismount_request(&borrowed))
+            } else {
+                None
+            }
+        };
+        if let Some(body) = body {
+            spawn_dismount(&app, body);
+        }
+    }
+}
+
+/// Every horse the client has been told about, for the proofs.
+#[wasm_bindgen]
+pub fn horses() -> String {
+    APP.with(|slot| {
+        let Some(app) = slot.borrow().clone() else {
+            return "[]".to_string();
+        };
+        let app = app.borrow();
+        serde_json::Value::Array(
+            app.game
+                .entities
+                .iter()
+                .map(|h| {
+                    serde_json::json!({
+                        "id": h.id,
+                        "position": h.position,
+                        "yaw": h.yaw,
+                        "distance": h.distance,
+                        "rider": h.rider,
+                    })
+                })
+                .collect(),
+        )
         .to_string()
     })
 }

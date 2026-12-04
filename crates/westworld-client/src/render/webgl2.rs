@@ -86,6 +86,12 @@ pub struct WebGl2Renderer {
     gl: WebGl2RenderingContext,
     program: WebGlProgram,
     chunks: HashMap<(i32, i32), ChunkBuffers>,
+    /// The entity buffers, reused from frame to frame: an entity's geometry
+    /// is rebuilt every frame, so allocating a buffer every frame would be
+    /// the most expensive thing in the game.
+    dynamic: Vec<ChunkBuffers>,
+    /// How many of those buffers are in use this frame.
+    dynamic_count: usize,
     atlas: WebGlTexture,
     width: u32,
     height: u32,
@@ -119,6 +125,8 @@ impl WebGl2Renderer {
             gl,
             program,
             chunks: HashMap::new(),
+            dynamic: Vec::new(),
+            dynamic_count: 0,
             atlas,
             width: canvas.width(),
             height: canvas.height(),
@@ -165,6 +173,68 @@ fn link(gl: &WebGl2RenderingContext) -> Result<WebGlProgram, JsValue> {
         )));
     }
     Ok(program)
+}
+
+/// The vertex attributes of the one vertex format, shared by chunk geometry
+/// and entity geometry: `(location, size, offset)`.
+const ATTRIBUTES: [(u32, i32, i32); 5] =
+    [(0, 3, 0), (1, 2, 12), (2, 2, 20), (3, 1, 28), (4, 1, 32)];
+
+fn point_attributes(gl: &WebGl2RenderingContext) {
+    let stride = VERTEX_BYTES as i32;
+    for (location, size, offset) in ATTRIBUTES {
+        gl.enable_vertex_attrib_array(location);
+        gl.vertex_attrib_pointer_with_i32(
+            location,
+            size,
+            WebGl2RenderingContext::FLOAT,
+            false,
+            stride,
+            offset,
+        );
+    }
+}
+
+/// A buffer triple with the vertex format already pointed at it.
+fn empty_buffers(gl: &WebGl2RenderingContext) -> Option<ChunkBuffers> {
+    let vao = gl.create_vertex_array()?;
+    let vbo = gl.create_buffer()?;
+    let ibo = gl.create_buffer()?;
+    gl.bind_vertex_array(Some(&vao));
+    gl.bind_buffer(WebGl2RenderingContext::ARRAY_BUFFER, Some(&vbo));
+    gl.bind_buffer(WebGl2RenderingContext::ELEMENT_ARRAY_BUFFER, Some(&ibo));
+    point_attributes(gl);
+    gl.bind_vertex_array(None);
+    Some(ChunkBuffers {
+        vao,
+        vbo,
+        ibo,
+        indices: 0,
+    })
+}
+
+/// Put a mesh into buffers that already exist.
+fn fill_buffers(gl: &WebGl2RenderingContext, buffers: &mut ChunkBuffers, mesh: &Mesh) {
+    gl.bind_vertex_array(Some(&buffers.vao));
+    gl.bind_buffer(WebGl2RenderingContext::ARRAY_BUFFER, Some(&buffers.vbo));
+    let vertices = Float32Array::from(mesh.vertices.as_slice());
+    gl.buffer_data_with_array_buffer_view(
+        WebGl2RenderingContext::ARRAY_BUFFER,
+        &vertices,
+        WebGl2RenderingContext::DYNAMIC_DRAW,
+    );
+    gl.bind_buffer(
+        WebGl2RenderingContext::ELEMENT_ARRAY_BUFFER,
+        Some(&buffers.ibo),
+    );
+    let indices = Uint32Array::from(mesh.indices.as_slice());
+    gl.buffer_data_with_array_buffer_view(
+        WebGl2RenderingContext::ELEMENT_ARRAY_BUFFER,
+        &indices,
+        WebGl2RenderingContext::DYNAMIC_DRAW,
+    );
+    buffers.indices = mesh.indices.len();
+    gl.bind_vertex_array(None);
 }
 
 fn upload_atlas(
@@ -262,20 +332,7 @@ impl Renderer for WebGl2Renderer {
             WebGl2RenderingContext::STATIC_DRAW,
         );
 
-        let stride = VERTEX_BYTES as i32;
-        let attributes: [(u32, i32, i32); 5] =
-            [(0, 3, 0), (1, 2, 12), (2, 2, 20), (3, 1, 28), (4, 1, 32)];
-        for (location, size, offset) in attributes {
-            gl.enable_vertex_attrib_array(location);
-            gl.vertex_attrib_pointer_with_i32(
-                location,
-                size,
-                WebGl2RenderingContext::FLOAT,
-                false,
-                stride,
-                offset,
-            );
-        }
+        point_attributes(gl);
         gl.bind_vertex_array(None);
 
         self.triangles += mesh.indices.len() / 3;
@@ -297,6 +354,25 @@ impl Renderer for WebGl2Renderer {
             self.gl.delete_buffer(Some(&old.vbo));
             self.gl.delete_buffer(Some(&old.ibo));
         }
+    }
+
+    fn set_dynamic(&mut self, meshes: &[Mesh]) {
+        // Grow the pool to fit, then fill it. The buffers are kept between
+        // frames: an entity's geometry is rebuilt every frame, and a new
+        // buffer every frame would be the most expensive thing in the game.
+        while self.dynamic.len() < meshes.len() {
+            match empty_buffers(&self.gl) {
+                Some(buffers) => self.dynamic.push(buffers),
+                None => break,
+            }
+        }
+        for (i, mesh) in meshes.iter().enumerate() {
+            let Some(buffers) = self.dynamic.get_mut(i) else {
+                break;
+            };
+            fill_buffers(&self.gl, buffers, mesh);
+        }
+        self.dynamic_count = meshes.len().min(self.dynamic.len());
     }
 
     fn draw(&mut self, frame: &Frame, palette: &Palette) {
@@ -350,13 +426,30 @@ impl Renderer for WebGl2Renderer {
                 0,
             );
         }
+        for buffers in self.dynamic.iter().take(self.dynamic_count) {
+            gl.bind_vertex_array(Some(&buffers.vao));
+            gl.draw_elements_with_i32(
+                WebGl2RenderingContext::TRIANGLES,
+                buffers.indices as i32,
+                WebGl2RenderingContext::UNSIGNED_INT,
+                0,
+            );
+        }
         gl.bind_vertex_array(None);
     }
 
     fn stats(&self) -> RenderStats {
+        let entity_triangles: usize = self
+            .dynamic
+            .iter()
+            .take(self.dynamic_count)
+            .map(|b| b.indices / 3)
+            .sum();
         RenderStats {
             chunks: self.chunks.len(),
-            triangles: self.triangles,
+            triangles: self.triangles + entity_triangles,
+            entities: self.dynamic_count,
+            entity_triangles,
         }
     }
 }

@@ -19,6 +19,11 @@
 //! POST /join                  a client joins: its id and where it stands
 //! POST /edit                  break or place one block; the changed chunk comes back
 //! GET  /edits?since=&client=  what has changed since a revision
+//! POST /mount                 get on a horse; the server decides
+//! POST /dismount              get off it
+//! GET  /entities              every horse, and who is riding it
+//! GET  /models/horse.json     the generated horse model
+//! GET  /models/rider.json     the generated rider model
 //! ```
 //!
 //! **The server owns the edits** (D32): the client says what it wants and the
@@ -26,6 +31,7 @@
 //! reported as done (D35), so a hole the server cannot remember is never
 //! reported as a hole.
 
+mod horses;
 mod session;
 mod world_file;
 
@@ -44,6 +50,7 @@ use serde::Deserialize;
 use westworld_core::{block_def, block_table_json, EditRecord, CHUNK_H, CHUNK_W};
 use westworld_world::World;
 
+use horses::Horses;
 use session::{InputMessage, Published, Session, CONSUME_TIMEOUT};
 use world_file::WorldFile;
 
@@ -71,6 +78,10 @@ struct AppState {
     clients: Mutex<HashMap<String, Instant>>,
     /// One session per client: the server owns the player (D30).
     sessions: Mutex<HashMap<String, Session>>,
+    /// The horses: placed by the generator, owned by the server (D30).
+    horses: Mutex<Horses>,
+    /// Where the generated models are on disk.
+    models: PathBuf,
     /// How far the server lies about where a player is, in blocks. `?desync=3`
     /// publishes a position three blocks from the truth; the simulation is
     /// not touched, so the client's correction is what moves it.
@@ -138,6 +149,9 @@ async fn main() {
     let desync: f32 = flag(&args, "--desync")
         .and_then(|d| d.parse().ok())
         .unwrap_or(0.0);
+    // `--no-horse` takes the horses away: the negative control for every
+    // picture of a horse (D38). The same seed, the same camera, no horse.
+    let horses_on = !args.iter().any(|a| a == "--no-horse");
 
     let root = PathBuf::from(root);
     let mut world = if town {
@@ -175,6 +189,10 @@ async fn main() {
         None
     };
 
+    // The horses are placed from the town's hitching rails, so they are
+    // spawned while the world is still in hand.
+    let horses = Horses::spawn(&mut world, horses_on);
+
     let state = Arc::new(AppState {
         world: Mutex::new(world),
         spawn: spawn_override,
@@ -182,6 +200,8 @@ async fn main() {
         edits: Mutex::new(EditLog::default()),
         clients: Mutex::new(HashMap::new()),
         sessions: Mutex::new(HashMap::new()),
+        horses: Mutex::new(horses),
+        models: root.join("assets/models"),
         desync,
         web: root.join("assets/web"),
         textures: root.join("assets/textures"),
@@ -209,6 +229,11 @@ async fn main() {
         .route("/edits", get(edits))
         .route("/input", post(input))
         .route("/players", get(players))
+        .route("/entities", get(entities))
+        .route("/mount", post(mount))
+        .route("/dismount", post(dismount))
+        .route("/models/horse.json", get(model_horse))
+        .route("/models/rider.json", get(model_rider))
         .with_state(state.clone());
 
     // The server's own clock: sixty ticks a second, one input per tick, for
@@ -225,6 +250,18 @@ async fn main() {
             let mut world = ticker.world.lock().expect("the world lock is not poisoned");
             for session in sessions.values_mut() {
                 session.tick(&mut world);
+            }
+            // A ridden horse goes where its rider is: the horse *is* the
+            // rider's body, published for everybody else to draw.
+            let mut horses = ticker
+                .horses
+                .lock()
+                .expect("the horses lock is not poisoned");
+            for session in sessions.values() {
+                if let Some(id) = session.mounted() {
+                    let state = session.sim.state();
+                    horses.follow(id, state.position, state.velocity, session.yaw());
+                }
             }
         }
     });
@@ -247,6 +284,16 @@ async fn main() {
         "  client       {}",
         if release { "release" } else { "debug" }
     );
+    println!("  horses       {}", {
+        let horses = state.horses.lock().expect("the horses lock");
+        if !horses_on {
+            "off (--no-horse): the negative control".to_string()
+        } else if horses.is_empty() {
+            "none: this country has no hitching rail to stand at".to_string()
+        } else {
+            format!("{} at the hitching rails", horses.len())
+        }
+    });
     if let Some((x, z)) = spawn_override {
         println!("  spawn        {x},{z} (--spawn): every player starts on that column");
     }
@@ -459,6 +506,145 @@ fn new_client_id(state: &AppState) -> String {
     clients.retain(|_, seen| now.duration_since(*seen) < CLIENT_TIMEOUT);
     let n = clients.len() as u64;
     format!("c{:x}-{:x}", now.elapsed().as_nanos() as u64, n)
+}
+
+/// Every horse the server owns, and who is riding it. A second client draws
+/// the first one's horse from this.
+async fn entities(State(state): State<Arc<AppState>>) -> Response {
+    let horses = state
+        .horses
+        .lock()
+        .expect("the horses lock is not poisoned");
+    let list: Vec<serde_json::Value> = horses
+        .all()
+        .iter()
+        .map(|h| {
+            let p = h.published();
+            serde_json::json!({
+                "id": p.id,
+                "position": p.position,
+                "yaw": p.yaw,
+                "velocity": p.velocity,
+                "distance": p.distance,
+                "rider": p.rider,
+            })
+        })
+        .collect();
+    (
+        [(header::CONTENT_TYPE, "application/json")],
+        serde_json::json!({ "horses": list }).to_string(),
+    )
+        .into_response()
+}
+
+/// Get on a horse. **The server decides** (D32's rule, applied to an
+/// entity): the horse must exist, must be free, and must be within reach of
+/// where the server says this player is.
+async fn mount(State(state): State<Arc<AppState>>, body: Bytes) -> Response {
+    #[derive(Deserialize)]
+    struct MountRequest {
+        client: String,
+        horse: u32,
+    }
+    let request: MountRequest = match serde_json::from_slice(&body) {
+        Ok(r) => r,
+        Err(e) => return refuse(&format!("the mount is not JSON: {e}")),
+    };
+    if !touch_client(&state, &request.client) {
+        return refuse("a client that never joined cannot mount a horse");
+    }
+    let mut sessions = state
+        .sessions
+        .lock()
+        .expect("the sessions lock is not poisoned");
+    let Some(session) = sessions.get_mut(&request.client) else {
+        return refuse("this client has no player");
+    };
+    let mut horses = state
+        .horses
+        .lock()
+        .expect("the horses lock is not poisoned");
+    let player = session.sim.state().position;
+    if let Err(why) = horses.check_mount(&request.client, request.horse, player) {
+        return refuse(&why);
+    }
+    let horse = match horses.mount(&request.client, request.horse) {
+        Ok(horse) => horse,
+        Err(why) => return refuse(&why),
+    };
+    // The rider's body becomes the horse's body, standing where the horse
+    // stands and facing where the horse faces.
+    session.set_mounted(Some(horse.id));
+    session.place(horse.position);
+    session.set_yaw(horse.yaw);
+    (
+        [(header::CONTENT_TYPE, "application/json")],
+        serde_json::json!({
+            "mounted": horse.id,
+            "position": horse.position,
+            "yaw": horse.yaw,
+        })
+        .to_string(),
+    )
+        .into_response()
+}
+
+/// Get off. The rider is put beside the horse on a free block — never inside
+/// one — and the horse stays where it was left.
+async fn dismount(State(state): State<Arc<AppState>>, body: Bytes) -> Response {
+    #[derive(Deserialize)]
+    struct DismountRequest {
+        client: String,
+    }
+    let request: DismountRequest = match serde_json::from_slice(&body) {
+        Ok(r) => r,
+        Err(e) => return refuse(&format!("the dismount is not JSON: {e}")),
+    };
+    if !touch_client(&state, &request.client) {
+        return refuse("a client that never joined cannot dismount");
+    }
+    let mut sessions = state
+        .sessions
+        .lock()
+        .expect("the sessions lock is not poisoned");
+    let Some(session) = sessions.get_mut(&request.client) else {
+        return refuse("this client has no player");
+    };
+    let mut horses = state
+        .horses
+        .lock()
+        .expect("the horses lock is not poisoned");
+    let horse = match horses.dismount(&request.client) {
+        Ok(horse) => horse,
+        Err(why) => return refuse(&why),
+    };
+    let spot = {
+        let mut world = state.world.lock().expect("the world lock is not poisoned");
+        Horses::dismount_spot(&mut world, &horse)
+    };
+    session.set_mounted(None);
+    session.place(spot);
+    (
+        [(header::CONTENT_TYPE, "application/json")],
+        serde_json::json!({ "mounted": serde_json::Value::Null, "position": spot }).to_string(),
+    )
+        .into_response()
+}
+
+async fn model_horse(State(state): State<Arc<AppState>>) -> Response {
+    file(
+        &state.models.join("horse.json"),
+        "application/json; charset=utf-8",
+    )
+    .await
+}
+
+async fn model_rider(State(state): State<Arc<AppState>>) -> Response {
+    file(
+        &state.models.join("rider.json"),
+        "application/json; charset=utf-8",
+    )
+    .await
 }
 
 /// Is this a client the server knows, and has it been heard from recently?

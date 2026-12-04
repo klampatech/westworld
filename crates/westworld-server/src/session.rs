@@ -61,6 +61,9 @@ pub struct Published {
     pub position: [f32; 3],
     pub velocity: [f32; 3],
     pub grounded: bool,
+    /// The horse this player is riding, if any. The client predicts a ride
+    /// with the horse's body (D12), so it has to be told which body it is.
+    pub mounted: Option<u32>,
 }
 
 pub struct Session {
@@ -68,6 +71,8 @@ pub struct Session {
     queue: VecDeque<InputMessage>,
     last_seq: Option<u64>,
     state: PlayerState,
+    /// The horse this session rides, if any.
+    mounted: Option<u32>,
     /// The yaw of the last input, so an idle tick keeps the body facing the
     /// way the player was facing rather than snapping to zero.
     yaw: f32,
@@ -86,6 +91,7 @@ impl Session {
             queue: VecDeque::new(),
             last_seq: None,
             state: PlayerState::default(),
+            mounted: None,
             yaw: 0.0,
             ground: HashSet::new(),
             blocks: std::collections::HashMap::new(),
@@ -130,6 +136,35 @@ impl Session {
         };
         self.state = self.sim.step(&input);
         self.refresh_ground(world);
+    }
+
+    /// The horse this session rides, if any.
+    pub fn mounted(&self) -> Option<u32> {
+        self.mounted
+    }
+
+    /// Mount or dismount. The body changes shape — a horse is taller and
+    /// longer than a person — and the feet stay where they are.
+    pub fn set_mounted(&mut self, horse: Option<u32>) {
+        self.mounted = horse;
+        self.sim.set_mounted(horse.is_some());
+    }
+
+    /// Put the body somewhere, standing still, keeping the heading.
+    pub fn place(&mut self, position: [f32; 3]) {
+        self.sim.teleport(position);
+        self.state = self.sim.state();
+    }
+
+    /// The heading of the last input the server consumed.
+    pub fn yaw(&self) -> f32 {
+        self.yaw
+    }
+
+    /// Turn the body without moving it: a rider takes the horse's heading
+    /// when it mounts.
+    pub fn set_yaw(&mut self, yaw: f32) {
+        self.yaw = yaw;
     }
 
     /// Keep the ground around the player up to date: chunks that have come
@@ -186,6 +221,7 @@ impl Session {
             position,
             velocity: self.state.velocity,
             grounded: self.state.grounded,
+            mounted: self.mounted,
         }
     }
 
@@ -360,5 +396,48 @@ mod tests {
             .ground
             .iter()
             .all(|(cx, cz)| (*cx - 25).abs() <= GROUND_KEEP && (*cz - 25).abs() <= GROUND_KEEP));
+    }
+
+    #[test]
+    fn a_session_can_mount_and_dismount_and_says_which() {
+        let (mut s, mut world) = session();
+        for _ in 0..180 {
+            s.tick(&mut world);
+        }
+        assert_eq!(s.published(0.0).mounted, None);
+        s.set_mounted(Some(0));
+        assert_eq!(s.published(0.0).mounted, Some(0));
+        assert!(s.sim.mounted(), "the body is not a horse");
+        s.set_mounted(None);
+        assert_eq!(s.published(0.0).mounted, None);
+        assert!(!s.sim.mounted());
+    }
+
+    #[test]
+    fn a_mounted_session_rides_faster_than_it_walks() {
+        // The middle of the town's street: flat ground, so the difference
+        // measured is the horse's speed and not the country's relief.
+        let mut world = World::new(DEFAULT_SEED);
+        let mut s = Session::new(&mut world, [34.5, 65.0, 50.5]);
+        for _ in 0..180 {
+            s.tick(&mut world);
+        }
+        s.set_mounted(Some(0));
+        for _ in 0..120 {
+            s.tick(&mut world);
+        }
+        let before = s.state().position;
+        // One input a tick, as a client sends them.
+        let batch: Vec<InputMessage> = (1..=60).map(|seq| input(seq, 1.0)).collect();
+        s.enqueue(&batch);
+        for _ in 0..60 {
+            s.tick(&mut world);
+        }
+        let after = s.state().position;
+        let moved = (after[2] - before[2]).abs();
+        assert!(
+            moved > 4.5,
+            "the mounted session moved {moved} blocks in a second, which is a walk"
+        );
     }
 }

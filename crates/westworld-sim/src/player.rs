@@ -9,6 +9,10 @@ use rapier3d::prelude::*;
 use westworld_core::{is_solid, BlockId, CHUNK_H, CHUNK_W};
 
 use crate::ground::ChunkGround;
+use crate::horse::{
+    centre_height, HORSE_END_HEIGHT, HORSE_END_RADIUS, HORSE_GALLOP_SPEED, HORSE_HALF_LENGTH,
+    HORSE_HEIGHT, HORSE_JUMP_SPEED, HORSE_RADIUS, HORSE_WALK_SPEED,
+};
 use crate::{GRAVITY, TICK};
 
 /// How tall the body is, in blocks.
@@ -58,6 +62,12 @@ pub fn forward_vector(yaw: f32) -> [f32; 2] {
 pub struct Sim {
     world: PhysicsWorld,
     body: RigidBodyHandle,
+    /// The capsule a person walks in.
+    foot_collider: ColliderHandle,
+    /// The horse's middle, nose and tail.
+    horse_colliders: [ColliderHandle; 3],
+    /// Is this body a horse with a rider on it?
+    mounted: bool,
     grounds: HashMap<(i32, i32), ChunkGround>,
     blocks: HashMap<(i32, i32), Arc<Vec<BlockId>>>,
     collider_handles: HashMap<(i32, i32), Vec<ColliderHandle>>,
@@ -88,7 +98,7 @@ impl Sim {
                 .ccd_enabled(true),
         );
         // The capsule is attached to the body, so moving the body moves it.
-        world.insert_collider(
+        let foot_collider = world.insert_collider(
             ColliderBuilder::capsule_y(half, PLAYER_RADIUS)
                 .friction(0.0)
                 .restitution(0.0)
@@ -96,9 +106,47 @@ impl Sim {
             Some(body),
         );
 
+        // The horse's footprint: three capsules on the one body. They start
+        // disabled — a body is a person until something mounts it.
+        let horse_half = HORSE_HEIGHT * 0.5 - HORSE_RADIUS;
+        let end_half = HORSE_END_HEIGHT * 0.5 - HORSE_END_RADIUS;
+        let end_y = -HORSE_HEIGHT * 0.5 + HORSE_END_HEIGHT * 0.5;
+        let mut horse_colliders = [ColliderHandle::invalid(); 3];
+        for (i, slot) in horse_colliders.iter_mut().enumerate() {
+            let builder = if i == 0 {
+                ColliderBuilder::capsule_y(horse_half, HORSE_RADIUS)
+            } else {
+                ColliderBuilder::capsule_y(end_half, HORSE_END_RADIUS).translation(Vector::new(
+                    0.0,
+                    end_y,
+                    if i == 1 {
+                        -HORSE_HALF_LENGTH
+                    } else {
+                        HORSE_HALF_LENGTH
+                    },
+                ))
+            };
+            let handle = world.insert_collider(
+                builder
+                    .friction(0.0)
+                    .restitution(0.0)
+                    .friction_combine_rule(CoefficientCombineRule::Min),
+                Some(body),
+            );
+            world
+                .colliders
+                .get_mut(handle)
+                .expect("the collider was just inserted")
+                .set_enabled(false);
+            *slot = handle;
+        }
+
         Self {
             world,
             body,
+            foot_collider,
+            horse_colliders,
+            mounted: false,
             grounds: HashMap::new(),
             blocks: HashMap::new(),
             collider_handles: HashMap::new(),
@@ -107,12 +155,52 @@ impl Sim {
         }
     }
 
+    /// Is this body a horse with a rider on it?
+    pub fn mounted(&self) -> bool {
+        self.mounted
+    }
+
+    /// Mount or dismount. The feet stay where they are: the body's centre
+    /// moves by half the difference in height, so a rider who mounts does not
+    /// drop through the ground or pop into the air.
+    pub fn set_mounted(&mut self, mounted: bool) {
+        if mounted == self.mounted {
+            return;
+        }
+        let before = centre_height(self.mounted);
+        let after = centre_height(mounted);
+        self.mounted = mounted;
+        {
+            let mut enable = |handle: ColliderHandle, on: bool| {
+                if let Some(collider) = self.world.colliders.get_mut(handle) {
+                    collider.set_enabled(on);
+                }
+            };
+            enable(self.foot_collider, !mounted);
+            for handle in self.horse_colliders {
+                enable(handle, mounted);
+            }
+        }
+        let body = self
+            .world
+            .bodies
+            .get_mut(self.body)
+            .expect("the body exists");
+        let t = body.translation();
+        body.set_translation(Vector::new(t.x, t.y + (after - before), t.z), true);
+        self.grounded = false;
+    }
+
     /// Put the player somewhere with a velocity: what a reconciliation does
     /// when it rewinds to the server's answer (D30). A correction that only
     /// moved the body and threw the velocity away would make the player
     /// stumble on every packet.
     pub fn set_state(&mut self, position: [f32; 3], velocity: [f32; 3]) {
-        let centre = [position[0], position[1] + PLAYER_HEIGHT * 0.5, position[2]];
+        let centre = [
+            position[0],
+            position[1] + centre_height(self.mounted),
+            position[2],
+        ];
         let body = self
             .world
             .bodies
@@ -131,7 +219,11 @@ impl Sim {
 
     /// Put the player somewhere, standing still.
     pub fn teleport(&mut self, position: [f32; 3]) {
-        let centre = [position[0], position[1] + PLAYER_HEIGHT * 0.5, position[2]];
+        let centre = [
+            position[0],
+            position[1] + centre_height(self.mounted),
+            position[2],
+        ];
         self.world
             .bodies
             .get_mut(self.body)
@@ -214,7 +306,7 @@ impl Sim {
         let t = body.translation();
         let v = body.linvel();
         PlayerState {
-            position: [t.x, t.y - PLAYER_HEIGHT * 0.5, t.z],
+            position: [t.x, t.y - centre_height(self.mounted), t.z],
             velocity: [v.x, v.y, v.z],
             grounded: self.grounded,
         }
@@ -226,18 +318,31 @@ impl Sim {
 
         // The horizontal velocity is set outright: the walk is responsive
         // because nothing has to accelerate the body sideways.
-        let speed = if input.sprint {
-            SPRINT_SPEED
+        let (speed, strafe) = if self.mounted {
+            // A horse does not strafe: it goes where its head points.
+            let speed = if input.sprint {
+                HORSE_GALLOP_SPEED
+            } else {
+                HORSE_WALK_SPEED
+            };
+            (speed, 0.0)
         } else {
-            WALK_SPEED
+            (
+                if input.sprint {
+                    SPRINT_SPEED
+                } else {
+                    WALK_SPEED
+                },
+                input.strafe,
+            )
         };
         let fwd = forward_vector(input.yaw);
         let (fx, fz) = (fwd[0], fwd[1]);
         // Right of forward, on the ground plane.
         let (rx, rz) = (-fz, fx);
         let mut wish = [
-            fx * input.forward + rx * input.strafe,
-            fz * input.forward + rz * input.strafe,
+            fx * input.forward + rx * strafe,
+            fz * input.forward + rz * strafe,
         ];
         let len = (wish[0] * wish[0] + wish[1] * wish[1]).sqrt();
         if len > 1.0 {
@@ -246,8 +351,36 @@ impl Sim {
         }
         let mut vy = state.velocity[1];
         if input.jump && self.grounded {
-            vy = JUMP_SPEED;
+            vy = if self.mounted {
+                HORSE_JUMP_SPEED
+            } else {
+                JUMP_SPEED
+            };
             self.grounded = false;
+        }
+
+        // The horse's nose and tail follow the heading. They are moved every
+        // tick because the body's own rotation is locked: a body that could
+        // turn would be knocked over by the ground it stands on.
+        if self.mounted {
+            let end_y = -HORSE_HEIGHT * 0.5 + HORSE_END_HEIGHT * 0.5;
+            let ends = [
+                (
+                    self.horse_colliders[1],
+                    fx * HORSE_HALF_LENGTH,
+                    fz * HORSE_HALF_LENGTH,
+                ),
+                (
+                    self.horse_colliders[2],
+                    -fx * HORSE_HALF_LENGTH,
+                    -fz * HORSE_HALF_LENGTH,
+                ),
+            ];
+            for (handle, x, z) in ends {
+                if let Some(collider) = self.world.colliders.get_mut(handle) {
+                    collider.set_translation_wrt_parent(Vector::new(x, end_y, z));
+                }
+            }
         }
 
         {
@@ -575,6 +708,248 @@ mod tests {
                 PlayerInput {
                     forward: 1.0,
                     strafe: 0.4,
+                    yaw: 0.7,
+                    ..Default::default()
+                },
+                200,
+            )
+        };
+        assert_eq!(run(), run());
+    }
+
+    /// A sim with a flat floor and a wall two blocks high at `x = wall_x`,
+    /// with a horse on it facing east.
+    fn mounted_sim_with_wall(wall_x: usize) -> Sim {
+        let mut sim = sim_with_wall(wall_x);
+        sim.set_mounted(true);
+        sim.teleport([4.5, GROUND as f32 + 1.0, 8.5]);
+        sim
+    }
+
+    const EAST: f32 = -std::f32::consts::FRAC_PI_2;
+
+    #[test]
+    fn a_horse_trots_faster_than_a_person_walks() {
+        let mut sim = Sim::new();
+        sim.set_chunk(0, 0, Arc::new(flat_chunk()));
+        sim.set_mounted(true);
+        sim.teleport([2.5, GROUND as f32 + 1.0, 8.5]);
+        let input = PlayerInput {
+            forward: 1.0,
+            yaw: 0.0,
+            ..Default::default()
+        };
+        let before = sim.state().position;
+        let after = walk(&mut sim, input, 60);
+        let moved = (after.position[2] - before[2]).abs();
+        assert!(
+            (moved - HORSE_WALK_SPEED).abs() < 0.2,
+            "the horse trotted {moved} blocks in a second, expected about {HORSE_WALK_SPEED}"
+        );
+        const { assert!(HORSE_WALK_SPEED > WALK_SPEED) };
+    }
+
+    #[test]
+    fn a_horse_gallops_faster_than_it_trots() {
+        let mut sim = Sim::new();
+        sim.set_chunk(0, 0, Arc::new(flat_chunk()));
+        sim.set_mounted(true);
+        sim.teleport([2.5, GROUND as f32 + 1.0, 12.5]);
+        let input = PlayerInput {
+            forward: 1.0,
+            sprint: true,
+            yaw: 0.0,
+            ..Default::default()
+        };
+        let before = sim.state().position;
+        let after = walk(&mut sim, input, 60);
+        let moved = (after.position[2] - before[2]).abs();
+        assert!(
+            (moved - HORSE_GALLOP_SPEED).abs() < 0.25,
+            "the horse galloped {moved} blocks in a second, expected about {HORSE_GALLOP_SPEED}"
+        );
+    }
+
+    #[test]
+    fn a_horse_does_not_strafe() {
+        // A horse goes where its head points. Strafing is a thing legs do
+        // and a horse's legs do not do it sideways.
+        let mut sim = Sim::new();
+        sim.set_chunk(0, 0, Arc::new(flat_chunk()));
+        sim.set_mounted(true);
+        sim.teleport([8.5, GROUND as f32 + 1.0, 8.5]);
+        walk(&mut sim, PlayerInput::default(), 60);
+        let before = sim.state().position;
+        let after = walk(
+            &mut sim,
+            PlayerInput {
+                strafe: 1.0,
+                yaw: 0.0,
+                ..Default::default()
+            },
+            120,
+        );
+        assert!(
+            (after.position[0] - before[0]).abs() < 0.01
+                && (after.position[2] - before[2]).abs() < 0.01,
+            "the horse strafed from {before:?} to {:?}",
+            after.position
+        );
+    }
+
+    #[test]
+    fn a_horse_stops_with_its_nose_at_the_wall() {
+        let mut sim = mounted_sim_with_wall(8);
+        let input = PlayerInput {
+            forward: 1.0,
+            yaw: EAST,
+            ..Default::default()
+        };
+        let state = walk(&mut sim, input, 240);
+        assert!(
+            state.position[0] < 8.0,
+            "the horse walked through the wall to x={}",
+            state.position[0]
+        );
+        // The nose is `HORSE_HALF_LENGTH` ahead of the middle and the nose
+        // capsule has its own radius: the horse stops well short of where a
+        // person does.
+        assert!(
+            state.position[0] < 7.3,
+            "the horse stopped at x={}, which is where a person would stop",
+            state.position[0]
+        );
+        assert!(
+            state.position[0] > 5.5,
+            "the horse stopped short of its own nose at x={}",
+            state.position[0]
+        );
+    }
+
+    #[test]
+    fn a_horse_turns_its_nose_with_its_heading() {
+        // The same wall, but the horse faces north and walks east into it
+        // side-on: the middle of the body is what stops it, so it gets
+        // closer than the nose-first case.
+        let mut sim = mounted_sim_with_wall(8);
+        let input = PlayerInput {
+            forward: 1.0,
+            // Facing north (+z), walking forward — the wall is to the east,
+            // so the horse walks along it and never meets it.
+            yaw: std::f32::consts::PI,
+            ..Default::default()
+        };
+        let state = walk(&mut sim, input, 120);
+        assert!(
+            state.position[2] > 10.0,
+            "the horse did not walk north along the wall: {:?}",
+            state.position
+        );
+    }
+
+    #[test]
+    fn mounting_keeps_the_feet_where_they_are() {
+        let mut sim = Sim::new();
+        sim.set_chunk(0, 0, Arc::new(flat_chunk()));
+        sim.teleport([8.5, GROUND as f32 + 1.0, 8.5]);
+        let settled = walk(&mut sim, PlayerInput::default(), 120);
+        assert!(settled.grounded);
+        sim.set_mounted(true);
+        let mounted = sim.state();
+        assert!(
+            (mounted.position[1] - settled.position[1]).abs() < 0.01,
+            "mounting moved the feet from {} to {}",
+            settled.position[1],
+            mounted.position[1]
+        );
+        assert!(sim.mounted());
+    }
+
+    #[test]
+    fn a_rider_who_dismounts_walks_again() {
+        let mut sim = Sim::new();
+        sim.set_chunk(0, 0, Arc::new(flat_chunk()));
+        sim.set_mounted(true);
+        sim.teleport([2.5, GROUND as f32 + 1.0, 8.5]);
+        walk(&mut sim, PlayerInput::default(), 120);
+        sim.set_mounted(false);
+        let before = sim.state().position;
+        let after = walk(
+            &mut sim,
+            PlayerInput {
+                forward: 1.0,
+                yaw: 0.0,
+                ..Default::default()
+            },
+            60,
+        );
+        let moved = (after.position[2] - before[2]).abs();
+        assert!(
+            (moved - WALK_SPEED).abs() < 0.15,
+            "after dismounting the body walked {moved} blocks, not {WALK_SPEED}"
+        );
+    }
+
+    #[test]
+    fn a_horse_jumps_higher_than_a_person() {
+        let mut sim = Sim::new();
+        sim.set_chunk(0, 0, Arc::new(flat_chunk()));
+        sim.set_mounted(true);
+        sim.teleport([8.5, GROUND as f32 + 1.0, 8.5]);
+        walk(&mut sim, PlayerInput::default(), 60);
+        let start = sim.state().position[1];
+        let mut highest = start;
+        for i in 0..120 {
+            let state = sim.step(&PlayerInput {
+                jump: i == 0,
+                ..Default::default()
+            });
+            highest = highest.max(state.position[1]);
+        }
+        assert!(
+            highest - start > 1.5,
+            "the horse's jump only reached {} blocks",
+            highest - start
+        );
+    }
+
+    #[test]
+    fn a_horse_mounted_after_standing_still_can_still_move() {
+        let mut sim = Sim::new();
+        sim.set_chunk(0, 0, Arc::new(flat_chunk()));
+        sim.teleport([8.5, GROUND as f32 + 1.0, 8.5]);
+        walk(&mut sim, PlayerInput::default(), 120);
+        sim.set_mounted(true);
+        walk(&mut sim, PlayerInput::default(), 60);
+        let before = sim.state().position;
+        let after = walk(
+            &mut sim,
+            PlayerInput {
+                forward: 1.0,
+                yaw: 0.0,
+                ..Default::default()
+            },
+            60,
+        );
+        let moved = (after.position[2] - before[2]).abs();
+        assert!(
+            (moved - HORSE_WALK_SPEED).abs() < 0.2,
+            "the horse moved {moved} blocks in a second after mounting late"
+        );
+    }
+
+    #[test]
+    fn a_ride_is_deterministic() {
+        let run = || {
+            let mut sim = Sim::new();
+            sim.set_chunk(0, 0, Arc::new(flat_chunk()));
+            sim.set_mounted(true);
+            sim.teleport([8.5, GROUND as f32 + 1.0, 8.5]);
+            walk(
+                &mut sim,
+                PlayerInput {
+                    forward: 1.0,
+                    sprint: true,
                     yaw: 0.7,
                     ..Default::default()
                 },

@@ -16,9 +16,13 @@
 //!   collider, so flat ground costs one collider a column.
 
 pub mod ground;
+pub mod horse;
 pub mod player;
 
 pub use ground::{ChunkGround, GroundRun};
+pub use horse::{
+    centre_height, eye_height, HORSE_GALLOP_SPEED, HORSE_HEIGHT, HORSE_WALK_SPEED, RIDE_EYE_HEIGHT,
+};
 pub use player::{forward_vector, PlayerInput, PlayerState, Sim, EYE_HEIGHT, PLAYER_HEIGHT};
 
 /// The simulation's fixed timestep: 60 ticks a second, the same on both

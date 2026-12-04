@@ -91,6 +91,10 @@ pub trait Renderer {
     fn upload(&mut self, key: (i32, i32), mesh: &Mesh);
     /// A chunk went out of range.
     fn forget(&mut self, key: (i32, i32));
+    /// The entities to draw this frame — horses, riders, and whatever else
+    /// moves. They are rebuilt every frame because they are posed every
+    /// frame, so this replaces whatever was there.
+    fn set_dynamic(&mut self, meshes: &[Mesh]);
     /// Draw a frame.
     fn draw(&mut self, frame: &Frame, palette: &Palette);
     /// How many chunks have geometry, and how many triangles they hold.
@@ -101,6 +105,9 @@ pub trait Renderer {
 pub struct RenderStats {
     pub chunks: usize,
     pub triangles: usize,
+    /// How many entities are being drawn, and how many triangles they hold.
+    pub entities: usize,
+    pub entity_triangles: usize,
 }
 
 #[cfg(test)]

@@ -162,7 +162,7 @@ pub fn attach(input: std::rc::Rc<std::cell::RefCell<Input>>, canvas: web_sys::Ht
             if input.borrow().locked {
                 input.borrow_mut().clicks.push(event.button() as u16);
             } else {
-                let _ = canvas_for_click.request_pointer_lock();
+                canvas_for_click.request_pointer_lock();
             }
         });
         canvas

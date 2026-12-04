@@ -14,6 +14,7 @@ pub mod game;
 pub mod input;
 pub mod math;
 pub mod mesh;
+pub mod model_mesh;
 #[cfg(target_arch = "wasm32")]
 pub mod net;
 pub mod predict;
@@ -24,5 +25,6 @@ pub mod world;
 
 pub use game::Game;
 pub use mesh::{mesh_chunk, Mesh, Sun, VERTEX_BYTES, VERTEX_FLOATS};
+pub use model_mesh::{mesh_model, seat, Pose};
 pub use ray::{ray_cast, Hit};
 pub use world::ChunkStore;

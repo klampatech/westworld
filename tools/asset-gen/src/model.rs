@@ -1,0 +1,567 @@
+//! The character models: a horse and its rider.
+//!
+//! These are **generated, not sculpted** (D18, D47). A model is a tree of
+//! tapered boxes with pivots (see `westworld_core::model`), which is the
+//! shape D21's requirements take in a pipeline that has no Blender: it is
+//! not a voxelised minifig, it is consumed by the voxel pipeline through the
+//! same atlas and vertex format as the terrain, it is reproducible from
+//! source by one command, and its textures come from the generated atlas.
+//!
+//! Frames: `x` right, `y` up, `-z` forward. One block is one metre. A horse
+//! stands with its hooves on `y = 0`.
+
+use westworld_core::model::{Model, Part};
+
+/// How high above the saddle the rider's eyes are, in blocks. The
+/// simulation's mounted eye height is written against this number, so the
+/// camera sits where the rider's head is rather than inside the horse's
+/// neck.
+pub const RIDER_EYE: f32 = 2.36;
+
+/// Build one part.
+#[allow(clippy::too_many_arguments)]
+fn part(
+    name: &str,
+    parent: Option<usize>,
+    material: &str,
+    pivot: [f32; 3],
+    offset: [f32; 3],
+    size: [f32; 3],
+) -> Part {
+    Part {
+        name: name.to_string(),
+        parent,
+        material: material.to_string(),
+        pivot,
+        offset,
+        size,
+        taper_axis: 1,
+        taper: 1.0,
+        pitch: 0.0,
+        swing_axis: [1.0, 0.0, 0.0],
+        swing: 0.0,
+        phase: 0.0,
+    }
+}
+
+fn tapered(mut p: Part, axis: usize, taper: f32) -> Part {
+    p.taper_axis = axis;
+    p.taper = taper;
+    p
+}
+
+fn pitched(mut p: Part, pitch: f32) -> Part {
+    p.pitch = pitch;
+    p
+}
+
+fn swinging(mut p: Part, swing: f32, phase: f32) -> Part {
+    p.swing = swing;
+    p.phase = phase;
+    p
+}
+
+/// The horse: a barrel, a chest, a rump, a neck that leans forward, a head
+/// that hangs off the neck, four legs that trot in diagonal pairs, a tail, a
+/// mane, ears, a saddle and a bridle. Twenty-three parts.
+// The parts are appended one at a time, each with the comment that says
+// what it is and why it is that shape; folding them into a `vec![]` would
+// cost every one of those comments, and the rider appends in loops as
+// well. The list is built once at start-up and is not hot.
+#[allow(clippy::vec_init_then_push)]
+pub fn horse() -> Model {
+    let coat = "horse_coat";
+    let dark = "horse_dark";
+    let leather = "leather";
+
+    let mut parts = Vec::new();
+
+    // 0 — the barrel, the root every other part hangs off.
+    parts.push(part(
+        "barrel",
+        None,
+        coat,
+        [0.0, 1.10, 0.0],
+        [0.0, 0.0, 0.0],
+        [0.54, 0.58, 1.46],
+    ));
+    // 1 — the chest: deeper than the barrel, because a horse is not a tube.
+    parts.push(part(
+        "chest",
+        Some(0),
+        coat,
+        [0.0, 0.02, -0.66],
+        [0.0, 0.0, 0.0],
+        [0.58, 0.66, 0.40],
+    ));
+    // 2 — the rump.
+    parts.push(part(
+        "rump",
+        Some(0),
+        coat,
+        [0.0, 0.04, 0.68],
+        [0.0, 0.0, 0.0],
+        [0.58, 0.64, 0.42],
+    ));
+    // 3 — the neck. It leans forward (a negative pitch) and narrows to the
+    // poll; it bobs with the gait, which is what makes a walk read as a walk.
+    //
+    // The lean is deliberate and it is a camera decision as much as an
+    // anatomical one: the rider's eyes are at 2.36 blocks and a neck carried
+    // upright puts the ears at 2.32, which is the crosshair. A horse that
+    // carries its head lower and further forward — which is what a horse
+    // moving out does — leaves the rider looking over the poll instead of
+    // into it.
+    parts.push(swinging(
+        tapered(
+            pitched(
+                part(
+                    "neck",
+                    Some(0),
+                    coat,
+                    [0.0, 0.26, -0.76],
+                    [0.0, 0.33, 0.0],
+                    [0.30, 0.66, 0.40],
+                ),
+                -0.92,
+            ),
+            1,
+            0.72,
+        ),
+        0.09,
+        0.0,
+    ));
+    // 4 — the head, hanging off the top of the neck and pointing forward and
+    // a little down. The taper narrows it to the muzzle.
+    parts.push(tapered(
+        pitched(
+            part(
+                "head",
+                Some(3),
+                coat,
+                [0.0, 0.66, 0.0],
+                [0.0, 0.0, -0.20],
+                [0.26, 0.30, 0.50],
+            ),
+            0.62,
+        ),
+        2,
+        0.62,
+    ));
+    // 5, 6 — the ears.
+    for (name, x) in [("ear_left", 0.08), ("ear_right", -0.08)] {
+        parts.push(pitched(
+            part(
+                name,
+                Some(4),
+                dark,
+                [x, 0.14, 0.14],
+                [0.0, 0.08, 0.0],
+                [0.06, 0.18, 0.06],
+            ),
+            -0.2,
+        ));
+    }
+    // 7 — the mane, along the crest of the neck.
+    parts.push(part(
+        "mane",
+        Some(3),
+        dark,
+        [0.0, 0.0, 0.0],
+        [0.0, 0.36, 0.20],
+        [0.07, 0.72, 0.10],
+    ));
+    // 8 — the tail: hangs from the back of the rump, and sways.
+    parts.push(swinging(
+        tapered(
+            pitched(
+                part(
+                    "tail",
+                    Some(2),
+                    dark,
+                    [0.0, 0.20, 0.22],
+                    [0.0, -0.26, 0.06],
+                    [0.12, 0.60, 0.12],
+                ),
+                -0.35,
+            ),
+            1,
+            0.5,
+        ),
+        0.10,
+        0.5,
+    ));
+
+    // 9..=12 — the legs. A trot moves diagonal pairs together: front-left
+    // with hind-right, then front-right with hind-left.
+    let legs = [
+        ("leg_front_left", 0usize, [0.19, -0.24, -0.62], 0.0),
+        ("leg_front_right", 0, [-0.19, -0.24, -0.62], 0.5),
+        ("leg_hind_left", 2, [0.19, -0.28, 0.05], 0.5),
+        ("leg_hind_right", 2, [-0.19, -0.28, 0.05], 0.0),
+    ];
+    for (name, parent, pivot, phase) in legs {
+        parts.push(swinging(
+            tapered(
+                part(
+                    name,
+                    Some(parent),
+                    coat,
+                    pivot,
+                    [0.0, -0.34, 0.0],
+                    [0.17, 0.74, 0.19],
+                ),
+                1,
+                0.78,
+            ),
+            0.55,
+            phase,
+        ));
+    }
+    // 13..=16 — the hooves, at the foot of each leg.
+    for (i, (name, _, _, _)) in legs.iter().enumerate() {
+        parts.push(part(
+            &format!("hoof_{}", name.trim_start_matches("leg_")),
+            Some(9 + i),
+            dark,
+            [0.0, -0.74, 0.0],
+            [0.0, -0.06, 0.0],
+            [0.18, 0.12, 0.20],
+        ));
+    }
+
+    // 17 — the saddle. The rider sits on this part, and the client finds it
+    // by name.
+    parts.push(part(
+        "saddle",
+        Some(0),
+        leather,
+        [0.0, 0.29, 0.02],
+        [0.0, 0.03, 0.0],
+        [0.60, 0.08, 0.62],
+    ));
+    // 18 — the horn.
+    parts.push(part(
+        "horn",
+        Some(17),
+        leather,
+        [0.0, 0.04, -0.26],
+        [0.0, 0.07, 0.0],
+        [0.08, 0.16, 0.08],
+    ));
+    // 19 — the girth, round the barrel under the saddle.
+    parts.push(part(
+        "girth",
+        Some(0),
+        leather,
+        [0.0, 0.0, 0.0],
+        [0.0, -0.02, 0.02],
+        [0.57, 0.60, 0.09],
+    ));
+    // 20 — the bridle, across the head.
+    parts.push(part(
+        "bridle",
+        Some(4),
+        leather,
+        [0.0, 0.0, 0.0],
+        [0.0, 0.0, -0.30],
+        [0.28, 0.06, 0.06],
+    ));
+    // 21 — the reins, from the bridle back to the saddle horn. One thin box,
+    // because a rein is a line and a box is the only line this pipeline has.
+    parts.push(pitched(
+        part(
+            "reins",
+            Some(0),
+            leather,
+            [0.0, 0.34, -0.30],
+            [0.0, 0.0, -0.42],
+            [0.30, 0.03, 0.84],
+        ),
+        0.42,
+    ));
+
+    Model {
+        name: "horse".to_string(),
+        parts,
+    }
+}
+
+/// The rider: a seated figure, authored to sit on the horse's saddle. Its
+/// root is the seat, so the client puts it where the saddle is.
+// The parts are appended one at a time, each with the comment that says
+// what it is and why it is that shape; folding them into a `vec![]` would
+// cost every one of those comments, and the rider appends in loops as
+// well. The list is built once at start-up and is not hot.
+#[allow(clippy::vec_init_then_push)]
+pub fn rider() -> Model {
+    let shirt = "cloth_light";
+    let trousers = "cloth_dark";
+    let skin = "skin";
+    let leather = "leather";
+
+    let mut parts = Vec::new();
+    // 0 — the hips, on the seat.
+    parts.push(part(
+        "hips",
+        None,
+        trousers,
+        [0.0, 0.0, 0.0],
+        [0.0, 0.11, 0.0],
+        [0.34, 0.22, 0.26],
+    ));
+    // 1 — the torso. It bobs a little with the horse.
+    parts.push(swinging(
+        part(
+            "torso",
+            Some(0),
+            shirt,
+            [0.0, 0.22, 0.0],
+            [0.0, 0.26, 0.0],
+            [0.38, 0.52, 0.24],
+        ),
+        0.04,
+        0.0,
+    ));
+    // 2 — the head.
+    parts.push(part(
+        "head",
+        Some(1),
+        skin,
+        [0.0, 0.52, 0.0],
+        [0.0, 0.14, 0.0],
+        [0.22, 0.26, 0.22],
+    ));
+    // 3, 4 — a hat: a brim and a crown. A western without hats is a costume
+    // party.
+    parts.push(part(
+        "hat_brim",
+        Some(2),
+        leather,
+        [0.0, 0.25, 0.0],
+        [0.0, 0.02, 0.0],
+        [0.48, 0.04, 0.48],
+    ));
+    parts.push(part(
+        "hat_crown",
+        Some(3),
+        leather,
+        [0.0, 0.04, 0.0],
+        [0.0, 0.08, 0.0],
+        [0.24, 0.16, 0.24],
+    ));
+
+    // The legs: a thigh reaching forward and down along the horse's side, a
+    // shin hanging back to vertical, and a boot.
+    for (side, x) in [("left", 0.14), ("right", -0.14)] {
+        let thigh = parts.len();
+        parts.push(pitched(
+            part(
+                &format!("thigh_{side}"),
+                Some(0),
+                trousers,
+                [x, 0.10, 0.02],
+                [0.0, -0.22, 0.0],
+                [0.15, 0.46, 0.17],
+            ),
+            1.20,
+        ));
+        let shin = parts.len();
+        parts.push(pitched(
+            part(
+                &format!("shin_{side}"),
+                Some(thigh),
+                trousers,
+                [0.0, -0.46, 0.0],
+                [0.0, -0.21, 0.0],
+                [0.13, 0.42, 0.14],
+            ),
+            -1.20,
+        ));
+        parts.push(part(
+            &format!("boot_{side}"),
+            Some(shin),
+            leather,
+            [0.0, -0.42, 0.0],
+            [0.0, -0.05, -0.05],
+            [0.14, 0.12, 0.28],
+        ));
+    }
+
+    // The arms: reaching forward and down to the reins.
+    for (side, x) in [("left", 0.24), ("right", -0.24)] {
+        let upper = parts.len();
+        parts.push(pitched(
+            part(
+                &format!("upper_arm_{side}"),
+                Some(1),
+                shirt,
+                [x, 0.46, 0.0],
+                [0.0, -0.17, 0.0],
+                [0.11, 0.34, 0.12],
+            ),
+            0.85,
+        ));
+        parts.push(pitched(
+            part(
+                &format!("forearm_{side}"),
+                Some(upper),
+                skin,
+                [0.0, -0.34, 0.0],
+                [0.0, -0.15, 0.0],
+                [0.10, 0.30, 0.10],
+            ),
+            0.55,
+        ));
+    }
+
+    Model {
+        name: "rider".to_string(),
+        parts,
+    }
+}
+
+/// The height of the horse's saddle top above the ground, which is where the
+/// rider's root goes.
+pub fn seat_height(horse: &Model) -> f32 {
+    let index = horse
+        .parts
+        .iter()
+        .position(|p| p.name == "saddle")
+        .expect("the horse has a saddle");
+    let frames = horse.frames(0.0, 0.0);
+    let saddle = &horse.parts[index];
+    frames[index].apply([
+        saddle.offset[0],
+        saddle.offset[1] + saddle.size[1] * 0.5,
+        saddle.offset[2],
+    ])[1]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::materials::MATERIALS;
+
+    fn known(material: &str) -> bool {
+        MATERIALS.iter().any(|m| m.name == material)
+    }
+
+    #[test]
+    fn the_horse_is_a_well_formed_skeleton() {
+        horse().validate().expect("the horse is well formed");
+    }
+
+    #[test]
+    fn the_rider_is_a_well_formed_skeleton() {
+        rider().validate().expect("the rider is well formed");
+    }
+
+    #[test]
+    fn every_part_shows_a_material_the_atlas_has() {
+        for model in [horse(), rider()] {
+            for p in &model.parts {
+                assert!(known(&p.material), "{} is not in the atlas", p.material);
+            }
+        }
+    }
+
+    #[test]
+    fn the_horse_stands_on_the_ground() {
+        let (low, _) = horse().extent();
+        assert!(
+            low[1].abs() < 0.02,
+            "the hooves are {} above the ground",
+            low[1]
+        );
+    }
+
+    #[test]
+    fn the_horse_is_horse_sized() {
+        let (low, high) = horse().extent();
+        // Withers about 1.4 blocks, the ears a little over two. A horse that
+        // is two blocks tall is a horse; three is a giraffe.
+        assert!(
+            high[1] > 1.9 && high[1] < 2.4,
+            "the horse is {} blocks tall",
+            high[1]
+        );
+        assert!(
+            high[2] - low[2] > 2.4 && high[2] - low[2] < 3.0,
+            "the horse is {} blocks long",
+            high[2] - low[2]
+        );
+    }
+
+    #[test]
+    fn the_legs_trot_in_diagonal_pairs() {
+        let model = horse();
+        let phase = |name: &str| {
+            model
+                .parts
+                .iter()
+                .find(|p| p.name == name)
+                .unwrap_or_else(|| panic!("no {name}"))
+                .phase
+        };
+        assert_eq!(phase("leg_front_left"), phase("leg_hind_right"));
+        assert_eq!(phase("leg_front_right"), phase("leg_hind_left"));
+        assert!(
+            ((phase("leg_front_left") - phase("leg_front_right")).abs() - 0.5).abs() < 1e-6,
+            "the two pairs are not half a cycle apart"
+        );
+    }
+
+    #[test]
+    fn the_rider_sits_where_the_simulation_puts_the_camera() {
+        let horse = horse();
+        let seat = seat_height(&horse);
+        let frames = rider().frames(0.0, 0.0);
+        let head = rider();
+        let index = head.parts.iter().position(|p| p.name == "head").unwrap();
+        let eye = frames[index].apply(head.parts[index].offset)[1] + seat;
+        assert!(
+            (eye - RIDER_EYE).abs() < 0.15,
+            "the rider's head is at {eye} and the camera is put at {RIDER_EYE}"
+        );
+    }
+
+    #[test]
+    fn the_rider_does_not_sit_inside_the_horse() {
+        // The rider's boots hang beside the barrel, not through it.
+        let model = rider();
+        let (low, _) = model.extent();
+        assert!(
+            low[1] < -0.3,
+            "the rider's legs stop at {}: they are not down the horse's sides",
+            low[1]
+        );
+    }
+
+    #[test]
+    fn the_horse_has_a_saddle_for_the_rider_to_sit_on() {
+        assert!(horse().parts.iter().any(|p| p.name == "saddle"));
+    }
+
+    #[test]
+    fn a_standing_horse_does_not_move_and_a_walking_one_does() {
+        let model = horse();
+        let index = model
+            .parts
+            .iter()
+            .position(|p| p.name == "leg_front_left")
+            .unwrap();
+        let still = model.frames(0.25, 0.0)[index].apply([0.0, -0.74, 0.0]);
+        let walking = model.frames(0.25, 1.0)[index].apply([0.0, -0.74, 0.0]);
+        assert!(
+            (still[2] - walking[2]).abs() > 0.2,
+            "the leg does not swing: {still:?} against {walking:?}"
+        );
+    }
+
+    #[test]
+    fn the_models_are_deterministic() {
+        assert_eq!(horse(), horse());
+        assert_eq!(rider(), rider());
+    }
+}

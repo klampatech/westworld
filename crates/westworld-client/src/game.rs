@@ -9,11 +9,13 @@
 use std::sync::Arc;
 
 use westworld_core::atlas::AtlasManifest;
+use westworld_core::model::Model;
 use westworld_core::{BlockId, Chunk, CHUNK_H, CHUNK_W};
-use westworld_sim::{PlayerInput, PlayerState, Sim, EYE_HEIGHT};
+use westworld_sim::{eye_height, PlayerInput, PlayerState, Sim, HORSE_WALK_SPEED};
 
 use crate::math::{look_at, multiply, perspective, view_direction, Mat4};
 use crate::mesh::{mesh_chunk, Mesh, Sun};
+use crate::model_mesh::{mesh_model, seat, Pose};
 use crate::predict::{Plan, Predictor};
 use crate::render::Frame;
 use crate::stream::{chunk_of, StreamStats, Streamer, WANT_RADIUS};
@@ -27,6 +29,26 @@ pub const FAR: f32 = 400.0;
 /// The near plane. Close enough to walk up to a wall, far enough that a
 /// 24-bit depth buffer does not fight.
 pub const NEAR: f32 = 0.08;
+
+/// How many blocks of ground one full stride of the horse's gait covers.
+/// The gait is distance over stride, so a horse's legs move with the ground
+/// it covers rather than with the clock: a horse that is not going anywhere
+/// is not walking on the spot.
+pub const HORSE_STRIDE: f32 = 2.4;
+
+/// One horse, as the server published it (`GET /entities`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct HorseEntity {
+    pub id: u32,
+    /// The hooves.
+    pub position: [f32; 3],
+    pub yaw: f32,
+    pub velocity: [f32; 3],
+    /// How far it has travelled, which is what its gait is made of.
+    pub distance: f32,
+    /// The id of the client riding it, if any.
+    pub rider: Option<String>,
+}
 
 /// The client's game.
 pub struct Game {
@@ -43,6 +65,18 @@ pub struct Game {
     pub meshes_built: usize,
     /// How many quads the client has drawn geometry for.
     pub quads: usize,
+    /// The generated models, fetched from the server (D18, D24). `None`
+    /// until they arrive: a client with no models draws the country and no
+    /// horses, rather than inventing one.
+    pub horse_model: Option<Model>,
+    pub rider_model: Option<Model>,
+    /// Every horse the server owns, as last published.
+    pub entities: Vec<HorseEntity>,
+    /// This client's id, so it knows which rider is itself.
+    pub client: String,
+    /// The horse this client rides, if any. The server decides (D30); this is
+    /// the client's copy of that answer.
+    pub mounted: Option<u32>,
 }
 
 impl Game {
@@ -58,7 +92,102 @@ impl Game {
             frame_ms: 0.0,
             meshes_built: 0,
             quads: 0,
+            horse_model: None,
+            rider_model: None,
+            entities: Vec::new(),
+            client: String::new(),
+            mounted: None,
         }
+    }
+
+    /// The generated models arrived from the server.
+    pub fn set_models(&mut self, horse: Model, rider: Model) {
+        self.horse_model = Some(horse);
+        self.rider_model = Some(rider);
+    }
+
+    /// The horses the server published.
+    pub fn set_entities(&mut self, entities: Vec<HorseEntity>) {
+        self.entities = entities;
+    }
+
+    /// Ride a horse, or get off it. The body changes shape with the answer —
+    /// a horse is taller and longer than a person — so the simulation is told
+    /// here and not somewhere else.
+    pub fn set_mounted(&mut self, horse: Option<u32>) {
+        self.mounted = horse;
+        self.sim.set_mounted(horse.is_some());
+    }
+
+    /// The nearest horse to the player, and how far away it is.
+    pub fn nearest_horse(&self) -> Option<(u32, f32)> {
+        let p = self.sim.state().position;
+        self.entities
+            .iter()
+            .map(|h| {
+                let dx = h.position[0] - p[0];
+                let dy = h.position[1] - p[1];
+                let dz = h.position[2] - p[2];
+                (h.id, (dx * dx + dy * dy + dz * dz).sqrt())
+            })
+            .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal))
+    }
+
+    /// This frame's entity geometry: a horse for every horse the server
+    /// owns, and a rider for every horse that is being ridden — except the
+    /// rider that is this client, because the camera is inside that rider's
+    /// head and a head around the camera is a wall across the view.
+    pub fn entity_meshes(&self) -> Vec<Mesh> {
+        let (Some(horse_model), Some(rider_model)) = (&self.horse_model, &self.rider_model) else {
+            return Vec::new();
+        };
+        let mut out = Vec::with_capacity(self.entities.len() * 2);
+        let own = self.sim.state();
+        for entity in &self.entities {
+            let mine =
+                entity.rider.as_deref() == Some(self.client.as_str()) && !self.client.is_empty();
+            // The horse this client rides is drawn where the client's own
+            // predicted body is, not where the server's last publication put
+            // it: the camera is the rider's eyes, and a horse drawn a frame
+            // behind the camera is a horse that slides under it.
+            let (position, yaw) = if mine {
+                (own.position, self.yaw)
+            } else {
+                (entity.position, entity.yaw)
+            };
+            let speed = (entity.velocity[0] * entity.velocity[0]
+                + entity.velocity[2] * entity.velocity[2])
+                .sqrt();
+            let pose = Pose {
+                position,
+                yaw,
+                gait: entity.distance / HORSE_STRIDE,
+                stride: (speed / HORSE_WALK_SPEED).clamp(0.0, 1.0),
+            };
+            out.push(mesh_model(
+                horse_model,
+                &pose,
+                &self.atlas,
+                &self.store,
+                &self.sun,
+            ));
+            if entity.rider.is_some() && !mine {
+                if let Some(seat) = seat(horse_model, &pose) {
+                    let rider = Pose {
+                        position: seat,
+                        ..pose
+                    };
+                    out.push(mesh_model(
+                        rider_model,
+                        &rider,
+                        &self.atlas,
+                        &self.store,
+                        &self.sun,
+                    ));
+                }
+            }
+        }
+        out
     }
 
     /// Put the player somewhere, standing still. The server says where; this
@@ -172,10 +301,11 @@ impl Game {
     }
 
     /// The eye: the player's feet plus the eye height (D27 — the camera is
-    /// the body's eyes, not a free-flying thing).
+    /// the body's eyes, not a free-flying thing). A rider's eyes are higher:
+    /// the camera sits in the rider's head, not in the horse's neck.
     pub fn eye(&self) -> [f32; 3] {
         let p = self.sim.state().position;
-        [p[0], p[1] + EYE_HEIGHT, p[2]]
+        [p[0], p[1] + eye_height(self.sim.mounted()), p[2]]
     }
 
     /// The direction the camera looks.
@@ -250,6 +380,7 @@ pub fn to_column_major(chunk: &Chunk) -> Arc<Vec<BlockId>> {
 mod tests {
     use super::*;
     use westworld_core::block_id;
+    use westworld_sim::EYE_HEIGHT;
 
     fn manifest() -> AtlasManifest {
         serde_json::from_str(include_str!("../../../assets/textures/atlas.json"))
@@ -469,5 +600,101 @@ mod tests {
         assert!(!game.has_ground(), "there is no chunk yet");
         game.on_chunk(ground_chunk(0, 0, 40));
         assert!(game.has_ground());
+    }
+
+    fn models() -> (Model, Model) {
+        (
+            serde_json::from_str(include_str!("../../../assets/models/horse.json"))
+                .expect("the horse model parses"),
+            serde_json::from_str(include_str!("../../../assets/models/rider.json"))
+                .expect("the rider model parses"),
+        )
+    }
+
+    fn horse(id: u32, position: [f32; 3], rider: Option<&str>) -> HorseEntity {
+        HorseEntity {
+            id,
+            position,
+            yaw: std::f32::consts::PI,
+            velocity: [0.0; 3],
+            distance: 0.0,
+            rider: rider.map(|r| r.to_string()),
+        }
+    }
+
+    #[test]
+    fn a_client_with_no_models_draws_no_horses() {
+        let mut game = Game::new(manifest());
+        game.on_chunk(ground_chunk(0, 0, 40));
+        game.set_entities(vec![horse(0, [8.5, 41.0, 8.5], None)]);
+        assert!(
+            game.entity_meshes().is_empty(),
+            "a horse was drawn from a model the client never fetched"
+        );
+    }
+
+    #[test]
+    fn every_horse_the_server_owns_is_drawn() {
+        let mut game = Game::new(manifest());
+        game.on_chunk(ground_chunk(0, 0, 40));
+        let (horse_model, rider_model) = models();
+        game.set_models(horse_model.clone(), rider_model);
+        game.set_entities(vec![
+            horse(0, [8.5, 41.0, 8.5], None),
+            horse(1, [12.5, 41.0, 8.5], None),
+        ]);
+        let meshes = game.entity_meshes();
+        assert_eq!(meshes.len(), 2, "one mesh per horse, and no riders");
+        assert_eq!(meshes[0].quads(), horse_model.parts.len() * 6);
+    }
+
+    #[test]
+    fn a_ridden_horse_gets_a_rider_but_this_clients_own_rider_is_not_drawn() {
+        let mut game = Game::new(manifest());
+        game.on_chunk(ground_chunk(0, 0, 40));
+        let (horse_model, rider_model) = models();
+        game.set_models(horse_model, rider_model.clone());
+        game.client = "me".to_string();
+        game.set_entities(vec![
+            horse(0, [8.5, 41.0, 8.5], Some("somebody-else")),
+            horse(1, [12.5, 41.0, 8.5], Some("me")),
+        ]);
+        let meshes = game.entity_meshes();
+        // Horse, rider, horse: the second horse's rider is this client, and
+        // the camera is inside that rider's head.
+        assert_eq!(meshes.len(), 3);
+        assert_eq!(meshes[1].quads(), rider_model.parts.len() * 6);
+    }
+
+    #[test]
+    fn the_nearest_horse_is_the_one_the_client_would_mount() {
+        let mut game = Game::new(manifest());
+        game.on_chunk(ground_chunk(0, 0, 40));
+        game.teleport([8.5, 41.0, 8.5]);
+        game.set_entities(vec![
+            horse(0, [20.5, 41.0, 8.5], None),
+            horse(1, [10.5, 41.0, 8.5], None),
+        ]);
+        let (id, distance) = game.nearest_horse().expect("there are horses");
+        assert_eq!(id, 1);
+        assert!((distance - 2.0).abs() < 1e-3, "the distance was {distance}");
+    }
+
+    #[test]
+    fn a_riders_eyes_are_higher_than_a_walkers() {
+        let mut game = Game::new(manifest());
+        game.on_chunk(ground_chunk(0, 0, 40));
+        game.teleport([8.5, 41.0, 8.5]);
+        let walking = game.eye();
+        game.set_mounted(Some(0));
+        let riding = game.eye();
+        assert!(
+            riding[1] > walking[1] + 0.5,
+            "the rider's eye is not above the walker's: {riding:?} against {walking:?}"
+        );
+        assert_eq!(game.mounted, Some(0));
+        assert!(game.sim.mounted());
+        game.set_mounted(None);
+        assert!(!game.sim.mounted());
     }
 }

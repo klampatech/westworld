@@ -190,6 +190,20 @@ impl Predictor {
             }
         }
     }
+
+    /// The body changed shape — a mount or a dismount — and the server put
+    /// it somewhere new. Everything in flight was simulated by a body that
+    /// no longer exists, so it is dropped and the next answer is adopted:
+    /// `acked` goes back to `None`, which is the same situation as the very
+    /// first answer of a session (a body the client never simulated).
+    ///
+    /// The input **numbers** are not reset. The server has already consumed
+    /// some of them and ignores an input it has taken; a client that started
+    /// again at 1 would be sending inputs the server silently drops.
+    pub fn forget_pending(&mut self) {
+        self.sent.clear();
+        self.acked = None;
+    }
 }
 
 /// What a correction asks the client to do.
@@ -498,5 +512,41 @@ mod tests {
         assert_eq!(plan.replay[0].seq, 2);
         assert_eq!(plan.replay[1].seq, 3);
         let _ = walking(1, 1.0);
+    }
+
+    #[test]
+    fn a_body_that_changed_shape_adopts_the_servers_next_answer() {
+        // A mount puts the body somewhere new with a different shape. The
+        // inputs in flight were simulated by the old body, so they go; the
+        // next answer is adopted rather than compared with an answer the
+        // client no longer has.
+        let mut p = Predictor::new();
+        p.record(PlayerInput::default(), state(1.0));
+        p.record(PlayerInput::default(), state(2.0));
+        p.plan(&Answer {
+            seq: Some(1),
+            position: [1.0, 64.0, 8.0],
+            velocity: [0.0, 0.0, 0.0],
+            grounded: true,
+        });
+        p.forget_pending();
+        assert_eq!(p.pending_len(), 0);
+        // The numbers keep going: the server has already consumed 1 and 2.
+        assert_eq!(p.record(PlayerInput::default(), state(3.0)), 3);
+        let plan = p
+            .plan(&Answer {
+                seq: Some(2),
+                position: [40.0, 64.0, 40.0],
+                velocity: [0.0, 0.0, 0.0],
+                grounded: true,
+            })
+            .expect("the answer after a mount is adopted");
+        assert!(plan.snap, "an adopted answer is a snap, not an ease");
+        assert_eq!(plan.position, [40.0, 64.0, 40.0]);
+        assert_eq!(
+            plan.replay.len(),
+            1,
+            "the input after the mount is replayed"
+        );
     }
 }

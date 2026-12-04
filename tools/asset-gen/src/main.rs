@@ -2,6 +2,7 @@
 //!
 //! ```text
 //! asset-gen build --out assets/textures     # regenerate the atlas + manifest
+//! asset-gen models --out assets/models      # regenerate the character models
 //! asset-gen check                           # run the art-direction rules
 //! asset-gen render-terrain --out assets/preview/terrain.png
 //! asset-gen preview --out assets/preview/atlas.html
@@ -10,6 +11,7 @@
 mod atlas;
 mod check;
 mod materials;
+mod model;
 mod noise;
 mod preview;
 
@@ -29,6 +31,10 @@ fn main() {
             let out = out.unwrap_or_else(|| "assets/textures".into());
             build(&out);
         }
+        "models" => {
+            let out = out.unwrap_or_else(|| "assets/models".into());
+            models(&out);
+        }
         "check" => {
             let atlas = Atlas::build();
             let report = check_atlas(&atlas);
@@ -47,7 +53,7 @@ fn main() {
         }
         other => {
             eprintln!("unknown command {other}");
-            eprintln!("commands: build, check, render-terrain, preview");
+            eprintln!("commands: build, models, check, render-terrain, preview");
             std::process::exit(2);
         }
     }
@@ -110,6 +116,43 @@ fn print_report(report: &check::Report) {
     for f in &report.failures {
         println!("  FAIL {f}");
     }
+}
+
+/// Write the character models. Each one is validated before it is written: a
+/// skeleton with a part hanging off nothing is refused rather than shipped.
+fn models(out: &Path) {
+    std::fs::create_dir_all(out).expect("create the model directory");
+    for model in [model::horse(), model::rider()] {
+        if let Err(why) = model.validate() {
+            eprintln!("the model is not a well-formed skeleton: {why}");
+            std::process::exit(1);
+        }
+        let path = out.join(format!("{}.json", model.name));
+        let json = serde_json::to_string_pretty(&model).expect("the model serializes");
+        std::fs::write(&path, json).expect("write the model");
+        let (low, high) = model.extent();
+        println!(
+            "wrote {} ({} parts, {:.2} x {:.2} x {:.2} blocks)",
+            path.display(),
+            model.parts.len(),
+            high[0] - low[0],
+            high[1] - low[1],
+            high[2] - low[2]
+        );
+    }
+    // The seat and the rider's eye are the two numbers the simulation is
+    // written against (`westworld_sim::RIDE_EYE_HEIGHT`), so they are
+    // printed rather than left to a test: a model regenerated with a
+    // different saddle says so where a person reading the build log sees it.
+    // The equality itself is asserted in `model`'s tests, which is where a
+    // mismatch fails the build.
+    let horse = model::horse();
+    let seat = model::seat_height(&horse);
+    println!(
+        "the saddle is at {seat:.2} blocks and the rider's eyes at {:.2}, \
+         which is where the simulation puts the camera",
+        model::RIDER_EYE,
+    );
 }
 
 fn render(out: &Path) {

@@ -5,6 +5,57 @@ where the build actually is.
 
 ---
 
+## 2026-12-04 — Ride a horse (D47)
+
+- **What landed.** `westworld_core::model` — a character is a tree of
+  **tapered, pivoted boxes** posed by a gait whose phase is *distance over
+  stride*, so a standing horse stands still and the legs do not speed up
+  with the frame rate; `tools/asset-gen`'s `model.rs` generates the horse
+  and the rider (D18), and the client draws them through the **same atlas
+  and vertex format as the terrain**, so the renderer learned nothing new.
+  `westworld_sim::horse` — a horse is not a faster player: it is **bigger**
+  (2.4 tall, a 2.2 footprint, three capsules on one body so the head cannot
+  pass through a wall the middle stops at), **faster** (trot 5.6, gallop
+  9.0, both asserted at compile time to beat a person's walk and sprint) and
+  it **does not strafe**. `westworld_server::horses` — the server owns the
+  horse exactly as it owns the player (D30): it places the four at the
+  town's hitching rails, decides who may mount by measuring reach against
+  **its own** position for the player, moves it while ridden, and publishes
+  it. The client predicts the ride with the same sim body and is corrected
+  by the same reconciliation (D12).
+- **What was verified, and how.** `cargo test --workspace` — **315 tests, 0
+  failures** (was 249); `cargo clippy --workspace --all-targets -- -D
+  warnings` — clean; `cargo fmt --all -- --check` — clean; `cargo build
+  --release` — clean; `tools/build-wasm.sh` produces a **2,434,262-byte**
+  module and a **36,017-byte** `client.js`. In a headless Chromium at
+  1280x720 against a server started `--no-world --spawn 34,16`: **four
+  horses** published and drawn at **1,056 entity triangles**; the proof
+  walked to the nearest with the `W` key a person presses — **3.74 blocks**,
+  arriving **2.35** from it — pressed `E`, and the server mounted the body
+  (`riding: true`, at the horse's own position, `refusal: ""`); `W`+`Shift`
+  then covered **26.21 blocks in 2.92 seconds = 8.97 blocks a second** over
+  **15 samples**, still mounted; `E` again left the player on the ground
+  (`grounded: true`) with the horse **38.58 blocks** behind and its `rider`
+  null. The negative control (D38) is the same keys against `--no-horse`:
+  `mounted` stays **null** and the frame draws **0 entity triangles**. The
+  pictures are `docs/proofs/horse-*.png`; the harness is
+  `tools/proofs/horse.sh` + `tools/proofs/horse.py`.
+- **What is NOT verified.** Nothing here was done by a human with a mouse —
+  the horse was **looked at in screenshots only**, so "rides like a horse"
+  is a judgement from five still frames plus a speed number, not from
+  someone in the saddle. The proof points the camera with `set_look`
+  because a headless browser cannot lock a pointer, so the rider's view
+  while turning was never exercised. The gait is **not** checked against
+  anything: no test or measurement says the legs move correctly, only that
+  the model poses and draws. A ridden horse's position is **not persisted**
+  — it is back at its rail after a restart, which is a stated limit (an
+  entity's position is a session fact; the world file is a log of block
+  edits). The horse's jump was never ridden in a browser. There is still
+  **no NPC**, no sound, no inventory, no pause menu, and no second client
+  drawing the first one's body.
+- **Not done on purpose.** No `.github/workflows/` — the pushing identity
+  cannot write workflow files, so CI is Kyle's to wire.
+
 ## 2026-12-03 — The western town (D46)
 
 - **What landed.** `crates/westworld-world/src/town.rs` — the town, hand-
@@ -181,23 +232,26 @@ where the build actually is.
 
 ## THE ONE NEXT TASK
 
-**Phase 0, item 7: ride a horse.**
+**Phase 0, item 8: one NPC walks a daily schedule.**
 
-Concretely: a horse is an entity the **server** owns and the client draws —
-the same rule as the player (D30), not a client-side prop. It needs a body
-in `westworld-sim` (so the client predicts mounting and riding with the same
-physics the server runs, D12), a mesh built from data (D36 boxes, or
-whatever **D21** requires of a character — read it before choosing), a
-model file that is generated and not painted (D18), a way to mount and
-dismount that the server decides, and a ride that is faster than walking
-and stops at the foot of a step like the player's does. The town already
-has four hitching rails, so the horse has somewhere to be: put one in front
-of the saloon and prove a browser can walk up to it, mount, ride down the
-street and dismount. Prove it the way the town was proved — a picture, and
-a negative control with the horse taken away.
+Concretely: a townsman the **server** owns (D30's rule again — the horse is
+the pattern to copy, `crates/westworld-server/src/horses.rs`), with a
+schedule keyed to the world's clock: a place to be at each hour of the day,
+and a walk between them along the street the town already generates (D46).
+It needs a model from `tools/asset-gen` (D18, D47 — a tree of tapered,
+pivoted boxes; the horse and the rider are the worked examples), a gait
+posed by distance over stride so it stands still when it stops, a path that
+goes along the boardwalk and through doorways without walking through
+walls, and a way for the client to draw it from what the server publishes.
+Prove it the way the town and the horse were proved: a picture of the NPC
+at each stop of its day, a measurement that it actually moved between them,
+and a negative control with the NPC taken away (`--no-npc`, D38).
 
-Read **D21** first. The character requirement is the one place the spec
-allows a model to be more than boxes, and a horse is a character.
+Two things to decide and write down as the next D-number: whether the
+schedule is a **fixed list of stops** or something the NPC chooses, and
+whether the world's clock is a **real day/night** (which Tier B's day/night
+and Tier C's heat both want) or only a number the schedule reads. Pick one
+and say what was rejected.
 
 ## THE ONE NEXT TASK (superseded)
 
