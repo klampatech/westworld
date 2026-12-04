@@ -421,6 +421,186 @@ pub fn rider() -> Model {
     }
 }
 
+/// The townsman: a standing figure, authored to stand on the ground with its
+/// boots on `y = 0`, which is what the server publishes for it (the feet).
+///
+/// It is deliberately **not** the rider. The rider is a seated figure in a
+/// light shirt and dark trousers; this one wears the town's other clothes —
+/// a dark coat, light trousers, a black hat and a neckerchief — so that a
+/// person looking at the street can tell the two apart at a glance rather
+/// than by counting hats. A western town with one man in it and two identical
+/// men is a town with a costume problem.
+// The parts are appended one at a time, each with the comment that says what
+// it is and why it is that shape; folding them into a `vec![]` would cost
+// every one of those comments, and the legs and arms append in loops as
+// well. The list is built once at start-up and is not hot.
+#[allow(clippy::vec_init_then_push)]
+pub fn townsman() -> Model {
+    let coat = "cloth_dark";
+    let trousers = "cloth_light";
+    let skin = "skin";
+    let leather = "leather";
+    let hat = "horse_dark";
+    let neckerchief = "horse_coat";
+
+    let mut parts = Vec::new();
+
+    // 0 — the hips, the root. A standing figure's root is its hips; the legs
+    // hang from here and the boots reach the ground.
+    parts.push(part(
+        "hips",
+        None,
+        trousers,
+        [0.0, 0.88, 0.0],
+        [0.0, 0.09, 0.0],
+        [0.36, 0.18, 0.24],
+    ));
+    // 1 — the torso, in the coat. It bobs a little with the walk.
+    parts.push(swinging(
+        part(
+            "torso",
+            Some(0),
+            coat,
+            [0.0, 0.18, 0.0],
+            [0.0, 0.24, 0.0],
+            [0.42, 0.48, 0.26],
+        ),
+        0.03,
+        0.0,
+    ));
+    // 2 — the head.
+    parts.push(part(
+        "head",
+        Some(1),
+        skin,
+        [0.0, 0.48, 0.0],
+        [0.0, 0.11, 0.0],
+        [0.22, 0.22, 0.22],
+    ));
+    // 3, 4 — a black hat: a brim and a crown. The rider's hat is brown
+    // leather; this one is black, which is the cheapest way to tell two
+    // people apart at forty blocks.
+    parts.push(part(
+        "hat_brim",
+        Some(2),
+        hat,
+        [0.0, 0.22, 0.0],
+        [0.0, 0.02, 0.0],
+        [0.46, 0.04, 0.46],
+    ));
+    parts.push(part(
+        "hat_crown",
+        Some(3),
+        hat,
+        [0.0, 0.04, 0.0],
+        [0.0, 0.08, 0.0],
+        [0.24, 0.16, 0.24],
+    ));
+    // 5 — the neckerchief, at the collar. It is the one warm colour on the
+    // figure and it sits where a neckerchief sits.
+    parts.push(part(
+        "neckerchief",
+        Some(1),
+        neckerchief,
+        [0.0, 0.44, 0.0],
+        [0.0, 0.0, -0.01],
+        [0.26, 0.07, 0.28],
+    ));
+    // 6 — a gun belt. A western town without one is a village.
+    parts.push(part(
+        "belt",
+        Some(0),
+        leather,
+        [0.0, 0.12, 0.0],
+        [0.0, 0.0, 0.0],
+        [0.39, 0.06, 0.27],
+    ));
+
+    // The legs. A walk moves the two legs half a cycle apart, which is what
+    // makes it a walk and not a march.
+    for (side, x, phase) in [("left", 0.10, 0.0), ("right", -0.10, 0.5)] {
+        let thigh = parts.len();
+        parts.push(swinging(
+            part(
+                &format!("thigh_{side}"),
+                Some(0),
+                trousers,
+                [x, -0.02, 0.0],
+                [0.0, -0.22, 0.0],
+                [0.16, 0.44, 0.18],
+            ),
+            0.50,
+            phase,
+        ));
+        let shin = parts.len();
+        parts.push(swinging(
+            part(
+                &format!("shin_{side}"),
+                Some(thigh),
+                trousers,
+                [0.0, -0.44, 0.0],
+                [0.0, -0.19, 0.0],
+                [0.14, 0.38, 0.15],
+            ),
+            0.22,
+            phase,
+        ));
+        parts.push(part(
+            &format!("boot_{side}"),
+            Some(shin),
+            leather,
+            [0.0, -0.38, 0.0],
+            [0.0, 0.02, -0.05],
+            [0.15, 0.12, 0.28],
+        ));
+    }
+
+    // The arms. Each swings **against** the leg on its own side — the left
+    // arm with the right leg — which is the difference between a person
+    // walking and a toy soldier.
+    for (side, x, phase) in [("left", 0.26, 0.5), ("right", -0.26, 0.0)] {
+        let upper = parts.len();
+        parts.push(swinging(
+            part(
+                &format!("upper_arm_{side}"),
+                Some(1),
+                coat,
+                [x, 0.42, 0.0],
+                [0.0, -0.17, 0.0],
+                [0.12, 0.34, 0.13],
+            ),
+            0.40,
+            phase,
+        ));
+        let forearm = parts.len();
+        parts.push(swinging(
+            part(
+                &format!("forearm_{side}"),
+                Some(upper),
+                coat,
+                [0.0, -0.34, 0.0],
+                [0.0, -0.15, 0.0],
+                [0.10, 0.30, 0.11],
+            ),
+            0.20,
+            phase,
+        ));
+        parts.push(part(
+            &format!("hand_{side}"),
+            Some(forearm),
+            skin,
+            [0.0, -0.30, 0.0],
+            [0.0, -0.05, 0.0],
+            [0.09, 0.10, 0.10],
+        ));
+    }
+
+    Model {
+        name: "townsman".to_string(),
+        parts,
+    }
+}
+
 /// The height of the horse's saddle top above the ground, which is where the
 /// rider's root goes.
 pub fn seat_height(horse: &Model) -> f32 {
@@ -459,11 +639,100 @@ mod tests {
 
     #[test]
     fn every_part_shows_a_material_the_atlas_has() {
-        for model in [horse(), rider()] {
+        for model in [horse(), rider(), townsman()] {
             for p in &model.parts {
                 assert!(known(&p.material), "{} is not in the atlas", p.material);
             }
         }
+    }
+
+    #[test]
+    fn the_townsman_is_a_well_formed_skeleton() {
+        townsman().validate().expect("the townsman is well formed");
+    }
+
+    #[test]
+    fn the_townsman_stands_on_the_ground() {
+        let (low, _) = townsman().extent();
+        assert!(
+            low[1].abs() < 0.02,
+            "the boots are {} above the ground",
+            low[1]
+        );
+    }
+
+    #[test]
+    fn the_townsman_is_person_sized() {
+        // The server publishes a person's feet and the simulation's body is
+        // `PLAYER_HEIGHT` tall, so a figure that is a head taller than that
+        // would stand inside its own hat.
+        let (low, high) = townsman().extent();
+        let height = high[1] - low[1];
+        assert!(
+            height > 1.7 && height < 2.1,
+            "the townsman is {height} blocks tall with his hat on"
+        );
+    }
+
+    #[test]
+    fn the_townsman_walks_and_does_not_march() {
+        let model = townsman();
+        let phase = |name: &str| {
+            model
+                .parts
+                .iter()
+                .find(|p| p.name == name)
+                .unwrap_or_else(|| panic!("no {name}"))
+                .phase
+        };
+        // The legs are half a cycle apart...
+        assert!(
+            ((phase("thigh_left") - phase("thigh_right")).abs() - 0.5).abs() < 1e-6,
+            "the two legs are not half a cycle apart"
+        );
+        // ...and each arm swings against the leg on its own side.
+        assert_eq!(phase("upper_arm_left"), phase("thigh_right"));
+        assert_eq!(phase("upper_arm_right"), phase("thigh_left"));
+    }
+
+    #[test]
+    fn a_standing_townsman_does_not_move_and_a_walking_one_does() {
+        let model = townsman();
+        let index = model
+            .parts
+            .iter()
+            .position(|p| p.name == "thigh_left")
+            .unwrap();
+        let still = model.frames(0.25, 0.0)[index].apply([0.0, -0.44, 0.0]);
+        let walking = model.frames(0.25, 1.0)[index].apply([0.0, -0.44, 0.0]);
+        assert!(
+            (still[2] - walking[2]).abs() > 0.2,
+            "the leg does not swing: {still:?} against {walking:?}"
+        );
+    }
+
+    #[test]
+    fn the_townsman_is_not_the_rider() {
+        // Two identical figures in one street is a costume problem, not a
+        // town. The clothes differ, and so does the shape: one stands, one
+        // sits.
+        let townsman = townsman();
+        let rider = rider();
+        fn materials(m: &Model) -> Vec<&str> {
+            let mut out: Vec<&str> = m.parts.iter().map(|p| p.material.as_str()).collect();
+            out.sort_unstable();
+            out.dedup();
+            out
+        }
+        assert_ne!(
+            materials(&townsman),
+            materials(&rider),
+            "the townsman wears the rider's clothes"
+        );
+        assert!(
+            townsman.parts.iter().any(|p| p.name == "hat_crown"),
+            "a western town without a hat"
+        );
     }
 
     #[test]

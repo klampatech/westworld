@@ -18,7 +18,7 @@ use westworld_core::model::Model;
 use westworld_core::Chunk;
 use westworld_sim::{PlayerInput, TICK};
 
-use crate::game::{Game, HorseEntity};
+use crate::game::{Game, HorseEntity, NpcEntity, WorldClock};
 use crate::input::{attach, Input};
 use crate::net::{fetch_bytes, fetch_text, post_json};
 use crate::predict::{Answer, Predictor};
@@ -194,9 +194,13 @@ async fn boot(canvas: HtmlCanvasElement, _canvas_id: &str) -> Result<(), JsValue
         .map_err(|e| JsValue::from_str(&format!("the horse model is not JSON: {e}")))?;
     let rider_model: Model = serde_json::from_str(&fetch_text("/models/rider.json").await?)
         .map_err(|e| JsValue::from_str(&format!("the rider model is not JSON: {e}")))?;
+    let townsman_model: Model =
+        serde_json::from_str(&fetch_text("/models/townsman.json").await?)
+            .map_err(|e| JsValue::from_str(&format!("the townsman model is not JSON: {e}")))?;
 
     let mut game = Game::new(manifest);
     game.set_models(horse_model, rider_model);
+    game.set_townsman(townsman_model);
     game.client = client.clone();
     game.teleport(spawn);
 
@@ -601,9 +605,11 @@ fn frame(app: &Rc<RefCell<App>>, now: f64) {
             let Ok(answer) = serde_json::from_str::<serde_json::Value>(&text) else {
                 return;
             };
-            let Some(list) = answer.get("horses").and_then(|h| h.as_array()) else {
-                return;
-            };
+            let list = answer
+                .get("horses")
+                .and_then(|h| h.as_array())
+                .cloned()
+                .unwrap_or_default();
             let vec3 = |v: Option<&serde_json::Value>| {
                 v.and_then(|v| v.as_array()).map(|a| {
                     [
@@ -629,7 +635,46 @@ fn frame(app: &Rc<RefCell<App>>, now: f64) {
                     })
                 })
                 .collect();
-            app.borrow_mut().game.set_entities(entities);
+            // The townsmen, and the clock their day is scheduled against.
+            let npc_list = answer
+                .get("npcs")
+                .and_then(|n| n.as_array())
+                .cloned()
+                .unwrap_or_default();
+            let npcs: Vec<NpcEntity> = npc_list
+                .iter()
+                .filter_map(|n| {
+                    Some(NpcEntity {
+                        id: n.get("id")?.as_u64()? as u32,
+                        position: vec3(n.get("position"))?,
+                        yaw: n.get("yaw").and_then(|y| y.as_f64()).unwrap_or(0.0) as f32,
+                        velocity: vec3(n.get("velocity")).unwrap_or([0.0; 3]),
+                        distance: n.get("distance").and_then(|d| d.as_f64()).unwrap_or(0.0) as f32,
+                        stop: n
+                            .get("stop")
+                            .and_then(|s| s.as_str())
+                            .unwrap_or("")
+                            .to_string(),
+                        walking: n.get("walking").and_then(|w| w.as_bool()).unwrap_or(false),
+                        hour: n.get("hour").and_then(|h| h.as_f64()).unwrap_or(0.0) as f32,
+                    })
+                })
+                .collect();
+            let clock = answer
+                .get("clock")
+                .map(|c| WorldClock {
+                    hour: c.get("hour").and_then(|h| h.as_f64()).unwrap_or(0.0) as f32,
+                    label: c
+                        .get("label")
+                        .and_then(|l| l.as_str())
+                        .unwrap_or("")
+                        .to_string(),
+                    night: c.get("night").and_then(|n| n.as_bool()).unwrap_or(false),
+                })
+                .unwrap_or_default();
+            let mut app = app.borrow_mut();
+            app.game.set_entities(entities);
+            app.game.set_world_state(npcs, clock);
         });
     }
 
@@ -926,6 +971,12 @@ pub fn hud() -> String {
             "entities": render.entities,
             "entity_triangles": render.entity_triangles,
             "mount_refusal": app.mount_refusal,
+            "npcs": app.game.npcs.len(),
+            "clock": {
+                "hour": app.game.clock.hour,
+                "label": app.game.clock.label,
+                "night": app.game.clock.night,
+            },
         })
         .to_string()
     })
@@ -987,6 +1038,35 @@ pub fn horses() -> String {
                         "yaw": h.yaw,
                         "distance": h.distance,
                         "rider": h.rider,
+                    })
+                })
+                .collect(),
+        )
+        .to_string()
+    })
+}
+
+/// Every NPC the client has been told about, for the proofs.
+#[wasm_bindgen]
+pub fn npcs() -> String {
+    APP.with(|slot| {
+        let Some(app) = slot.borrow().clone() else {
+            return "[]".to_string();
+        };
+        let app = app.borrow();
+        serde_json::Value::Array(
+            app.game
+                .npcs
+                .iter()
+                .map(|n| {
+                    serde_json::json!({
+                        "id": n.id,
+                        "position": n.position,
+                        "yaw": n.yaw,
+                        "distance": n.distance,
+                        "stop": n.stop,
+                        "walking": n.walking,
+                        "hour": n.hour,
                     })
                 })
                 .collect(),

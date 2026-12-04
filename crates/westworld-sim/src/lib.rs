@@ -23,7 +23,16 @@ pub use ground::{ChunkGround, GroundRun};
 pub use horse::{
     centre_height, eye_height, HORSE_GALLOP_SPEED, HORSE_HEIGHT, HORSE_WALK_SPEED, RIDE_EYE_HEIGHT,
 };
-pub use player::{forward_vector, PlayerInput, PlayerState, Sim, EYE_HEIGHT, PLAYER_HEIGHT};
+pub use player::{
+    forward_vector, PlayerInput, PlayerState, Sim, EYE_HEIGHT, PLAYER_HEIGHT, WALK_SPEED,
+};
+
+/// How many blocks of ground one full stride of a walking person's gait
+/// covers. The gait is distance over stride (D47), so this is what makes a
+/// walker's legs move with the ground it covers rather than with the clock:
+/// a townsman who has stopped is not marching on the spot. The client's
+/// mesher and the server's schedule both read this one number.
+pub const NPC_STRIDE: f32 = 1.9;
 
 /// The simulation's fixed timestep: 60 ticks a second, the same on both
 /// sides of the wire.

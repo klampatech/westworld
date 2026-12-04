@@ -11,7 +11,9 @@ use std::sync::Arc;
 use westworld_core::atlas::AtlasManifest;
 use westworld_core::model::Model;
 use westworld_core::{BlockId, Chunk, CHUNK_H, CHUNK_W};
-use westworld_sim::{eye_height, PlayerInput, PlayerState, Sim, HORSE_WALK_SPEED};
+use westworld_sim::{
+    eye_height, PlayerInput, PlayerState, Sim, HORSE_WALK_SPEED, NPC_STRIDE, WALK_SPEED,
+};
 
 use crate::math::{look_at, multiply, perspective, view_direction, Mat4};
 use crate::mesh::{mesh_chunk, Mesh, Sun};
@@ -50,6 +52,32 @@ pub struct HorseEntity {
     pub rider: Option<String>,
 }
 
+/// One NPC, as the server published it (`GET /entities`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct NpcEntity {
+    pub id: u32,
+    /// The feet.
+    pub position: [f32; 3],
+    pub yaw: f32,
+    pub velocity: [f32; 3],
+    /// How far it has walked, which is what its gait is made of.
+    pub distance: f32,
+    /// The name of the building it is at, or walking to.
+    pub stop: String,
+    pub walking: bool,
+    /// The hour its current stop began.
+    pub hour: f32,
+}
+
+/// The world's clock, as the server published it. The client does not keep
+/// time: it is told (D30's rule, applied to the hour).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct WorldClock {
+    pub hour: f32,
+    pub label: String,
+    pub night: bool,
+}
+
 /// The client's game.
 pub struct Game {
     pub store: ChunkStore,
@@ -70,8 +98,14 @@ pub struct Game {
     /// horses, rather than inventing one.
     pub horse_model: Option<Model>,
     pub rider_model: Option<Model>,
+    /// The generated townsman, fetched from the server (D18, D24).
+    pub townsman_model: Option<Model>,
     /// Every horse the server owns, as last published.
     pub entities: Vec<HorseEntity>,
+    /// Every NPC the server owns, as last published.
+    pub npcs: Vec<NpcEntity>,
+    /// The time of day, as the server last published it.
+    pub clock: WorldClock,
     /// This client's id, so it knows which rider is itself.
     pub client: String,
     /// The horse this client rides, if any. The server decides (D30); this is
@@ -94,7 +128,10 @@ impl Game {
             quads: 0,
             horse_model: None,
             rider_model: None,
+            townsman_model: None,
             entities: Vec::new(),
+            npcs: Vec::new(),
+            clock: WorldClock::default(),
             client: String::new(),
             mounted: None,
         }
@@ -104,6 +141,17 @@ impl Game {
     pub fn set_models(&mut self, horse: Model, rider: Model) {
         self.horse_model = Some(horse);
         self.rider_model = Some(rider);
+    }
+
+    /// The generated townsman arrived from the server.
+    pub fn set_townsman(&mut self, model: Model) {
+        self.townsman_model = Some(model);
+    }
+
+    /// The NPCs and the clock the server published.
+    pub fn set_world_state(&mut self, npcs: Vec<NpcEntity>, clock: WorldClock) {
+        self.npcs = npcs;
+        self.clock = clock;
     }
 
     /// The horses the server published.
@@ -138,53 +186,74 @@ impl Game {
     /// rider that is this client, because the camera is inside that rider's
     /// head and a head around the camera is a wall across the view.
     pub fn entity_meshes(&self) -> Vec<Mesh> {
-        let (Some(horse_model), Some(rider_model)) = (&self.horse_model, &self.rider_model) else {
-            return Vec::new();
-        };
-        let mut out = Vec::with_capacity(self.entities.len() * 2);
+        let mut out = Vec::with_capacity(self.entities.len() * 2 + self.npcs.len());
         let own = self.sim.state();
-        for entity in &self.entities {
-            let mine =
-                entity.rider.as_deref() == Some(self.client.as_str()) && !self.client.is_empty();
-            // The horse this client rides is drawn where the client's own
-            // predicted body is, not where the server's last publication put
-            // it: the camera is the rider's eyes, and a horse drawn a frame
-            // behind the camera is a horse that slides under it.
-            let (position, yaw) = if mine {
-                (own.position, self.yaw)
-            } else {
-                (entity.position, entity.yaw)
-            };
-            let speed = (entity.velocity[0] * entity.velocity[0]
-                + entity.velocity[2] * entity.velocity[2])
-                .sqrt();
-            let pose = Pose {
-                position,
-                yaw,
-                gait: entity.distance / HORSE_STRIDE,
-                stride: (speed / HORSE_WALK_SPEED).clamp(0.0, 1.0),
-            };
-            out.push(mesh_model(
-                horse_model,
-                &pose,
-                &self.atlas,
-                &self.store,
-                &self.sun,
-            ));
-            if entity.rider.is_some() && !mine {
-                if let Some(seat) = seat(horse_model, &pose) {
-                    let rider = Pose {
-                        position: seat,
-                        ..pose
-                    };
-                    out.push(mesh_model(
-                        rider_model,
-                        &rider,
-                        &self.atlas,
-                        &self.store,
-                        &self.sun,
-                    ));
+        if let (Some(horse_model), Some(rider_model)) = (&self.horse_model, &self.rider_model) {
+            for entity in &self.entities {
+                let mine = entity.rider.as_deref() == Some(self.client.as_str())
+                    && !self.client.is_empty();
+                // The horse this client rides is drawn where the client's own
+                // predicted body is, not where the server's last publication put
+                // it: the camera is the rider's eyes, and a horse drawn a frame
+                // behind the camera is a horse that slides under it.
+                let (position, yaw) = if mine {
+                    (own.position, self.yaw)
+                } else {
+                    (entity.position, entity.yaw)
+                };
+                let speed = (entity.velocity[0] * entity.velocity[0]
+                    + entity.velocity[2] * entity.velocity[2])
+                    .sqrt();
+                let pose = Pose {
+                    position,
+                    yaw,
+                    gait: entity.distance / HORSE_STRIDE,
+                    stride: (speed / HORSE_WALK_SPEED).clamp(0.0, 1.0),
+                };
+                out.push(mesh_model(
+                    horse_model,
+                    &pose,
+                    &self.atlas,
+                    &self.store,
+                    &self.sun,
+                ));
+                if entity.rider.is_some() && !mine {
+                    if let Some(seat) = seat(horse_model, &pose) {
+                        let rider = Pose {
+                            position: seat,
+                            ..pose
+                        };
+                        out.push(mesh_model(
+                            rider_model,
+                            &rider,
+                            &self.atlas,
+                            &self.store,
+                            &self.sun,
+                        ));
+                    }
                 }
+            }
+        }
+
+        // The townsman. His gait is distance over stride, like the horse's
+        // (D47), so a man who has stopped is not marching on the spot.
+        if let Some(model) = &self.townsman_model {
+            for npc in &self.npcs {
+                let speed =
+                    (npc.velocity[0] * npc.velocity[0] + npc.velocity[2] * npc.velocity[2]).sqrt();
+                let pose = Pose {
+                    position: npc.position,
+                    yaw: npc.yaw,
+                    gait: npc.distance / NPC_STRIDE,
+                    stride: (speed / WALK_SPEED).clamp(0.0, 1.0),
+                };
+                out.push(mesh_model(
+                    model,
+                    &pose,
+                    &self.atlas,
+                    &self.store,
+                    &self.sun,
+                ));
             }
         }
         out

@@ -31,7 +31,9 @@
 //! reported as done (D35), so a hole the server cannot remember is never
 //! reported as a hole.
 
+mod clock;
 mod horses;
+mod npc;
 mod session;
 mod world_file;
 
@@ -50,7 +52,9 @@ use serde::Deserialize;
 use westworld_core::{block_def, block_table_json, EditRecord, CHUNK_H, CHUNK_W};
 use westworld_world::World;
 
+use clock::Clock;
 use horses::Horses;
+use npc::Npc;
 use session::{InputMessage, Published, Session, CONSUME_TIMEOUT};
 use world_file::WorldFile;
 
@@ -80,6 +84,10 @@ struct AppState {
     sessions: Mutex<HashMap<String, Session>>,
     /// The horses: placed by the generator, owned by the server (D30).
     horses: Mutex<Horses>,
+    /// The world's clock: the server owns the time of day.
+    clock: Mutex<Clock>,
+    /// The townsman who walks a daily schedule, if this country has one.
+    npc: Mutex<Option<Npc>>,
     /// Where the generated models are on disk.
     models: PathBuf,
     /// How far the server lies about where a player is, in blocks. `?desync=3`
@@ -152,6 +160,19 @@ async fn main() {
     // `--no-horse` takes the horses away: the negative control for every
     // picture of a horse (D38). The same seed, the same camera, no horse.
     let horses_on = !args.iter().any(|a| a == "--no-horse");
+    // `--no-npc` takes the townsman away: the negative control for every
+    // picture of him (D38). The same seed, the same camera, no NPC.
+    let npc_on = !args.iter().any(|a| a == "--no-npc");
+    // `--hour` is the time of day the world starts at, and `--day-length` is
+    // how many real seconds a whole day takes. A proof that wants to watch
+    // the schedule change needs to start just before a stop and know how
+    // long an hour is; a player wants the afternoon.
+    let start_hour: f32 = flag(&args, "--hour")
+        .and_then(|h| h.parse().ok())
+        .unwrap_or(9.0);
+    let day_length: f32 = flag(&args, "--day-length")
+        .and_then(|d| d.parse().ok())
+        .unwrap_or(1440.0);
 
     let root = PathBuf::from(root);
     let mut world = if town {
@@ -192,6 +213,14 @@ async fn main() {
     // The horses are placed from the town's hitching rails, so they are
     // spawned while the world is still in hand.
     let horses = Horses::spawn(&mut world, horses_on);
+    // The townsman is placed on the doorstep his schedule says he is at when
+    // the world starts, which is also why he is spawned here: the generator's
+    // town is in hand and nothing else will be able to see it.
+    let clock = Clock::new(start_hour, day_length);
+    // He is told where the horses are, so his first route is planned round
+    // them exactly as every later one is.
+    let horse_positions: Vec<[f32; 3]> = horses.all().iter().map(|h| h.position).collect();
+    let npc = Npc::spawn(&mut world, npc_on, &clock, &horse_positions);
 
     let state = Arc::new(AppState {
         world: Mutex::new(world),
@@ -201,6 +230,8 @@ async fn main() {
         clients: Mutex::new(HashMap::new()),
         sessions: Mutex::new(HashMap::new()),
         horses: Mutex::new(horses),
+        clock: Mutex::new(clock),
+        npc: Mutex::new(npc),
         models: root.join("assets/models"),
         desync,
         web: root.join("assets/web"),
@@ -234,6 +265,7 @@ async fn main() {
         .route("/dismount", post(dismount))
         .route("/models/horse.json", get(model_horse))
         .route("/models/rider.json", get(model_rider))
+        .route("/models/townsman.json", get(model_townsman))
         .with_state(state.clone());
 
     // The server's own clock: sixty ticks a second, one input per tick, for
@@ -262,6 +294,19 @@ async fn main() {
                     let state = session.sim.state();
                     horses.follow(id, state.position, state.velocity, session.yaw());
                 }
+            }
+            // The world's clock, and the townsman who schedules against it.
+            // He is ticked on the same clock as the sessions, so his walk is
+            // the same sixty ticks a second a player's is.
+            let mut clock = ticker.clock.lock().expect("the clock lock is not poisoned");
+            clock.advance(westworld_sim::TICK);
+            // The townsman plans round the horses, and the horses are in
+            // hand: a horse is a body the server owns, not a block, so
+            // nothing else can tell him where they are.
+            let horse_positions: Vec<[f32; 3]> = horses.all().iter().map(|h| h.position).collect();
+            let mut npc = ticker.npc.lock().expect("the npc lock is not poisoned");
+            if let Some(npc) = npc.as_mut() {
+                npc.tick(&mut world, &clock, &horse_positions);
             }
         }
     });
@@ -297,6 +342,19 @@ async fn main() {
     if let Some((x, z)) = spawn_override {
         println!("  spawn        {x},{z} (--spawn): every player starts on that column");
     }
+    println!(
+        "  clock        {} now, a day is {:.0} real seconds",
+        clock_label(&state),
+        day_length
+    );
+    println!("  npc          {}", {
+        let npc = state.npc.lock().expect("the npc lock");
+        match npc.as_ref() {
+            None if !npc_on => "off (--no-npc): the negative control".to_string(),
+            None => "none: this country has no town to walk about in".to_string(),
+            Some(n) => format!("the townsman, at the {}", n.published().stop),
+        }
+    });
     axum::serve(listener, app).await.expect("the server runs");
 }
 
@@ -305,6 +363,15 @@ fn flag(args: &[String], name: &str) -> Option<String> {
         .position(|a| a == name)
         .and_then(|i| args.get(i + 1))
         .cloned()
+}
+
+/// The time of day, as the HUD shows it.
+fn clock_label(state: &AppState) -> String {
+    state
+        .clock
+        .lock()
+        .expect("the clock lock is not poisoned")
+        .label()
 }
 
 async fn index(State(state): State<Arc<AppState>>) -> Response {
@@ -530,9 +597,40 @@ async fn entities(State(state): State<Arc<AppState>>) -> Response {
             })
         })
         .collect();
+    // The townsman, and the clock his day is scheduled against. The client
+    // draws what it is told (D24) and decides neither where he is nor what
+    // time it is.
+    let npc = state.npc.lock().expect("the npc lock is not poisoned");
+    let npcs: Vec<serde_json::Value> = npc
+        .as_ref()
+        .map(|n| {
+            let p = n.published();
+            vec![serde_json::json!({
+                "id": p.id,
+                "position": p.position,
+                "yaw": p.yaw,
+                "velocity": p.velocity,
+                "distance": p.distance,
+                "stop": p.stop,
+                "walking": p.walking,
+                "hour": p.hour,
+            })]
+        })
+        .unwrap_or_default();
+    let clock = state.clock.lock().expect("the clock lock is not poisoned");
     (
         [(header::CONTENT_TYPE, "application/json")],
-        serde_json::json!({ "horses": list }).to_string(),
+        serde_json::json!({
+            "horses": list,
+            "npcs": npcs,
+            "clock": {
+                "hour": clock.hour(),
+                "label": clock.label(),
+                "day_length": clock.day_length(),
+                "night": clock.is_night(),
+            },
+        })
+        .to_string(),
     )
         .into_response()
 }
@@ -642,6 +740,14 @@ async fn model_horse(State(state): State<Arc<AppState>>) -> Response {
 async fn model_rider(State(state): State<Arc<AppState>>) -> Response {
     file(
         &state.models.join("rider.json"),
+        "application/json; charset=utf-8",
+    )
+    .await
+}
+
+async fn model_townsman(State(state): State<Arc<AppState>>) -> Response {
+    file(
+        &state.models.join("townsman.json"),
         "application/json; charset=utf-8",
     )
     .await

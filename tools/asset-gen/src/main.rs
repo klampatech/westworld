@@ -122,7 +122,7 @@ fn print_report(report: &check::Report) {
 /// skeleton with a part hanging off nothing is refused rather than shipped.
 fn models(out: &Path) {
     std::fs::create_dir_all(out).expect("create the model directory");
-    for model in [model::horse(), model::rider()] {
+    for model in [model::horse(), model::rider(), model::townsman()] {
         if let Err(why) = model.validate() {
             eprintln!("the model is not a well-formed skeleton: {why}");
             std::process::exit(1);

@@ -56,7 +56,7 @@
 <div id="note" class="hidden"></div>
 <div id="status">loading the country…</div>
 <script type="module">
-import init, { start, hud, set_look, teleport, set_sensitivity, hotbar, select_slot, set_edits, set_reconcile, edit_at_crosshair, block_at, eye, mount_nearest, dismount, horses } from "/client.js";
+import init, { start, hud, set_look, teleport, set_sensitivity, hotbar, select_slot, set_edits, set_reconcile, edit_at_crosshair, block_at, eye, mount_nearest, dismount, horses, npcs } from "/client.js";
 
 const canvas = document.getElementById("view");
 const hudEl = document.getElementById("hud");
@@ -118,6 +118,8 @@ function paint(state) {
     `frame ${fmt(state.frame_ms, 1)} ms  ${fmt(state.fps, 1)} fps\n` +
     `chunks ${state.chunks} held  ${state.meshed} meshed  ${state.dirty} waiting  ${state.in_flight} in flight\n` +
     `tris  ${state.triangles}  rev ${state.revision}\n` +
+    `time  ${state.clock ? state.clock.label : "--:--"}` +
+    `  ${state.npcs} ${state.npcs === 1 ? "townsman" : "townsmen"}\n` +
     `net   ${state.reconcile ? "reconciling" : "OFF"}  ${state.pending_inputs} in flight  ` +
     `acked ${state.acked ?? "-"}  err ${fmt(state.error, 3)}  fixes ${state.corrections}`;
   clickEl.classList.toggle("hidden", state.locked);
@@ -157,6 +159,7 @@ window.__westworld = {
   mount_nearest,
   dismount,
   horses,
+  npcs,
   // A page that asks the client a question before the client has finished
   // loading must not throw: the answer is "not ready yet".
   state: () => {

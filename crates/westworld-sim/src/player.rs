@@ -75,6 +75,11 @@ pub struct Sim {
     /// Whether the body is allowed to move at all — the tests switch the
     /// colliders off to prove that the colliders are what stops the player.
     collision_enabled: bool,
+    /// How much of the walking speed this body uses. A player is `1.0`; a
+    /// townsman who strolls is less. It scales the body's own speed and
+    /// nothing else, so a slow body obeys exactly the same physics — it just
+    /// asks for less of it.
+    speed_scale: f32,
 }
 
 impl Default for Sim {
@@ -152,7 +157,20 @@ impl Sim {
             collider_handles: HashMap::new(),
             grounded: false,
             collision_enabled: true,
+            speed_scale: 1.0,
         }
+    }
+
+    /// How fast this body walks, as a fraction of a player's walk. Clamped to
+    /// `0..=1`: a body cannot be asked to walk faster than a person does by
+    /// this route, because that is what `sprint` is for.
+    pub fn set_speed_scale(&mut self, scale: f32) {
+        self.speed_scale = scale.clamp(0.0, 1.0);
+    }
+
+    /// The fraction of the walking speed this body uses.
+    pub fn speed_scale(&self) -> f32 {
+        self.speed_scale
     }
 
     /// Is this body a horse with a rider on it?
@@ -332,7 +350,7 @@ impl Sim {
                     SPRINT_SPEED
                 } else {
                     WALK_SPEED
-                },
+                } * self.speed_scale,
                 input.strafe,
             )
         };
