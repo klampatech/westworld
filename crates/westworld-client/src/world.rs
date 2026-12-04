@@ -43,6 +43,12 @@ impl ChunkStore {
         self.chunks.is_empty()
     }
 
+    /// Does the client hold the chunk this column is in?
+    pub fn has(&self, x: i32, z: i32) -> bool {
+        self.chunks
+            .contains_key(&(x.div_euclid(CHUNK_W as i32), z.div_euclid(CHUNK_W as i32)))
+    }
+
     pub fn keys(&self) -> impl Iterator<Item = (i32, i32)> + '_ {
         self.chunks.keys().copied()
     }

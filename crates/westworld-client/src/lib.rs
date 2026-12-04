@@ -16,10 +16,12 @@ pub mod math;
 pub mod mesh;
 #[cfg(target_arch = "wasm32")]
 pub mod net;
+pub mod ray;
 pub mod render;
 pub mod stream;
 pub mod world;
 
 pub use game::Game;
 pub use mesh::{mesh_chunk, Mesh, Sun, VERTEX_BYTES, VERTEX_FLOATS};
+pub use ray::{ray_cast, Hit};
 pub use world::ChunkStore;

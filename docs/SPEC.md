@@ -537,6 +537,15 @@ or by a test, so it cannot silently rot:
   software backend exists so the whole pipeline — mesher, camera, palette,
   haze — is testable natively, and `cargo run --release -p westworld-client
   --example mesa` writes the country to a PNG with no browser at all.
+- **The server owns the edits, and it says no out loud.** Every rule is a
+  400 with its reason: a client that never joined, a block this world does
+  not have, a height outside the world, placing into a solid block, breaking
+  air. The edit is appended to the world file **before** it is reported as
+  done, and the changed chunk comes back in the reply.
+- **The world is a file.** `.world/edits.wed` is a sixteen-byte header (magic,
+  version, seed) and fourteen bytes an edit, each with a CRC-16. A file whose
+  seed is another world's is refused rather than mixed in; a torn tail is
+  dropped, reported and cut off so the next append is readable.
 - **The atlas is the pipeline's, not a hand-made file.** 21 materials in 4
   variants each, 32x32 tiles in a 512x512 grid with a two-pixel gutter of
   each tile's own edge pixels.
@@ -593,12 +602,22 @@ A second *player*, session management, chat and social are later. The
       player walks, sprints, jumps, lands, and stops at the foot of a
       step. **D30** — and the server owns it: the client predicts and
       reconciles, so the architecture check below can be ticked.)
-- [ ] Break and place blocks (**D32** — the server owns the edits: the
+- [x] Break and place blocks (**D32** — the server owns the edits: the
       client asks, the server decides, the changed chunk comes back, and
-      a second client sees it)
-- [ ] Reload the page — the world is **still there** (server-side
+      a second client sees it). *Measured in `westworld` on 2026-12-03: the
+      crosshair found block (7,63,7) and its east face; the client asked the
+      server to break it; the client then held air there and the server's own
+      chunk had changed. Every refusal path was exercised against a live
+      server: placing into a solid block, breaking air, an unknown client, an
+      unknown block id and a height outside the world all answer **HTTP 400**
+      with the reason.*
+- [x] Reload the page — the world is **still there** (server-side
       persistence, **D35** — the server writes its edits down and reads
-      them back when it starts. *Measured: the hole survives a restart of
+      them back when it starts. *Measured in `westworld` on 2026-12-03: the
+      server was killed and started again, the chunk's payload came back
+      byte-identical, and a fresh page still held air at (7,63,7). The
+      pictures are `docs/proofs/edits-hole.png` and
+      `docs/proofs/edits-hole-after-restart.png`.* *Measured: the hole survives a restart of
       the server and a reload of the page; two servers of the same country
       differ in exactly 99 blocks, all of them the ones that were dug;
       112,347 pixels of difference in the browser against a 166-pixel
@@ -1227,6 +1246,41 @@ in the merge key (no merging at all); a vertex format that carried the final
 colour (the palette would then live in the mesher, which D25 says it must
 not); waiting for all eight neighbours always (a permanent hole at the edge
 of the world).
+
+**D45 — 2026-12-03 — The edit is written down before it is answered, and
+the client re-fetches rather than patches.**
+The first slice of D32 in `westworld`, and the two things it had to decide.
+
+**The log is written first.** The server appends the record to the world
+file, and only then applies it and answers. If the write fails, nothing is
+applied and the client is told the edit was not saved — a hole the server
+cannot remember is not a hole. This is D35's rule, applied at the moment it
+costs something.
+
+**A client learns about somebody else's edit by revision, and re-fetches the
+chunk.** The server counts its edits; a client asks what has changed since
+the revision it has seen, on a timer, and the usual answer is an empty list.
+When it is not, the client re-fetches the chunks named and re-meshes them
+with their neighbours. The revision is **not** carried in the chunk: a chunk
+that arrives is by definition the newest one, and a second field to keep in
+step buys nothing.
+
+**A client has to have joined.** `POST /join` hands out an id and the spawn
+point; every later request carries it, and a client that has not been heard
+from for five seconds is forgotten (D43). An edit from a client the server
+does not know is refused — which is also what stops a stale tab from editing
+a world it is no longer part of.
+
+**What an edit means is the server's rule.** A break is solid to air; a place
+is air to that block. Replacing a solid block with another solid block is
+**not** an edit — it is a way to erase a wall without breaking it — so it is
+refused.
+
+Rejected: the client patching its own copy of the block and telling the
+server afterwards (a world of one); pushing edits to clients (the server
+would have to keep a list of who is watching what, and the revision answers
+the same question for free); writing the log after answering (a crash between
+the two leaves a hole the server has already promised).
 
 **D1 — 2026-12-01 — The deliverable is a game, not an engine.**
 Kyle chose one great western survival crafting game over a reusable voxel

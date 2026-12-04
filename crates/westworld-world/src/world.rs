@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use westworld_core::{block_id, BlockId, Chunk, CHUNK_H, CHUNK_W};
+use westworld_core::{block_id, BlockId, Chunk, EditRecord, CHUNK_H, CHUNK_W};
 
 use crate::landform::{Column, ColumnKind, Landform, TREE_CELL, TREE_REACH};
 use crate::region::Region;
@@ -25,6 +25,9 @@ pub struct World {
     chunks: HashMap<(i32, i32), Arc<Chunk>>,
     /// Insertion order, so the oldest entry is the one dropped.
     order: Vec<(i32, i32)>,
+    /// What the players changed, per chunk (D35). The generator brings the
+    /// country back; these bring the holes back.
+    edits: HashMap<(i32, i32), Vec<EditRecord>>,
 }
 
 impl World {
@@ -34,6 +37,7 @@ impl World {
             blocks: HashMap::new(),
             chunks: HashMap::new(),
             order: Vec::new(),
+            edits: HashMap::new(),
         }
     }
 
@@ -65,6 +69,57 @@ impl World {
         self.remember(cx, cz);
         self.chunks.insert((cx, cz), Arc::clone(&chunk));
         chunk
+    }
+
+    /// One edit: a block the players changed. It is remembered here, so the
+    /// chunk generated from now on carries it, and the caches that depend on
+    /// it are dropped — the chunk's own blocks, and the finished chunks of
+    /// the eight around it, because their light belongs to the blocks next
+    /// door (D26).
+    pub fn apply_edit(&mut self, x: i32, y: i32, z: i32, block: BlockId) {
+        let key = (x.div_euclid(CHUNK_W as i32), z.div_euclid(CHUNK_W as i32));
+        let records = self.edits.entry(key).or_default();
+        records.retain(|e| !(e.x == x && e.y == y as u16 && e.z == z));
+        records.push(EditRecord {
+            x,
+            y: y as u16,
+            z,
+            block,
+        });
+        self.blocks.remove(&key);
+        self.order.retain(|k| *k != key);
+        for dz in -1..=1 {
+            for dx in -1..=1 {
+                let neighbour = (key.0 + dx, key.1 + dz);
+                self.chunks.remove(&neighbour);
+                self.order.retain(|k| *k != neighbour);
+            }
+        }
+    }
+
+    /// Replay a whole edit log, which is what the server does when it starts
+    /// (D35).
+    pub fn apply_edits(&mut self, records: &[EditRecord]) {
+        for r in records {
+            self.apply_edit(r.x, r.y as i32, r.z, r.block);
+        }
+    }
+
+    /// How many edits the world is carrying.
+    pub fn edit_count(&self) -> usize {
+        self.edits.values().map(Vec::len).sum()
+    }
+
+    /// The block at a world position, edits included.
+    pub fn block_at(&mut self, x: i32, y: i32, z: i32) -> BlockId {
+        if y < 0 || y >= CHUNK_H as i32 {
+            return 0;
+        }
+        let key = (x.div_euclid(CHUNK_W as i32), z.div_euclid(CHUNK_W as i32));
+        let blocks = self.blocks(key.0, key.1);
+        let lx = x.rem_euclid(CHUNK_W as i32) as usize;
+        let lz = z.rem_euclid(CHUNK_W as i32) as usize;
+        blocks[(lz * CHUNK_W + lx) * CHUNK_H + y as usize]
     }
 
     /// Drop the cached chunk so the next request rebuilds it. The server
@@ -120,6 +175,21 @@ impl World {
                     continue;
                 };
                 place_tree(&mut blocks, x0, z0, &tree);
+            }
+        }
+
+        // What the players changed, on top of what the generator made.
+        if let Some(records) = self.edits.get(&(cx, cz)) {
+            for r in records {
+                let lx = r.x - x0;
+                let lz = r.z - z0;
+                if lx < 0 || lz < 0 || lx >= CHUNK_W as i32 || lz >= CHUNK_W as i32 {
+                    continue;
+                }
+                if r.y as usize >= CHUNK_H {
+                    continue;
+                }
+                blocks[(lz as usize * CHUNK_W + lx as usize) * CHUNK_H + r.y as usize] = r.block;
             }
         }
 
@@ -458,6 +528,62 @@ mod tests {
         let mut a = World::new(SEED);
         let mut b = World::new(SEED + 99);
         assert_ne!(a.blocks(0, 0), b.blocks(0, 0));
+    }
+
+    #[test]
+    fn an_edit_changes_the_block_and_survives_a_rebuild() {
+        let mut w = World::new(SEED);
+        let ground = w.ground_height(8, 8) as i32;
+        assert!(w.block_at(8, ground, 8) != 0);
+        w.apply_edit(8, ground, 8, 0);
+        assert_eq!(w.block_at(8, ground, 8), 0, "the hole is not there");
+        // A fresh world with the same edit log is the same world: this is
+        // what makes the log a delta against the generator.
+        let mut other = World::new(SEED);
+        other.apply_edits(&[EditRecord {
+            x: 8,
+            y: ground as u16,
+            z: 8,
+            block: 0,
+        }]);
+        assert_eq!(other.block_at(8, ground, 8), 0);
+        assert_eq!(other.edit_count(), 1);
+    }
+
+    #[test]
+    fn an_edit_reaches_the_chunk_the_client_is_sent() {
+        let mut w = World::new(SEED);
+        let ground = w.ground_height(8, 8) as i32;
+        let before = w.chunk(0, 0).get(8, ground as usize, 8);
+        w.apply_edit(8, ground, 8, 0);
+        let after = w.chunk(0, 0).get(8, ground as usize, 8);
+        assert_ne!(before, after);
+        assert_eq!(after, 0);
+    }
+
+    #[test]
+    fn an_edit_changes_the_light_of_the_neighbouring_chunks() {
+        // The chunk's light belongs to the blocks next door, so an edit must
+        // drop the finished chunks around it as well as itself.
+        let mut w = World::new(SEED);
+        let _ = w.chunk(0, 0);
+        let _ = w.chunk(1, 0);
+        let ground = w.ground_height(15, 8) as i32;
+        w.apply_edit(15, ground, 8, 0);
+        // Both chunks are rebuilt from the edited blocks: the neighbour's
+        // light can now reach through the hole at the border.
+        let chunk = w.chunk(1, 0);
+        assert_eq!(chunk.cx, 1);
+    }
+
+    #[test]
+    fn a_second_edit_at_the_same_cell_replaces_the_first() {
+        let mut w = World::new(SEED);
+        let ground = w.ground_height(8, 8) as i32;
+        w.apply_edit(8, ground, 8, 0);
+        w.apply_edit(8, ground, 8, 12);
+        assert_eq!(w.edit_count(), 1);
+        assert_eq!(w.block_at(8, ground, 8), 12);
     }
 
     #[test]

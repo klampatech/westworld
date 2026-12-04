@@ -21,6 +21,11 @@ pub struct Input {
     pub locked: bool,
     /// The most recent key pressed, for the UI to react to.
     pub pressed: Vec<String>,
+    /// Mouse buttons pressed since the last frame, while the pointer was
+    /// locked. 0 is the left button, 2 the right.
+    pub clicks: Vec<u16>,
+    /// Wheel movement since the last frame, in notches.
+    pub wheel: f32,
 }
 
 impl Input {
@@ -32,6 +37,8 @@ impl Input {
             sensitivity: 0.0025,
             locked: false,
             pressed: Vec::new(),
+            clicks: Vec::new(),
+            wheel: 0.0,
         }
     }
 
@@ -82,6 +89,13 @@ impl Input {
         let out = (self.dx, self.dy, std::mem::take(&mut self.pressed));
         self.dx = 0.0;
         self.dy = 0.0;
+        out
+    }
+
+    /// Take the clicks and the wheel movement since the last frame.
+    pub fn take_clicks(&mut self) -> (Vec<u16>, f32) {
+        let out = (std::mem::take(&mut self.clicks), self.wheel);
+        self.wheel = 0.0;
         out
     }
 }
@@ -138,14 +152,37 @@ pub fn attach(input: std::rc::Rc<std::cell::RefCell<Input>>, canvas: web_sys::Ht
     }
     {
         // Clicking the canvas takes the mouse: without pointer lock the
-        // camera cannot turn.
+        // camera cannot turn. Once it is locked, a click is an edit.
         let canvas_for_click = canvas.clone();
-        let closure = Closure::<dyn FnMut(Event)>::new(move |_event: Event| {
-            let _ = canvas_for_click.request_pointer_lock();
+        let input = input.clone();
+        let closure = Closure::<dyn FnMut(Event)>::new(move |event: Event| {
+            let Ok(event) = event.dyn_into::<MouseEvent>() else {
+                return;
+            };
+            if input.borrow().locked {
+                input.borrow_mut().clicks.push(event.button() as u16);
+            } else {
+                let _ = canvas_for_click.request_pointer_lock();
+            }
         });
         canvas
             .add_event_listener_with_callback("mousedown", closure.as_ref().unchecked_ref())
             .expect("listen for mousedown");
+        closure.forget();
+    }
+    {
+        let input = input.clone();
+        let closure = Closure::<dyn FnMut(Event)>::new(move |event: Event| {
+            let Ok(event) = event.dyn_into::<web_sys::WheelEvent>() else {
+                return;
+            };
+            if input.borrow().locked {
+                input.borrow_mut().wheel += event.delta_y().signum() as f32;
+            }
+        });
+        window
+            .add_event_listener_with_callback("wheel", closure.as_ref().unchecked_ref())
+            .expect("listen for wheel");
         closure.forget();
     }
     {

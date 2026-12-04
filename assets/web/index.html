@@ -28,6 +28,17 @@
   #click { position: fixed; left: 50%; bottom: 18%; transform: translateX(-50%); padding: 8px 14px;
     background: rgba(27,20,16,.72); border: 1px solid rgba(232,220,200,.22); border-radius: 3px; }
   #click.hidden { display: none; }
+  #hotbar { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%);
+    display: flex; gap: 6px; }
+  .slot { min-width: 78px; padding: 6px 8px; background: rgba(27,20,16,.72);
+    border: 1px solid rgba(232,220,200,.22); border-radius: 3px; cursor: pointer;
+    text-align: center; }
+  .slot .key { color: #c9a27a; font-size: 11px; }
+  .slot.selected { border-color: var(--rust); background: rgba(181,80,43,.28); }
+  #note { position: fixed; left: 12px; bottom: 16px; max-width: 42ch; padding: 6px 10px;
+    background: rgba(27,20,16,.72); border: 1px solid rgba(232,220,200,.22);
+    border-radius: 3px; }
+  #note.hidden { display: none; }
 </style>
 </head>
 <body>
@@ -35,14 +46,43 @@
 <div id="crosshair"></div>
 <div id="hud">westworld</div>
 <div id="click">click to look around · WASD walk · shift sprint · space jump</div>
+<div id="hotbar"></div>
+<div id="note" class="hidden"></div>
 <div id="status">loading the country…</div>
 <script type="module">
-import init, { start, hud, set_look, teleport, set_sensitivity } from "/client.js";
+import init, { start, hud, set_look, teleport, set_sensitivity, hotbar, select_slot, set_edits, edit_at_crosshair, block_at, eye } from "/client.js";
 
 const canvas = document.getElementById("view");
 const hudEl = document.getElementById("hud");
 const statusEl = document.getElementById("status");
 const clickEl = document.getElementById("click");
+const hotbarEl = document.getElementById("hotbar");
+const noteEl = document.getElementById("note");
+
+// Diagnostics live in the address: `?edit=0` turns the edits off so a proof
+// capture cannot change the world it measures (D38).
+const params = new URLSearchParams(window.location.search);
+const editsOn = params.get("edit") !== "0";
+
+// The canvas takes the right button too: a right click places a block, and
+// the browser's own menu would eat it.
+canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+
+let hotbarKey = "";
+function paintHotbar() {
+  const slots = JSON.parse(hotbar());
+  const key = JSON.stringify(slots);
+  if (key === hotbarKey) return;
+  hotbarKey = key;
+  hotbarEl.innerHTML = "";
+  for (const slot of slots) {
+    const el = document.createElement("div");
+    el.className = "slot" + (slot.selected ? " selected" : "");
+    el.innerHTML = `<div class="key">${slot.slot + 1}</div><div>${slot.name.replace(/_/g, " ")}</div>`;
+    el.addEventListener("click", () => select_slot(slot.slot));
+    hotbarEl.appendChild(el);
+  }
+}
 
 function fit() {
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -65,7 +105,7 @@ function paint(state) {
     `pos   ${fmt(p[0])} ${fmt(p[1])} ${fmt(p[2])}  ${state.grounded ? "ground" : "air"}\n` +
     `frame ${fmt(state.frame_ms, 1)} ms  ${fmt(state.fps, 1)} fps\n` +
     `chunks ${state.chunks} held  ${state.meshed} meshed  ${state.dirty} waiting  ${state.in_flight} in flight\n` +
-    `tris  ${state.triangles}`;
+    `tris  ${state.triangles}  rev ${state.revision}`;
   clickEl.classList.toggle("hidden", state.locked);
 }
 
@@ -73,17 +113,39 @@ function paint(state) {
 // frame, and the answer is the client's own numbers.
 function tick() {
   try {
-    paint(JSON.parse(hud()));
+    const state = JSON.parse(hud());
+    paint(state);
+    paintHotbar();
+    if (state.refusal) {
+      noteEl.textContent = "the server refused: " + state.refusal;
+      noteEl.classList.remove("hidden");
+    } else if (!state.edits) {
+      noteEl.textContent = "edits are off (?edit=0)";
+      noteEl.classList.remove("hidden");
+    } else {
+      noteEl.classList.add("hidden");
+    }
   } catch (e) {
     hudEl.textContent = "hud: " + e;
   }
   requestAnimationFrame(tick);
 }
 
-window.__westworld = { ready: false, set_look, teleport, set_sensitivity, state: () => JSON.parse(hud()) };
+window.__westworld = {
+  ready: false,
+  set_look,
+  teleport,
+  set_sensitivity,
+  select_slot,
+  edit_at_crosshair,
+  block_at,
+  eye,
+  state: () => JSON.parse(hud()),
+};
 
 init().then(() => {
   start("view");
+  set_edits(editsOn);
   requestAnimationFrame(tick);
   const poll = setInterval(() => {
     const state = window.__westworld.state();

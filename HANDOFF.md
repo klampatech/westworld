@@ -38,7 +38,55 @@ where the build actually is.
   cannot write workflow files, so CI is Kyle's to wire. The dev server
   serves the release client by default (D33).
 
+## 2026-12-03 — Break and place blocks, with the server owning the edits
+
+- **What landed.** A voxel ray in the client (Amanatides and Woo, ten native
+  tests) finds the block and the face under the crosshair; a click asks the
+  server to break it or to place the selected hotbar block against that face;
+  **the server** decides, writes the edit to `.world/edits.wed` before it
+  answers, and sends the changed chunk back. The client re-meshes the chunk
+  and its neighbours over the following frames, and polls `/edits?since=` so
+  another client's edit reaches it. A hotbar of eight blocks — chosen by
+  number keys, the wheel, or a click — is built from the server's block
+  table, and `?edit=0` turns the edits off for proof captures (D38).
+- **What was verified, and how.** `cargo test --workspace` — **202 tests, 0
+  failures**; clippy `-D warnings` clean; `cargo fmt --all` clean; release
+  build clean; `tools/build-wasm.sh` produces a 2,377,368-byte module. In a
+  headless Chromium: the crosshair found block **(7,63,7)** and its east
+  face, the client held block 6 there, asked for a break, and afterwards held
+  **air**; the server's chunk changed too. The server was then killed and
+  started again: the chunk came back **byte-identical** and a fresh page
+  still held air at (7,63,7). Every refusal path was exercised against a live
+  server — placing into a solid block, breaking air, an unknown client, an
+  unknown block id, a height outside the world — and each answered **HTTP
+  400** with its reason. Pictures: `docs/proofs/edits-hole.png`,
+  `docs/proofs/edits-hole-after-restart.png`; harness:
+  `tools/proofs/edits.py`.
+- **What is NOT verified.** A **second client** seeing the first one's edit
+  was not exercised in two browsers — the revision poll is implemented and
+  the endpoint answers, but only one session was run. Placing a block was
+  exercised against the server's API, not through the browser's right click.
+  There is still no server-owned player: the client predicts the body and
+  nothing corrects it (D30), so the architecture check stays unticked.
+- **Left in the world file.** `.world/edits.wed` holds the proof's own edits
+  (it is gitignored). Delete it for a pristine country.
+
 ## THE ONE NEXT TASK
+
+**Phase 0, item 3 and the architecture check: the server owns the player
+(D30).**
+
+Concretely: `POST /input` carrying this client's ordered inputs and the
+number of the last one the server consumed; a `PlayerSession` per client on
+the server advancing the same `westworld-sim` body at 60 Hz; the answer
+carrying the authoritative position and that input number; the client
+comparing the answer with **its own answer for that same input**, rewinding,
+replaying what the server has not seen, and easing the camera over the
+difference — with a `?desync=3` switch on the server and a `?reconcile=0`
+switch on the client, so the reconciliation can be proved by a server that
+lies.
+
+## THE ONE NEXT TASK (superseded)
 
 **Phase 0, item 4: break and place blocks, with the server owning the
 edits (D32).**

@@ -29,6 +29,31 @@ pub async fn fetch_bytes(url: &str) -> Result<Vec<u8>, JsValue> {
     Ok(array.to_vec())
 }
 
+/// POST a JSON body. `Ok(Ok(bytes))` is a 2xx with its payload;
+/// `Ok(Err(text))` is the server's refusal, which the client shows rather
+/// than swallows.
+pub async fn post_json(url: &str, body: &str) -> Result<Result<Vec<u8>, String>, JsValue> {
+    let window = web_sys::window().ok_or("no window")?;
+    let init = RequestInit::new();
+    init.set_method("POST");
+    init.set_body(&JsValue::from_str(body));
+    let request = Request::new_with_str_and_init(url, &init)?;
+    request.headers().set("Content-Type", "application/json")?;
+    let response: Response = JsFuture::from(window.fetch_with_request(&request))
+        .await?
+        .dyn_into()?;
+    if !response.ok() {
+        let text = JsFuture::from(response.text()?)
+            .await?
+            .as_string()
+            .unwrap_or_else(|| "the server refused without saying why".to_string());
+        return Ok(Err(text));
+    }
+    let buffer: ArrayBuffer = JsFuture::from(response.array_buffer()?).await?.dyn_into()?;
+    let array = Uint8Array::new(&buffer);
+    Ok(Ok(array.to_vec()))
+}
+
 /// Fetch a URL and return its text.
 pub async fn fetch_text(url: &str) -> Result<String, JsValue> {
     let bytes = fetch_bytes(url).await?;

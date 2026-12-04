@@ -19,10 +19,12 @@ use westworld_sim::{PlayerInput, TICK};
 
 use crate::game::Game;
 use crate::input::{attach, Input};
-use crate::net::{fetch_bytes, fetch_text};
+use crate::net::{fetch_bytes, fetch_text, post_json};
+use crate::ray::{ray_cast, Hit};
 use crate::render::webgl2::WebGl2Renderer;
 use crate::render::{Palette, Renderer};
 use crate::stream::MESH_BUDGET;
+use westworld_core::BlockId;
 
 thread_local! {
     static APP: RefCell<Option<Rc<RefCell<App>>>> = const { RefCell::new(None) };
@@ -36,7 +38,40 @@ struct App {
     accumulator: f32,
     palette: Palette,
     ready: bool,
+    /// The id the server gave this client when it joined. Every request
+    /// carries it; a client the server has never seen cannot change the
+    /// world (D32).
+    client: String,
+    /// The newest edit revision this client has seen.
+    revision: u64,
+    /// The last time the client asked the server what had changed.
+    last_poll: f64,
+    /// `?edit=0` turns the edits off, so a proof capture cannot change the
+    /// world it measures (D38).
+    edits_enabled: bool,
+    /// The blocks the hotbar offers, and which one is selected. The ids come
+    /// from the server's block table; the client decides nothing about what
+    /// a block is (D24).
+    hotbar: Vec<(BlockId, String)>,
+    selected: usize,
+    /// What the crosshair is on, if anything.
+    target: Option<Hit>,
+    /// The last thing the server said when it refused an edit.
+    last_refusal: String,
 }
+
+/// The blocks the hotbar offers, by name. A name the server's table does not
+/// have is skipped rather than guessed at.
+const HOTBAR_NAMES: [&str; 8] = [
+    "plank",
+    "adobe",
+    "red_sandstone",
+    "bleached_wood",
+    "glass",
+    "tin",
+    "lamp",
+    "dark_stone",
+];
 
 /// Start the client. The canvas must already be in the page.
 #[wasm_bindgen]
@@ -86,13 +121,47 @@ async fn boot(canvas: HtmlCanvasElement, _canvas_id: &str) -> Result<(), JsValue
         .map_err(|e| JsValue::from_str(&format!("the atlas does not decode: {e}")))?;
     pixels.truncate(info.buffer_size());
 
-    let spawn_text = fetch_text("/spawn.json").await?;
-    let spawn: serde_json::Value = serde_json::from_str(&spawn_text)
-        .map_err(|e| JsValue::from_str(&format!("spawn.json is not JSON: {e}")))?;
-    let position = spawn
+    // The block table, so the hotbar is built from what the server says
+    // exists rather than from ids the client made up (D24).
+    let blocks_text = fetch_text("/blocks.json").await?;
+    let table: Vec<serde_json::Value> = serde_json::from_str(&blocks_text)
+        .map_err(|e| JsValue::from_str(&format!("the block table is not JSON: {e}")))?;
+    let hotbar: Vec<(BlockId, String)> = HOTBAR_NAMES
+        .iter()
+        .filter_map(|name| {
+            table
+                .iter()
+                .find(|b| b.get("name").and_then(|n| n.as_str()) == Some(*name))
+                .and_then(|b| {
+                    Some((
+                        b.get("id")?.as_u64()? as BlockId,
+                        b.get("name")?.as_str()?.to_string(),
+                    ))
+                })
+        })
+        .collect();
+
+    // Join: the server says who this client is and where it stands.
+    let joined = post_json("/join", "{}").await?;
+    let joined = match joined {
+        Ok(bytes) => bytes,
+        Err(why) => {
+            return Err(JsValue::from_str(&format!(
+                "the server refused the join: {why}"
+            )))
+        }
+    };
+    let joined: serde_json::Value = serde_json::from_slice(&joined)
+        .map_err(|e| JsValue::from_str(&format!("the join answer is not JSON: {e}")))?;
+    let client = joined
+        .get("client")
+        .and_then(|c| c.as_str())
+        .ok_or("the join answer has no client id")?
+        .to_string();
+    let position = joined
         .get("position")
         .and_then(|p| p.as_array())
-        .ok_or("spawn.json has no position")?;
+        .ok_or("the join answer has no position")?;
     let spawn = [
         position[0].as_f64().unwrap_or(0.0) as f32,
         position[1].as_f64().unwrap_or(0.0) as f32,
@@ -115,6 +184,14 @@ async fn boot(canvas: HtmlCanvasElement, _canvas_id: &str) -> Result<(), JsValue
         accumulator: 0.0,
         palette: Palette::default(),
         ready: true,
+        client,
+        revision: 0,
+        last_poll: 0.0,
+        edits_enabled: true,
+        hotbar,
+        selected: 0,
+        target: None,
+        last_refusal: String::new(),
     }));
     APP.with(|slot| *slot.borrow_mut() = Some(app.clone()));
 
@@ -199,6 +276,138 @@ fn frame(app: &Rc<RefCell<App>>, now: f64) {
         });
     }
 
+    // The crosshair: what block is the camera looking at, and which face of
+    // it? A pure function of the world the client was sent (D32).
+    let eye = app.game.eye();
+    let forward = app.game.forward();
+    let target = ray_cast(&app.game.store, eye, forward, REACH);
+
+    // The hotbar: number keys and the wheel choose a block.
+    let (clicks, wheel) = app.input.borrow_mut().take_clicks();
+    let pressed = app.input.borrow().pressed.clone();
+    if !app.hotbar.is_empty() {
+        for code in &pressed {
+            if let Some(digit) = code.strip_prefix("Digit") {
+                if let Ok(n) = digit.parse::<usize>() {
+                    if n >= 1 && n <= app.hotbar.len() {
+                        app.selected = n - 1;
+                    }
+                }
+            }
+        }
+        if wheel > 0.0 {
+            app.selected = (app.selected + 1) % app.hotbar.len();
+        } else if wheel < 0.0 {
+            app.selected = (app.selected + app.hotbar.len() - 1) % app.hotbar.len();
+        }
+    }
+    app.input.borrow_mut().pressed.clear();
+
+    // The edits: the client asks, the server decides (D32).
+    if app.edits_enabled && app.input.borrow().locked {
+        for button in clicks {
+            let Some(hit) = target else {
+                continue;
+            };
+            let (x, y, z, block) = if button == 0 {
+                (hit.block[0], hit.block[1], hit.block[2], 0u16)
+            } else if button == 2 {
+                let Some((id, _)) = app.hotbar.get(app.selected).cloned() else {
+                    continue;
+                };
+                (hit.place[0], hit.place[1], hit.place[2], id)
+            } else {
+                continue;
+            };
+            let body = serde_json::json!({
+                "client": app.client,
+                "x": x,
+                "y": y,
+                "z": z,
+                "block": block,
+            })
+            .to_string();
+            let app_for_edit = APP.with(|slot| slot.borrow().clone());
+            spawn_local(async move {
+                let Some(app) = app_for_edit else {
+                    return;
+                };
+                match post_json("/edit", &body).await {
+                    Ok(Ok(bytes)) => match Chunk::decode(&bytes) {
+                        Ok(chunk) => app.borrow_mut().game.on_chunk_changed(chunk),
+                        Err(e) => {
+                            web_sys::console::error_1(&JsValue::from_str(&format!(
+                                "the changed chunk did not decode: {e}"
+                            )));
+                        }
+                    },
+                    Ok(Err(why)) => {
+                        app.borrow_mut().last_refusal = why;
+                    }
+                    Err(e) => {
+                        web_sys::console::error_1(&JsValue::from_str(&format!(
+                            "the edit did not reach the server: {e:?}"
+                        )));
+                    }
+                }
+            });
+        }
+    }
+    app.target = target;
+
+    // What has changed since the revision this client has seen? The usual
+    // answer is an empty list, so asking on a timer costs nothing (D32).
+    if now - app.last_poll > 1000.0 {
+        app.last_poll = now;
+        let since = app.revision;
+        let client = app.client.clone();
+        let app_for_poll = APP.with(|slot| slot.borrow().clone());
+        spawn_local(async move {
+            let Some(app) = app_for_poll else {
+                return;
+            };
+            let url = format!("/edits?since={since}&client={client}");
+            let Ok(text) = fetch_text(&url).await else {
+                return;
+            };
+            let Ok(answer) = serde_json::from_str::<serde_json::Value>(&text) else {
+                return;
+            };
+            let revision = answer
+                .get("revision")
+                .and_then(|r| r.as_u64())
+                .unwrap_or(since);
+            let mut chunks: Vec<(i32, i32)> = Vec::new();
+            if let Some(list) = answer.get("edits").and_then(|e| e.as_array()) {
+                for edit in list {
+                    let x = edit.get("x").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+                    let z = edit.get("z").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+                    let key = (x.div_euclid(16), z.div_euclid(16));
+                    if !chunks.contains(&key) {
+                        chunks.push(key);
+                    }
+                }
+            }
+            {
+                let mut app = app.borrow_mut();
+                app.revision = app.revision.max(revision);
+            }
+            // The chunk is re-fetched rather than patched: a chunk that
+            // arrives is by definition the newest one (D32).
+            for key in chunks {
+                let url = format!("/chunk.bin?x={}&z={}", key.0, key.1);
+                if let Ok(bytes) = fetch_bytes(&url).await {
+                    if let Ok(chunk) = Chunk::decode(&bytes) {
+                        let mut app = app.borrow_mut();
+                        if app.game.store.get(key.0, key.1).is_some() {
+                            app.game.on_chunk_changed(chunk);
+                        }
+                    }
+                }
+            }
+        });
+    }
+
     // Mesh what arrived, a couple of chunks a frame (D33).
     for (key, mesh) in app.game.mesh_jobs(MESH_BUDGET) {
         app.renderer.upload(key, &mesh);
@@ -233,6 +442,100 @@ fn aspect_of(app: &App) -> f32 {
     w / h
 }
 
+/// How far the crosshair reaches, in blocks.
+pub const REACH: f32 = 6.0;
+
+/// The hotbar, for the page to draw. The ids and names are the server's.
+#[wasm_bindgen]
+pub fn hotbar() -> String {
+    APP.with(|slot| {
+        let Some(app) = slot.borrow().clone() else {
+            return "[]".to_string();
+        };
+        let app = app.borrow();
+        let slots: Vec<serde_json::Value> = app
+            .hotbar
+            .iter()
+            .enumerate()
+            .map(|(i, (id, name))| {
+                serde_json::json!({ "slot": i, "id": id, "name": name, "selected": i == app.selected })
+            })
+            .collect();
+        serde_json::Value::Array(slots).to_string()
+    })
+}
+
+/// Choose a hotbar slot.
+#[wasm_bindgen]
+pub fn select_slot(slot: usize) {
+    APP.with(|slot_cell| {
+        if let Some(app) = slot_cell.borrow().clone() {
+            let mut app = app.borrow_mut();
+            if slot < app.hotbar.len() {
+                app.selected = slot;
+            }
+        }
+    });
+}
+
+/// Turn the edits on or off. `?edit=0` in the page's address does this, so a
+/// proof capture cannot change the world it measures (D38).
+#[wasm_bindgen]
+pub fn set_edits(enabled: bool) {
+    APP.with(|slot| {
+        if let Some(app) = slot.borrow().clone() {
+            app.borrow_mut().edits_enabled = enabled;
+        }
+    });
+}
+
+/// Break or place a block where the crosshair is. The page's own buttons and
+/// the proofs use this; the answer arrives through the chunk the server sends
+/// back, or in `refusal` on the HUD if the server said no.
+#[wasm_bindgen]
+pub fn edit_at_crosshair(place: bool) {
+    let Some(app) = APP.with(|slot| slot.borrow().clone()) else {
+        return;
+    };
+    let body = {
+        let app = app.borrow();
+        let Some(hit) = app.target else {
+            return;
+        };
+        let (x, y, z, block) = if place {
+            let Some((id, _)) = app.hotbar.get(app.selected) else {
+                return;
+            };
+            (hit.place[0], hit.place[1], hit.place[2], *id)
+        } else {
+            (hit.block[0], hit.block[1], hit.block[2], 0u16)
+        };
+        serde_json::json!({
+            "client": app.client,
+            "x": x,
+            "y": y,
+            "z": z,
+            "block": block,
+        })
+        .to_string()
+    };
+    spawn_local(async move {
+        match post_json("/edit", &body).await {
+            Ok(Ok(bytes)) => match Chunk::decode(&bytes) {
+                Ok(chunk) => app.borrow_mut().game.on_chunk_changed(chunk),
+                Err(e) => {
+                    app.borrow_mut().last_refusal =
+                        format!("the changed chunk did not decode: {e}");
+                }
+            },
+            Ok(Err(why)) => app.borrow_mut().last_refusal = why,
+            Err(e) => {
+                app.borrow_mut().last_refusal = format!("the edit did not reach the server: {e:?}")
+            }
+        }
+    });
+}
+
 /// What the HUD shows. The page asks for this once a frame; the numbers are
 /// the client's own, and they are what a proof quotes (D39).
 #[wasm_bindgen]
@@ -261,6 +564,17 @@ pub fn hud() -> String {
             "meshes_built": app.game.meshes_built,
             "quads": app.game.quads,
             "locked": app.input.borrow().locked,
+            "selected": app.selected,
+            "target": app.target.map(|h| serde_json::json!({
+                "block": h.block,
+                "face": h.face,
+                "place": h.place,
+                "distance": h.distance,
+            })),
+            "refusal": app.last_refusal,
+            "revision": app.revision,
+            "client": app.client,
+            "edits": app.edits_enabled,
         })
         .to_string()
     })
@@ -297,6 +611,20 @@ pub fn set_sensitivity(radians_per_pixel: f32) {
             app.borrow().input.borrow_mut().sensitivity = radians_per_pixel;
         }
     });
+}
+
+/// The block the client holds at a world position, for proofs that need to
+/// know what the client thinks is there. Air when the client does not have
+/// the chunk.
+#[wasm_bindgen]
+pub fn block_at(x: i32, y: i32, z: i32) -> u16 {
+    APP.with(|slot| {
+        let Some(app) = slot.borrow().clone() else {
+            return 0;
+        };
+        let app = app.borrow();
+        app.game.store.block(x, y, z)
+    })
 }
 
 /// The camera's eye, for proofs that need to know where the picture was

@@ -8,45 +8,94 @@
 //! Endpoints:
 //!
 //! ```text
-//! GET /                      the page
-//! GET /client.js             the wasm glue
-//! GET /client.wasm           the client module
-//! GET /client_bg.wasm        the same module under the name the glue fetches
-//! GET /atlas.png             the generated atlas
-//! GET /atlas.json            the atlas manifest
-//! GET /blocks.json           the block table
-//! GET /chunk.bin?x=&z=       one chunk, in the wire format
-//! GET /spawn.json            where a new player stands
+//! GET  /                      the page
+//! GET  /client.js             the wasm glue
+//! GET  /client.wasm           the client module
+//! GET  /client_bg.wasm        the same module under the name the glue fetches
+//! GET  /atlas.png             the generated atlas
+//! GET  /atlas.json            the atlas manifest
+//! GET  /blocks.json           the block table
+//! GET  /chunk.bin?x=&z=       one chunk, in the wire format
+//! POST /join                  a client joins: its id and where it stands
+//! POST /edit                  break or place one block; the changed chunk comes back
+//! GET  /edits?since=&client=  what has changed since a revision
 //! ```
+//!
+//! **The server owns the edits** (D32): the client says what it wants and the
+//! server decides. The edit is written to the world's edit log *before* it is
+//! reported as done (D35), so a hole the server cannot remember is never
+//! reported as a hole.
 
+mod world_file;
+
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
+use axum::body::Bytes;
 use axum::extract::{Query, State};
 use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::Router;
 use serde::Deserialize;
-use westworld_core::block_table_json;
+use westworld_core::{block_def, block_table_json, EditRecord, CHUNK_H, CHUNK_W};
 use westworld_world::World;
+
+use world_file::WorldFile;
 
 /// The seed of the world this server serves. The world file records it too,
 /// and a file whose seed is not this world's is refused rather than mixed in
 /// (D35).
 const WORLD_SEED: u64 = westworld_core::DEFAULT_SEED;
 
+/// A client that has sent nothing for this long has gone (D43). A browser
+/// tab that closes does not say goodbye, so the server notices by itself.
+const CLIENT_TIMEOUT: Duration = Duration::from_secs(5);
+
 struct AppState {
     world: Mutex<World>,
+    /// `None` when the server was started with `--no-world`.
+    file: Mutex<Option<WorldFile>>,
+    edits: Mutex<EditLog>,
+    clients: Mutex<HashMap<String, Instant>>,
     web: PathBuf,
     textures: PathBuf,
     client_dir: PathBuf,
+}
+
+/// The edits the server has applied, with the revision each one got. A client
+/// asks what has changed since the revision it has seen; the usual answer is
+/// an empty list, so asking on a timer costs nothing (D32).
+#[derive(Default)]
+struct EditLog {
+    revision: u64,
+    records: Vec<(u64, EditRecord)>,
 }
 
 #[derive(Debug, Deserialize)]
 struct ChunkQuery {
     x: i32,
     z: i32,
+}
+
+#[derive(Debug, Deserialize)]
+struct EditsQuery {
+    #[serde(default)]
+    since: u64,
+    #[serde(default)]
+    client: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct EditRequest {
+    client: String,
+    x: i32,
+    y: i32,
+    z: i32,
+    /// `0` breaks the block; anything else places that block.
+    block: u16,
 }
 
 #[tokio::main]
@@ -57,10 +106,45 @@ async fn main() {
         .unwrap_or(8080);
     let root = flag(&args, "--root").unwrap_or_else(|| ".".to_string());
     let release = !args.iter().any(|a| a == "--debug-client");
+    let persist = !args.iter().any(|a| a == "--no-world");
 
     let root = PathBuf::from(root);
+    let mut world = World::new(WORLD_SEED);
+
+    // The world is a file, not a memory (D35): the generator brings the
+    // country back and the log brings the holes back.
+    let file = if persist {
+        let path = root.join(".world/edits.wed");
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).expect("create the world directory");
+        }
+        match WorldFile::open(&path, WORLD_SEED) {
+            Ok((file, opened)) => {
+                world.apply_edits(&opened.records);
+                println!(
+                    "  world file   {} ({} edits{})",
+                    path.display(),
+                    opened.records.len(),
+                    if opened.skipped_tail > 0 {
+                        format!(", {} bytes of torn tail dropped", opened.skipped_tail)
+                    } else {
+                        String::new()
+                    }
+                );
+                Some(file)
+            }
+            Err(e) => panic!("the world file cannot be opened: {e}"),
+        }
+    } else {
+        println!("  world file   none (--no-world): edits will not survive a restart");
+        None
+    };
+
     let state = Arc::new(AppState {
-        world: Mutex::new(World::new(WORLD_SEED)),
+        world: Mutex::new(world),
+        file: Mutex::new(file),
+        edits: Mutex::new(EditLog::default()),
+        clients: Mutex::new(HashMap::new()),
         web: root.join("assets/web"),
         textures: root.join("assets/textures"),
         // The dev server serves the **release** client by default: a debug
@@ -82,7 +166,9 @@ async fn main() {
         .route("/atlas.json", get(atlas_json))
         .route("/blocks.json", get(blocks_json))
         .route("/chunk.bin", get(chunk_bin))
-        .route("/spawn.json", get(spawn_json))
+        .route("/join", post(join))
+        .route("/edit", post(edit))
+        .route("/edits", get(edits))
         .with_state(state);
 
     let addr = format!("0.0.0.0:{port}");
@@ -137,19 +223,6 @@ async fn blocks_json() -> Response {
         .into_response()
 }
 
-async fn spawn_json(State(state): State<Arc<AppState>>) -> Response {
-    let spawn = state
-        .world
-        .lock()
-        .expect("the world lock is not poisoned")
-        .spawn();
-    (
-        [(header::CONTENT_TYPE, "application/json")],
-        serde_json::json!({ "position": spawn }).to_string(),
-    )
-        .into_response()
-}
-
 async fn chunk_bin(State(state): State<Arc<AppState>>, Query(q): Query<ChunkQuery>) -> Response {
     // The world is generated on demand and cached, so the cost of the country
     // is paid once (D26).
@@ -161,6 +234,160 @@ async fn chunk_bin(State(state): State<Arc<AppState>>, Query(q): Query<ChunkQuer
     (
         [(header::CONTENT_TYPE, "application/octet-stream")],
         chunk.encode(),
+    )
+        .into_response()
+}
+
+/// A client joins. It is given an id and told where it stands; the id is what
+/// every later request has to carry, so a client the server has never seen
+/// cannot change the world.
+async fn join(State(state): State<Arc<AppState>>) -> Response {
+    let id = new_client_id(&state);
+    let spawn = state
+        .world
+        .lock()
+        .expect("the world lock is not poisoned")
+        .spawn();
+    state
+        .clients
+        .lock()
+        .expect("the clients lock is not poisoned")
+        .insert(id.clone(), Instant::now());
+    (
+        [(header::CONTENT_TYPE, "application/json")],
+        serde_json::json!({ "client": id, "position": spawn }).to_string(),
+    )
+        .into_response()
+}
+
+fn new_client_id(state: &AppState) -> String {
+    let mut clients = state
+        .clients
+        .lock()
+        .expect("the clients lock is not poisoned");
+    // Clients that have gone are forgotten (D43).
+    let now = Instant::now();
+    clients.retain(|_, seen| now.duration_since(*seen) < CLIENT_TIMEOUT);
+    let n = clients.len() as u64;
+    format!("c{:x}-{:x}", now.elapsed().as_nanos() as u64, n)
+}
+
+/// Is this a client the server knows, and has it been heard from recently?
+fn touch_client(state: &AppState, id: &str) -> bool {
+    let mut clients = state
+        .clients
+        .lock()
+        .expect("the clients lock is not poisoned");
+    let now = Instant::now();
+    clients.retain(|_, seen| now.duration_since(*seen) < CLIENT_TIMEOUT);
+    match clients.get_mut(id) {
+        Some(seen) => {
+            *seen = now;
+            true
+        }
+        None => false,
+    }
+}
+
+/// Break or place one block. **The server decides** (D32).
+async fn edit(State(state): State<Arc<AppState>>, body: Bytes) -> Response {
+    let request: EditRequest = match serde_json::from_slice(&body) {
+        Ok(r) => r,
+        Err(e) => return refuse(&format!("the edit is not JSON: {e}")),
+    };
+    if !touch_client(&state, &request.client) {
+        return refuse("a client that never joined cannot change the world");
+    }
+    if request.y < 0 || request.y >= CHUNK_H as i32 {
+        return refuse("that height is not in the world");
+    }
+    if request.block != 0 && block_def(request.block).name == "air" {
+        return refuse("that is not a block this world has");
+    }
+
+    let mut world = state.world.lock().expect("the world lock is not poisoned");
+    let current = world.block_at(request.x, request.y, request.z);
+    let placing = request.block != 0;
+    if placing && current != 0 {
+        // Replacing a solid block with another solid block is not an edit —
+        // it is a way to erase a wall without breaking it.
+        return refuse("there is already a block there");
+    }
+    if !placing && current == 0 {
+        return refuse("there is nothing there to break");
+    }
+
+    let record = EditRecord {
+        x: request.x,
+        y: request.y as u16,
+        z: request.z,
+        block: request.block,
+    };
+
+    // The edit is written down **before** it is reported as done (D35): a
+    // hole the server cannot remember is not a hole.
+    {
+        let file = state.file.lock().expect("the file lock is not poisoned");
+        if let Some(file) = file.as_ref() {
+            if let Err(e) = file.append(&record) {
+                return refuse(&format!("the edit could not be saved: {e}"));
+            }
+        }
+    }
+
+    world.apply_edit(record.x, record.y as i32, record.z, record.block);
+    let revision = {
+        let mut edits = state.edits.lock().expect("the edits lock is not poisoned");
+        edits.revision += 1;
+        let revision = edits.revision;
+        edits.records.push((revision, record));
+        revision
+    };
+
+    // The changed chunk comes back, so what the client draws is what the
+    // server decided and not what it hoped for.
+    let chunk = world.chunk(
+        request.x.div_euclid(CHUNK_W as i32),
+        request.z.div_euclid(CHUNK_W as i32),
+    );
+    let revision = revision.to_string();
+    (
+        [
+            (header::CONTENT_TYPE, "application/octet-stream".to_string()),
+            (header::HeaderName::from_static("x-revision"), revision),
+        ],
+        chunk.encode(),
+    )
+        .into_response()
+}
+
+fn refuse(why: &str) -> Response {
+    (StatusCode::BAD_REQUEST, why.to_string()).into_response()
+}
+
+/// What has changed since a revision. The usual answer is an empty list.
+async fn edits(State(state): State<Arc<AppState>>, Query(q): Query<EditsQuery>) -> Response {
+    if !q.client.is_empty() && !touch_client(&state, &q.client) {
+        return refuse("a client that never joined cannot ask what changed");
+    }
+    let edits = state.edits.lock().expect("the edits lock is not poisoned");
+    let list: Vec<serde_json::Value> = edits
+        .records
+        .iter()
+        .filter(|(revision, _)| *revision > q.since)
+        .map(|(revision, r)| {
+            serde_json::json!({
+                "revision": revision,
+                "x": r.x,
+                "y": r.y,
+                "z": r.z,
+                "block": r.block,
+            })
+        })
+        .collect();
+    (
+        [(header::CONTENT_TYPE, "application/json")],
+        serde_json::json!({ "revision": edits.revision, "edits": list }).to_string(),
     )
         .into_response()
 }
