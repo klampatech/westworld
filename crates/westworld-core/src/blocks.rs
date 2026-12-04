@@ -1,0 +1,210 @@
+//! The block table.
+//!
+//! A block id is a `u16` (spec § 5). The table is the single place that says
+//! what a block *is*; the server sends it to the client, so the client never
+//! decides for itself (D24).
+
+use serde::{Deserialize, Serialize};
+
+/// A block id. `0` is air and nothing else may be.
+pub type BlockId = u16;
+
+pub const AIR: BlockId = 0;
+
+/// What a block is made of, for the ear rather than the eye. Footsteps and
+/// break sounds are chosen from this.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Sound {
+    None,
+    Sand,
+    Stone,
+    Wood,
+    Dirt,
+    Metal,
+    Glass,
+    Water,
+}
+
+/// One row of the block table.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BlockDef {
+    pub id: BlockId,
+    pub name: String,
+    /// The atlas material this block's faces show. Resolved through the
+    /// atlas manifest, never through a hardcoded tile index (D18).
+    pub material: String,
+    /// Does a body stop against it?
+    pub solid: bool,
+    /// Does it hide the faces of its neighbours and block the sun?
+    pub opaque: bool,
+    pub sound: Sound,
+}
+
+macro_rules! block {
+    ($id:expr, $name:expr, $material:expr, $solid:expr, $opaque:expr, $sound:expr) => {
+        BlockDef {
+            id: $id,
+            name: $name.to_string(),
+            material: $material.to_string(),
+            solid: $solid,
+            opaque: $opaque,
+            sound: $sound,
+        }
+    };
+}
+
+/// The block table, in id order. `BLOCKS[i].id == i` is a tested invariant.
+pub fn block_table() -> Vec<BlockDef> {
+    vec![
+        block!(0, "air", "", false, false, Sound::None),
+        block!(
+            1,
+            "red_sandstone",
+            "sandstone_red",
+            true,
+            true,
+            Sound::Stone
+        ),
+        block!(
+            2,
+            "strata_light",
+            "sandstone_band_light",
+            true,
+            true,
+            Sound::Stone
+        ),
+        block!(
+            3,
+            "strata_dark",
+            "sandstone_band_dark",
+            true,
+            true,
+            Sound::Stone
+        ),
+        block!(4, "cap_rock", "cap_rock", true, true, Sound::Stone),
+        block!(5, "talus", "talus", true, true, Sound::Stone),
+        block!(6, "desert_sand", "desert_sand", true, true, Sound::Sand),
+        block!(7, "hardpan", "hardpan", true, true, Sound::Dirt),
+        block!(8, "wash_gravel", "wash_gravel", true, true, Sound::Dirt),
+        block!(9, "sage_ground", "sage_ground", true, true, Sound::Dirt),
+        block!(10, "juniper_log", "juniper_bark", true, true, Sound::Wood),
+        block!(
+            11,
+            "juniper_leaves",
+            "juniper_needles",
+            true,
+            true,
+            Sound::Wood
+        ),
+        block!(12, "plank", "weathered_planks", true, true, Sound::Wood),
+        block!(13, "adobe", "adobe", true, true, Sound::Dirt),
+        block!(14, "dark_stone", "dark_stone", true, true, Sound::Stone),
+        block!(15, "water", "water", false, false, Sound::Water),
+        block!(16, "field", "field_green", true, true, Sound::Dirt),
+        block!(17, "tin", "rusty_tin", true, true, Sound::Metal),
+        block!(18, "glass", "glass", true, false, Sound::Glass),
+        block!(19, "lamp", "lamp_amber", true, true, Sound::Glass),
+        block!(20, "road_dust", "road_dust", true, true, Sound::Sand),
+        block!(
+            21,
+            "bleached_wood",
+            "bleached_wood",
+            true,
+            true,
+            Sound::Wood
+        ),
+    ]
+}
+
+/// The block table, built once.
+pub fn blocks() -> &'static [BlockDef] {
+    use std::sync::OnceLock;
+    static TABLE: OnceLock<Vec<BlockDef>> = OnceLock::new();
+    TABLE.get_or_init(block_table)
+}
+
+/// The definition of one block id. Unknown ids are air, which is the safe
+/// answer: an unknown block must not become an invisible wall.
+pub fn block_def(id: BlockId) -> &'static BlockDef {
+    let table = blocks();
+    table.get(id as usize).unwrap_or(&table[AIR as usize])
+}
+
+/// The id of a block by name. Panics on an unknown name: a typo in a
+/// generator should fail loudly at the first call, not produce air.
+pub fn block_id(name: &str) -> BlockId {
+    blocks()
+        .iter()
+        .find(|b| b.name == name)
+        .map(|b| b.id)
+        .unwrap_or_else(|| panic!("unknown block name: {name}"))
+}
+
+pub fn is_solid(id: BlockId) -> bool {
+    block_def(id).solid
+}
+
+pub fn is_opaque(id: BlockId) -> bool {
+    block_def(id).opaque
+}
+
+/// The block table as the server sends it to the client (D24).
+pub fn block_table_json() -> String {
+    serde_json::to_string(&blocks()).expect("the block table serializes")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ids_are_dense_and_in_order() {
+        for (i, b) in blocks().iter().enumerate() {
+            assert_eq!(b.id as usize, i, "block {} sits at index {}", b.name, i);
+        }
+    }
+
+    #[test]
+    fn air_is_zero_and_empty() {
+        assert_eq!(AIR, 0);
+        let air = block_def(AIR);
+        assert!(!air.solid);
+        assert!(!air.opaque);
+        assert!(air.material.is_empty());
+    }
+
+    #[test]
+    fn every_non_air_block_names_a_material() {
+        for b in blocks().iter().skip(1) {
+            assert!(!b.material.is_empty(), "{} has no material", b.name);
+        }
+    }
+
+    #[test]
+    fn an_unknown_id_is_air_not_a_wall() {
+        assert_eq!(block_def(60_000).name, "air");
+        assert!(!is_solid(60_000));
+    }
+
+    #[test]
+    fn lookup_by_name_matches_the_table() {
+        assert_eq!(block_id("cap_rock"), 4);
+        assert_eq!(block_id("water"), 15);
+    }
+
+    #[test]
+    fn water_is_not_solid_but_glass_is() {
+        assert!(!is_solid(block_id("water")));
+        assert!(is_solid(block_id("glass")));
+        assert!(!is_opaque(block_id("glass")));
+    }
+
+    #[test]
+    fn the_table_serializes_and_round_trips() {
+        let json = block_table_json();
+        let back: Vec<BlockDef> = serde_json::from_str(&json).expect("parses");
+        assert_eq!(back.len(), blocks().len());
+        assert_eq!(back[4].name, "cap_rock");
+    }
+}

@@ -355,6 +355,10 @@ the choice is not reopened blindly.
 
 ### What is already verified true
 
+> **What `westworld` itself has measured** (2026-12-03, the foundation
+> slice) is in the subsection at the end of this list. Everything above it is
+> the sibling repo's.
+
 > These are `klampatech/western`'s measurements, not this repo's.
 > They were carried over with the plan as the bar to hit. In `westworld` every
 > one of them starts at zero. Re-earn them, and re-measure them here — the
@@ -512,6 +516,31 @@ or by a test, so it cannot silently rot:
   brought it to `#9b8a6a` (0.31). Judging it by eye would have missed
   that entirely.
 
+**What `westworld` has measured for itself** (2026-12-03):
+
+- **The workspace builds and the tests pass** — five crates and the asset
+  generator, **174 tests**, green on Rust 1.95.0; `cargo clippy --workspace
+  --all-targets -- -D warnings` is clean and `cargo fmt --check` is clean.
+- **The browser client runs, and it was proved by looking at it.** The
+  client is Rust compiled to `wasm32-unknown-unknown` (a 2.3 MB release
+  module and 32 KB of glue), served by the Rust server over HTTP. In a
+  headless Chromium at 1280x720 it holds **25 chunks**, draws **11,898
+  triangles** and runs at **39 fps** under *software* rendering.
+- **The player walks.** Holding `W` for two seconds in the browser moved the
+  body **6.85 blocks**, which is **3.43 blocks a second** against the
+  simulation's 3.4 — and it walked down a step on the way, from y=64.00 to
+  y=63.00.
+- **The mesher's light crosses chunk borders, and a native test says so.**
+  A pillar in the chunk to the west casts a shadow into the chunk being
+  meshed; meshed in isolation, that chunk does not see the pillar at all.
+- **The client renders the same frame in software as on the GPU.** The
+  software backend exists so the whole pipeline — mesher, camera, palette,
+  haze — is testable natively, and `cargo run --release -p westworld-client
+  --example mesa` writes the country to a PNG with no browser at all.
+- **The atlas is the pipeline's, not a hand-made file.** 21 materials in 4
+  variants each, 32x32 tiles in a 512x512 grid with a two-pixel gutter of
+  each tile's own edge pixels.
+
 ---
 
 ## 8. Phased plan
@@ -541,14 +570,22 @@ A second *player*, session management, chat and social are later. The
 
 *Single-player experience — the actual acceptance target:*
 
-- [ ] Open the game in a browser tab; a mesa-and-canyon world renders
-      (**D23/D24/D25**, PR #6 — the renderer is WebGL2 and the world
-      arrives from the server). *Frame rate at 1080p on a mid-range GPU is
-      not yet measured.*
-- [ ] The world is **bigger than one chunk**: the server generates any
+- [x] Open the game in a browser tab; a mesa-and-canyon world renders
+      (**D23/D24/D25** — the renderer is WebGL2 and the world arrives from
+      the server). *Measured in `westworld` on 2026-12-03: a 1280x720
+      headless Chromium frame of the country at the spawn point, 25 chunks
+      held and meshed, 11,898 triangles, 39 fps under software rendering
+      (SwiftShader). The picture is `docs/proofs/foundation-mesa.png`.
+      Frame rate at 1080p on a mid-range GPU is not yet measured.*
+- [x] The world is **bigger than one chunk**: the server generates any
       chunk on demand, the client keeps a square of chunks around the
       camera, and the seam between chunks is seamless — the light and the
-      shadow are computed across it (**D26**). *Measured: 34 chunks live
+      shadow are computed across it (**D26**). *Measured in `westworld` on
+      2026-12-03: 25 chunks held and meshed around the camera in the
+      browser; the mesher reads a padded region, and a native test proves a
+      pillar in the chunk to the west casts its shadow into the chunk being
+      meshed — and that the same chunk meshed in isolation does not see it
+      (the negative control).* *Measured: 34 chunks live
       at once, 51 fps under software rendering; the horizon is still a
       hard edge where the world stops, because there is no fog yet.*
 - [ ] Walk, sprint, jump, collide, and look around with mouse look
@@ -1146,6 +1183,50 @@ bytes a box** — chunk (2,−2) from 1,998 to 8,088 (203 boxes), chunk
 camera, the same country, the town taken away — differ by **157,088
 pixels** of strong difference in a 780×437 frame, and the difference is
 a picture of a street. The pictures are in `docs/proofs/`.
+
+**D44 — 2026-12-03 — The client's first slice: one vertex format, one
+shader, and a second renderer that runs without a GPU.**
+`westworld`'s client is written from nothing, so the first slice had to
+choose its own shape, and four things were decided rather than discovered.
+
+**A merged quad repeats one tile, and the shader takes `fract`.** Greedy
+meshing merges a face with its neighbour when the material and the light at
+all four corners agree — but every block hashes to its own atlas variant
+(D18), so a merge key that included the tile would merge nothing at all. The
+vertex therefore carries the tile's origin and *world* texture coordinates,
+and the shader takes `fract` inside the tile. A merged run of blocks shows
+one variant repeated, which is a price worth paying for a mesh that is a
+few thousand quads instead of tens of thousands. The tile is deliberately
+**not** part of the merge key.
+
+**The vertex carries light, not colour.** Nine floats: position, texture
+coordinates, the tile's origin, how much sun the corner sees, and its
+ambient occlusion times sky light. The shader is a texture fetch, a mix
+between the palette's violet shade and the sun's warmth, and a haze toward
+the sky's teal — and the same arithmetic is written in Rust so the software
+backend and the GLSL cannot drift apart in what they mean.
+
+**A software renderer ships beside WebGL2, and it is not a fallback.** It
+renders the same frame on the CPU: no GPU, no browser, no network. That is
+what makes the whole pipeline testable in `cargo test`, and it is how the
+country gets *looked at* while the browser path is being built. It does no
+perspective clipping beyond the near plane and it is slower by orders of
+magnitude; it is a proof instrument, not a renderer for the game.
+
+**A chunk waits for the neighbours it will actually get.** A chunk is meshed
+from a padded region (D26), so it waits for its neighbours — but a neighbour
+*outside* the wanted square is never requested, and waiting for it would
+leave a hole at the edge of the world for ever. So a chunk is meshed when
+every neighbour **inside the wanted radius** has arrived. The shadow a
+missing outer neighbour would have cast is absent, and the haze is what
+hides that (D28).
+
+Rejected: a per-block quad with no merging (tens of thousands of quads a
+chunk, and the mesher runs on the browser's main thread); putting the tile
+in the merge key (no merging at all); a vertex format that carried the final
+colour (the palette would then live in the mesher, which D25 says it must
+not); waiting for all eight neighbours always (a permanent hole at the edge
+of the world).
 
 **D1 — 2026-12-01 — The deliverable is a game, not an engine.**
 Kyle chose one great western survival crafting game over a reusable voxel

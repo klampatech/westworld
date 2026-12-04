@@ -1,0 +1,11 @@
+[package]
+name = "westworld-sim"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Rapier physics, the player body and the ground colliders — native and wasm"
+
+[dependencies]
+westworld-core = { path = "../westworld-core" }
+rapier3d = { workspace = true }

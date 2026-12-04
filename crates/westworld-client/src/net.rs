@@ -1,0 +1,38 @@
+//! Fetching from the server (D24): the client asks, the server answers.
+//!
+//! Nothing here decides what a block is or what the country looks like. The
+//! client fetches the atlas manifest, the block table, the atlas pixels, the
+//! chunks and its own spawn point, and turns them into geometry.
+
+use js_sys::{ArrayBuffer, Uint8Array};
+use wasm_bindgen::JsValue;
+use wasm_bindgen_futures::JsFuture;
+use web_sys::{Request, RequestInit, Response};
+
+/// Fetch a URL and return its bytes.
+pub async fn fetch_bytes(url: &str) -> Result<Vec<u8>, JsValue> {
+    let window = web_sys::window().ok_or("no window")?;
+    let init = RequestInit::new();
+    init.set_method("GET");
+    let request = Request::new_with_str_and_init(url, &init)?;
+    let response: Response = JsFuture::from(window.fetch_with_request(&request))
+        .await?
+        .dyn_into()?;
+    if !response.ok() {
+        return Err(JsValue::from_str(&format!(
+            "{url} answered {}",
+            response.status()
+        )));
+    }
+    let buffer: ArrayBuffer = JsFuture::from(response.array_buffer()?).await?.dyn_into()?;
+    let array = Uint8Array::new(&buffer);
+    Ok(array.to_vec())
+}
+
+/// Fetch a URL and return its text.
+pub async fn fetch_text(url: &str) -> Result<String, JsValue> {
+    let bytes = fetch_bytes(url).await?;
+    String::from_utf8(bytes).map_err(|e| JsValue::from_str(&format!("{e}")))
+}
+
+use wasm_bindgen::JsCast;
