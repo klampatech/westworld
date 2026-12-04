@@ -22,11 +22,17 @@
   #crosshair::before, #crosshair::after { content: ""; position: absolute; background: rgba(232,220,200,.85); }
   #crosshair::before { left: 8px; top: 0; width: 2px; height: 18px; }
   #crosshair::after { left: 0; top: 8px; width: 18px; height: 2px; }
+  /* The overlays are display-only: they must never eat the click that is
+     meant to take the mouse. The hint that says "click to look around" is
+     the one a person aims at, and a click it swallows is a click that never
+     locks the pointer. */
   #status { position: fixed; left: 50%; top: 50%; transform: translate(-50%,-50%); padding: 10px 16px;
-    background: rgba(27,20,16,.82); border: 1px solid rgba(232,220,200,.22); border-radius: 3px; }
+    background: rgba(27,20,16,.82); border: 1px solid rgba(232,220,200,.22); border-radius: 3px;
+    pointer-events: none; }
   #status.hidden { display: none; }
   #click { position: fixed; left: 50%; bottom: 18%; transform: translateX(-50%); padding: 8px 14px;
-    background: rgba(27,20,16,.72); border: 1px solid rgba(232,220,200,.22); border-radius: 3px; }
+    background: rgba(27,20,16,.72); border: 1px solid rgba(232,220,200,.22); border-radius: 3px;
+    pointer-events: none; }
   #click.hidden { display: none; }
   #hotbar { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%);
     display: flex; gap: 6px; }
@@ -37,7 +43,7 @@
   .slot.selected { border-color: var(--rust); background: rgba(181,80,43,.28); }
   #note { position: fixed; left: 12px; bottom: 16px; max-width: 42ch; padding: 6px 10px;
     background: rgba(27,20,16,.72); border: 1px solid rgba(232,220,200,.22);
-    border-radius: 3px; }
+    border-radius: 3px; pointer-events: none; }
   #note.hidden { display: none; }
 </style>
 </head>
