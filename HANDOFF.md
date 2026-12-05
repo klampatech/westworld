@@ -36,9 +36,11 @@ where the build actually is.
   brightest 104.0 / 101.8 / 88.9). **All seventeen proofs ran green on this
   machine** (loop, town, horse, npc, mouse, players, audio, no-offline,
   survival, hunt, well, climate, craft, daynight, foundation, edits,
-  predict). The proof is wired into `.github/workflows/ci.yml`; **CI has not
-  yet run it** from this branch — the run that exercises the new step is the
-  review material for this PR.
+  predict). The proof is wired into `.github/workflows/ci.yml`, and
+  **CI ran green on this branch**: runs [47519176182](https://github.com/klampatech/westworld/actions/runs/47519176182)
+  (push) and [47519180354](https://github.com/klampatech/westworld/actions/runs/47519180354)
+  (PR) — every step including `proof — daynight`, which answered "the sky
+  follows the server's hour" in headless Chromium.
 - **What is NOT verified.** No human has watched the sky turn: the day/night
   cycle is a proof's measurement (three screenshots and two means), not a
   playtest, and whether the night's floor *feels* like a western night is a
