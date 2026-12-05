@@ -5,6 +5,36 @@ where the build actually is.
 
 ---
 
+## 2026-12-05 — The concept art is in this repo
+
+- **What landed.** `concept-art/` — the whole of it, carried across from
+  `klampatech/western`: **15 exploration renders** (the nine art-direction
+  readings plus the six town/interior set), the review sheets
+  (`_contact-sheet.png`, `_contact-sheet-chat.png`, `_shortlist.png`),
+  `prompts.md` with every prompt and its verdict, the measured
+  `palette-report.json`, and the generation and measurement scripts.
+- **How it was verified.** Every image and data file is **byte-identical**
+  to the source (sha256, all 18 images plus the two data files); only the
+  scripts differ, and only in one respect: the absolute path to the
+  sibling repo became a path relative to the script's own folder, so
+  running them here writes here. `measure.py`, `sheet.py` and `sheets.py`
+  all exit 0 in the new home, and `sheets.py` reproduces
+  `_contact-sheet-chat.png` and `_shortlist.png` byte-for-byte; the six
+  shell scripts pass `bash -n`.
+- **What is NOT done.** The renders are **evidence, not deliverables** —
+  no pixel of them ships; the assets are rebuilt from the rulebook by
+  `tools/asset-gen` (D18). The full `_contact-sheet.png` and
+  `palette-report.json` in the source repo were generated when there were
+  nine renders and were not rebuilt when the town set arrived, so
+  regenerating them would change their bytes — left as they are, and
+  flagged to Kyle.
+- **One thing to know.** The AGENTS.md rule "do not copy code out of
+  `~/Development/western`" was read as being about the *game
+  implementation*; the art-pipeline scripts came across because
+  `docs/ART-DIRECTION.md` already lists them as part of this repo's
+  `concept-art/`, and Kyle asked for the art here. No crate, no
+  implementation and no game asset came across.
+
 ## 2026-12-04 — The game makes noise, and every sound is synthesised in Rust (D53)
 
 - **What landed.** Tier B's sound, end to end. `tools/asset-gen` gains a
