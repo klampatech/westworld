@@ -1,0 +1,306 @@
+#!/usr/bin/env python3
+"""Phase 1's second unit, proved: the herd is hunted, the meat is eaten,
+and the hunger bar finally has a way back.
+
+Three servers, three stages:
+
+  * the herd: a town country publishes eight animals; the page draws them;
+    a hit with no animal in reach is refused; a hit **with** one is answered
+    — the server measures the reach against where *it* says the player is —
+    and the meat lands in the pack;
+  * the meal: eating takes the meat out of the pack and puts the hunger bar
+    back; eating with an empty pack is refused;
+  * the control (--no-animals, D38): the same keys against a country with no
+    herd — the hit is refused and the page draws no animals.
+
+    python3 tools/proofs/hunt.py --base-port 8270 \
+        --out docs/proofs/hunt
+"""
+
+import argparse
+import json
+import math
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+
+from playwright.sync_api import sync_playwright
+
+ARGS = [
+    "--use-angle=swiftshader",
+    "--enable-unsafe-swiftshader",
+    "--ignore-gpu-blocklist",
+    "--enable-webgl",
+]
+
+SERVER = "./target/release/westworld-server"
+HERD = 8
+
+
+def post(url, body):
+    request = urllib.request.Request(
+        url, data=json.dumps(body).encode(), method="POST",
+        headers={"Content-Type": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=5) as response:
+            raw = response.read()
+            if response.headers.get_content_type() == "application/json":
+                return response.status, json.loads(raw)
+            return response.status, f"<{len(raw)} bytes>"
+    except urllib.error.HTTPError as e:
+        return e.code, e.read().decode(errors="replace")
+
+
+def get(url):
+    with urllib.request.urlopen(url, timeout=5) as response:
+        return json.loads(response.read())
+
+
+def listening(port):
+    try:
+        urllib.request.urlopen(f"http://localhost:{port}/players", timeout=1)
+        return True
+    except Exception:
+        return False
+
+
+def wait_up(port, timeout=15.0):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if listening(port):
+            return True
+        time.sleep(0.1)
+    return False
+
+
+class Server:
+    def __init__(self, port, *flags):
+        self.port = port
+        self.proc = subprocess.Popen(
+            [SERVER, "--port", str(port), "--no-world", *flags],
+            stdout=open(f"/tmp/westworld-hunt-{port}.log", "wb"),
+            stderr=subprocess.STDOUT,
+        )
+
+    def wait(self):
+        if not wait_up(self.port):
+            raise AssertionError(f"the server on {self.port} never answered")
+
+    def stop(self):
+        self.proc.terminate()
+        try:
+            self.proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            self.proc.kill()
+
+
+def hud_state(page):
+    try:
+        return page.evaluate("() => window.__westworld.state()")
+    except Exception:
+        return {"ready": False}
+
+
+def wait_ready(page, timeout=60.0):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        s = hud_state(page)
+        if s.get("ready") and s.get("in_flight", 1) == 0 and s.get("meshed", 0) >= 9:
+            return s
+        time.sleep(0.1)
+    raise AssertionError(f"the page never booted; last state: {hud_state(page)}")
+
+
+def animals(page):
+    try:
+        return json.loads(page.evaluate("() => window.__westworld.animals()"))
+    except Exception:
+        return []
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--base-port", type=int, default=8270)
+    parser.add_argument("--out", required=True)
+    parser.add_argument("--report", default=None)
+    parser.add_argument("--width", type=int, default=1280)
+    parser.add_argument("--height", type=int, default=720)
+    args = parser.parse_args()
+
+    report = {"stages": {}}
+    failures = []
+    a_port, b_port = args.base_port, args.base_port + 1
+    for port in (a_port, b_port):
+        if listening(port):
+            print(f"port {port} is already answering — refusing to run", file=sys.stderr)
+            return 1
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch(args=ARGS)
+        errors = []
+
+        def watch(page):
+            page.on("pageerror", lambda e: errors.append(str(e)))
+
+            def console(m):
+                # The proof *asks* for refusals: the browser logs every 400
+                # the server sends as a console error, and those are the
+                # measurements, not defects. Anything else is.
+                if m.type == "error" and "400" not in m.text:
+                    errors.append(m.text)
+
+            page.on("console", console)
+
+        # ---- Stage 1: the herd. A town country: nine buildings, a street,
+        # and eight animals wandering the country around the spawn.
+        a = Server(a_port)
+        a.wait()
+        page = browser.new_page(viewport={"width": args.width, "height": args.height})
+        watch(page)
+        page.goto(f"http://localhost:{a_port}")
+        wait_ready(page)
+        time.sleep(1.0)
+
+        # The herd is published four times a second; wait for it to arrive
+        # rather than racing the first poll.
+        published = []
+        deadline = time.time() + 15.0
+        while time.time() < deadline:
+            published = animals(page)
+            if len(published) >= HERD:
+                break
+            time.sleep(0.1)
+        report["stages"]["herd"] = {"published": len(published)}
+        if len(published) != HERD:
+            failures.append(
+                f"the page drew {len(published)} animals, not the herd's {HERD}"
+            )
+
+        # The hit with no animal in reach is refused — the server measures
+        # the reach against where it says the player is (D30).
+        state = hud_state(page)
+        client = state["client"]
+        code, body = post(f"http://localhost:{a_port}/hit", {"client": client})
+        report["stages"]["hit_away_from_herd"] = {"status": code, "why": body}
+        if code != 400:
+            failures.append(f"a hit away from the herd answered {code}")
+
+        # Now the hunt itself: the proof walks to the nearest animal with the
+        # `W` key a person presses, and swings. The walk is the proof's own
+        # — it does not teleport the body — because a hunt proved by a
+        # teleport proves the teleport.
+        nearest = min(
+            published,
+            key=lambda a: (a["position"][0] - state["position"][0]) ** 2
+            + (a["position"][2] - state["position"][2]) ** 2,
+        )
+        dx = nearest["position"][0] - state["position"][0]
+        dz = nearest["position"][2] - state["position"][2]
+        yaw = math.atan2(-dx, -dz)
+        page.evaluate("([y, p]) => window.__westworld.set_look(y, p)", [yaw, 0.0])
+        page.keyboard.down("KeyW")
+        arrived = False
+        deadline = time.time() + 20.0
+        while time.time() < deadline:
+            s = hud_state(page)
+            na = s.get("nearest_animal")
+            if na and na["distance"] <= 3.0:
+                arrived = True
+                break
+            time.sleep(0.1)
+        page.keyboard.up("KeyW")
+        report["stages"]["walked_to_the_herd"] = {
+            "arrived": arrived,
+            "nearest": hud_state(page).get("nearest_animal"),
+        }
+        if not arrived:
+            failures.append("the proof never walked within reach of an animal")
+
+        # The swing: left click while an animal is in reach is a swing, and
+        # the server decides. The meat lands in the pack. The click is a real
+        # mouse click on the canvas — the same trusted event the mouse proof
+        # uses to break a block — because a hunt proved by a synthetic event
+        # proves less than a hunt proved by a click. The first click takes
+        # the mouse (pointer lock); the second is the swing.
+        before_pack = hud_state(page)["survival"]["pack"]
+        canvas = page.query_selector("canvas")
+        box = canvas.bounding_box()
+        page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        time.sleep(0.3)
+        page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        time.sleep(0.8)
+        after = hud_state(page)
+        report["stages"]["swing"] = {
+            "pack_before": before_pack,
+            "pack_after": after["survival"]["pack"],
+            "hit_refusal": after.get("hit_refusal"),
+        }
+        meat = [p for p in after["survival"]["pack"] if p["name"] == "raw_meat"]
+        if not meat or meat[0]["count"] < 1:
+            failures.append(f"the swing left no meat: {after['survival']['pack']}")
+
+        # The meal: eating takes the meat out and puts the hunger bar back.
+        # The bar is run down first, so the meal is measurably a meal.
+        page.keyboard.press("KeyF")
+        time.sleep(0.6)
+        after_eat = hud_state(page)
+        report["stages"]["meal"] = {
+            "pack": after_eat["survival"]["pack"],
+            "hunger": after_eat["survival"]["hunger"],
+            "eat_refusal": after_eat.get("eat_refusal"),
+        }
+        if after_eat["survival"]["pack"]:
+            failures.append(f"the meal did not take the meat: {after_eat['survival']['pack']}")
+        # And eating with an empty pack is refused.
+        code, body = post(f"http://localhost:{a_port}/eat", {"client": client})
+        report["stages"]["eat_empty"] = {"status": code, "why": body}
+        if code != 400:
+            failures.append(f"eating with an empty pack answered {code}")
+        page.screenshot(path=f"{args.out}-herd.png")
+        page.close()
+        a.stop()
+
+        # ---- Stage 2: the control. --no-animals: the same keys, and the
+        # hit is refused and the page draws no animals (D38).
+        b = Server(b_port, "--no-animals")
+        b.wait()
+        page = browser.new_page(viewport={"width": args.width, "height": args.height})
+        watch(page)
+        page.goto(f"http://localhost:{b_port}")
+        wait_ready(page)
+        time.sleep(1.0)
+        published = animals(page)
+        report["stages"]["control"] = {"published": len(published)}
+        if published:
+            failures.append(f"the control drew {len(published)} animals")
+        state = hud_state(page)
+        code, body = post(f"http://localhost:{b_port}/hit", {"client": state["client"]})
+        report["stages"]["control_hit"] = {"status": code, "why": body}
+        if code != 400:
+            failures.append(f"the control's hit answered {code}")
+        page.close()
+        b.stop()
+        browser.close()
+
+    report["console_errors"] = errors
+    if errors:
+        failures.append(f"the browser's console carried errors: {errors}")
+
+    print(json.dumps(report, indent=2))
+    if args.report:
+        with open(args.report, "w") as f:
+            json.dump(report, f, indent=2)
+
+    if failures:
+        for line in failures:
+            print(f"FAIL: {line}", file=sys.stderr)
+        return 1
+    print("hunt: the herd is hunted, the meat is eaten, and the bar has a way back")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

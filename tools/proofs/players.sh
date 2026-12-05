@@ -5,7 +5,7 @@
 #   tools/proofs/players.sh
 #
 # The server runs with `--no-world`, so the proof cannot write to a world
-# file it measures, and with `--no-horse --no-npc`, so the only body that can
+# file it measures, and with `--no-horse --no-npc --no-animals`, so the only body that can
 # be in the frame is the other player's — the entity triangle count is then a
 # number with exactly one possible cause. It runs on its own port, so a
 # server left running by an earlier session cannot answer instead of the one
@@ -33,7 +33,7 @@ fi
 
 # 34,27 is the middle of the street, the cell the townsman proof uses: the
 # sight line north along the street is clear of porch posts and rails.
-"$server" --port "$port" --no-world --spawn 34,27 --no-horse --no-npc \
+"$server" --port "$port" --no-world --spawn 34,27 --no-horse --no-npc --no-animals \
   >/tmp/westworld-$port.log 2>&1 &
 pid=$!
 
