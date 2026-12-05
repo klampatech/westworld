@@ -136,6 +136,9 @@ jobs:
       - name: proof — well (the water table answers the dig)
         run: tools/proofs/well.sh
 
+      - name: proof — climate (the sun heats, the roof and the dust cool)
+        run: tools/proofs/climate.sh
+
       - name: proof — foundation (the first frame, in a browser)
         run: |
           ./target/release/westworld-server --port 8099 \

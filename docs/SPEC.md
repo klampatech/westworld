@@ -643,6 +643,25 @@ or by a test, so it cannot silently rot:
   rider. The pictures are `docs/proofs/npc-*.png`; the harness is
   `tools/proofs/npc.sh`.
 
+- **The sun heats a body, a roof cools it, and the dust dries it — and the
+  proof is a server with the survival curves turned off** (**D59**,
+  2026-12-05). The body's core temperature is pulled toward the sky's
+  exposure, and the server owns the exposure: the sun's share of the hour,
+  the shade measured from the world's own blocks over the body's head, and
+  the dust storm's share of the afternoon. Measured in a headless Chromium
+  against four servers: at **midnight** sun **0.0** and heat **0.000**, with
+  thirst running at **0.0333 a second**; at **noon in the open** sun **1.0**,
+  heat through the **0.6** threshold at **0.607**, and thirst at **0.0833 a
+  second** — **2.500×** the night's; under a **plank placed through the
+  server's own edit endpoint** the heat fell to **0.292**, toward the
+  shade's own share of **0.15**; at **15:30** the storm published its
+  **1.5** thirst multiplier, cut the sun to **0.608 × 0.2**, held the heat at
+  **0.093** and ran the thirst at **0.0500 a second** — **1.500×** the
+  night's. The control (D38) is `--no-survival` in the same full noon sun:
+  heat **0.000**, thirst **1.0**. Heat is a pressure on thirst and never a
+  fourth death. The pictures are `docs/proofs/climate-*.png`; the harness is
+  `tools/proofs/climate.sh`.
+
 ---
 
 ## 8. Phased plan
@@ -804,6 +823,31 @@ A second *player*, session management, chat and social are later. The
       `tools/proofs/hunt.sh`. *Not done:* breaking a block yields nothing
       yet — the pack fills by hunting only; the crafting graph is the unit
       that changes that.
+- [x] **Heat and dust: the west's climate is a survival pressure** (**D59** —
+      heat is a pressure on thirst, not a fourth death; the server owns the
+      sky — the clock's hour, the shade over the body's head, the storm's
+      share of the afternoon — and the client draws it). *Measured in
+      `westworld` on 2026-12-05:* four servers and one browser
+      (`tools/proofs/climate.sh`, five pictures in `docs/proofs/climate-*.png`,
+      one exit-0 run with **no console errors**). At **midnight** the
+      published sun is **0.0**, the body's heat stays **0.000**, and its
+      thirst runs at **0.0333 a second** — the baseline. At **noon in the
+      open** the sun is **1.0**, the core temperature climbs through the
+      **0.6** threshold, and the thirst runs at **0.0833 a second** —
+      **2.500×** the night's, which is `HEAT_THIRST_MULTIPLIER` measured end
+      to end. The same body is then put under a **plank placed through the
+      server's own edit endpoint** and the heat falls to **0.292** and
+      keeps falling toward the shade's own share of the sun (**0.15**):
+      shade is *measured from the world's own blocks*, not asserted, and
+      shade is not the absence of the sky. At **15:30** the dust storm
+      blows: the flag is set, the thirst multiplier is **1.5**, the sun's
+      share is cut to **0.608 × 0.2**, the heat stays at **0.093** — under
+      the threshold, because dust blocks the sun — and the thirst runs at
+      **0.0500 a second**, **1.500×** the night's. The control (D38) is
+      `--no-survival` **in the same full noon sun**: heat **0.000**, thirst
+      **1.0**, scale **0**. *Not done:* the sky does not change colour with
+      the hour and the dust is a number, not a picture — day/night with real
+      consequences is its own unit.
 - [ ] Concept art exists for the art direction and **one direction is
       chosen** (§ 6 — this is a Phase 0 deliverable, not a Phase 3 one)
       (**D31** — 09, *strata canyon town*, with the five-rule rulebook as
@@ -963,7 +1007,7 @@ animals to hunt.
 planning — and die by failing to.
 
 *Phase 1 progress, measured in `westworld` on 2026-12-05 (**D56**, **D57**,
-**D58**): the first three units have landed. **D56:** hunger, thirst and
+**D58**, **D59**): the first four units have landed. **D56:** hunger, thirst and
 stamina run on the server's own clock (`westworld-sim::survival`, tunable
 curves, no western content), the server gates the sprint on the body's
 stamina, water is drunk where the server's own block table says there is
@@ -976,9 +1020,15 @@ ground — and the well a player digs: the seep is a function of the landform
 and the edit log, so the well is full the moment it is dug and full after a
 restart. Proved by `tools/proofs/survival.sh`, `tools/proofs/hunt.sh` and
 `tools/proofs/well.sh` — the last against the land itself as the control (the
-mesa stays dry at every depth). Still unticked in this phase: heat and dust,
-the crafting graph (and the block drops that feed it), day/night with real
-consequences.*
+mesa stays dry at every depth). **D59:** heat and dust — the body's core
+temperature is pulled toward the sky's exposure, and the server owns the
+exposure: the sun's share of the hour (a curve pinned to the clock), the
+shade measured from the world's own blocks over the body's head, and the dust
+storm scheduled in the afternoon the way the townsman's day is. A body above
+the threshold runs its thirst 2.5× as fast and heat never kills on its own.
+Proved by `tools/proofs/climate.sh` against four skies, with `--no-survival`
+in full noon sun as the control. Still unticked in this phase: the crafting
+graph (and the block drops that feed it), day/night with real consequences.*
 
 ### Phase 2 — The western layer
 
@@ -1080,6 +1130,54 @@ This spec is ready to be built when:
 ## 12. Decisions log
 
 Each decision is atomic: when, what, why, and what was rejected.
+
+**D59 — 2026-12-05 — Heat is a pressure on thirst, and the sky belongs to
+the server.**
+
+Phase 1's fourth unit: heat and dust. A body's **core temperature** is pulled
+toward the sky's exposure on its own curve
+(`westworld_sim::survival`, `HEAT_TIME_SECONDS = 90`), and a body above
+`HEAT_THRESHOLD = 0.6` runs its thirst `HEAT_THIRST_MULTIPLIER = 2.5` times
+as fast. The exposure is **the server's**: the sun's share of the hour (a
+half-cosine pinned to the clock, 0.0 at night and 1.0 at noon), times the
+**shade** measured from the world's own blocks — a solid block over the
+body's head shades it to `SHADE_EXPOSURE = 0.15`, and open sky does not —
+times the **dust storm's** share of the afternoon
+(`STORM_EXPOSURE = 0.2`, `STORM_THIRST_MULTIPLIER = 1.5`, scheduled
+15:00–16:00 on the clock the way the townsman's day is, D49). The client
+computes none of it and draws a heat bar and a `DUST STORM` flag from what
+`/survival` publishes.
+
+The **west's** climate is the server's because a schedule has to be a
+schedule *of* something and the clock is the server's (D50); the **heat
+curve** is Layer 1 and lives in `westworld-sim` beside hunger and thirst,
+because a body warming in the sun would feel at home in any survival game.
+That split is the boundary rule applied to a unit that has one foot in each
+layer.
+
+**Heat never kills.** A body above the threshold drinks itself dry sooner,
+and death stays "the absence of the others" (D56): there are three meters
+and one death, and adding a fourth death would have made the unit about
+dying rather than about water. Shade is **not** the absence of the sky
+either — a shaded body at noon still feels the reflected light, which is
+why the shade's share is 0.15 and not 0.0, and why the proof waits for the
+body to *settle* under a roof rather than accepting the first sample that
+crosses a line.
+
+Rejected: **heat as a fourth death** (above); **the client computing the
+exposure** (the client would need the hour, the weather and the blocks over
+its head, and two clients in the same street could disagree about the
+afternoon — D30's rule: the server owns what a body is); **a light-map
+lookup for shade** (the world's own block table already says what is solid,
+D24; a column over the head is the honest reading of "is this body in the
+shade", and a baked light value would make shade a property of the chunk
+rather than of the body); **random storms** (a storm a proof cannot predict
+is a storm a proof cannot measure — the schedule is on the clock, like the
+townsman's day); **heat pressing on hunger or stamina** (one pressure per
+unit; thirst is what the west charges a body for, and stacking multipliers
+would make the curves untunable); **visible dust and a sky that follows the
+hour** (that is day/night with real consequences — its own unit, and the
+renderer is not what this unit is about).
 
 **D35 — 2026-12-02 — The world is a file, not a memory.**
 The world is **generated**: the server makes a chunk when a client asks

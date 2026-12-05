@@ -5,6 +5,72 @@ where the build actually is.
 
 ---
 
+## 2026-12-05 — Phase 1's fourth unit: the sun, the roof and the dust (D59)
+
+- **What landed.** Heat and dust — Phase 1's fourth unit, finished from the
+  interrupted session that left `climate.rs`, the heat curve and the server
+  wiring in the tree. A body's **core temperature** is pulled toward the
+  sky's exposure on its own curve (`westworld_sim::survival`,
+  `HEAT_TIME_SECONDS = 90`), and a body above `HEAT_THRESHOLD = 0.6` runs
+  its thirst `HEAT_THIRST_MULTIPLIER = 2.5` times as fast. The **exposure is
+  the server's**: the sun's share of the hour (a half-cosine pinned to the
+  clock — 0.0 at night, 1.0 at noon), times the **shade** measured from the
+  world's own blocks (`is_solid` over the four cells above the head; a roof
+  shades to `SHADE_EXPOSURE = 0.15`, open sky does not), times the **dust
+  storm's** share (`STORM_EXPOSURE = 0.2`, `STORM_THIRST_MULTIPLIER = 1.5`,
+  scheduled 15:00–16:00 the way the townsman's day is). `/survival` now
+  publishes `heat`, `sun`, `storm` and `thirst_multiplier`; the HUD draws a
+  heat bar and a `DUST STORM` flag and computes nothing. **Heat never
+  kills** — death stays "the absence of the others" (D56). Four native
+  server tests were added for the claims that had none: open sky heats and
+  a roof shades, the storm takes the sun away, the weather's pressure on
+  thirst is the server's, and the `--no-survival` control stays cool in
+  full sun.
+- **What was verified, and how.** `cargo test --workspace` — **419 tests,
+  0 failures** (was 415); `cargo fmt --all -- --check` clean; `cargo clippy
+  --workspace --all-targets -- -D warnings` clean; `cargo build --release`
+  and `tools/build-wasm.sh` clean (2,539,837-byte module). The new proof
+  `tools/proofs/climate.sh` ran **green, twice, on one coherent run**: at
+  **midnight** sun **0.0**, heat **0.000**, thirst **0.0333/s**; at **noon
+  in the open** sun **1.0**, heat through the threshold at **0.607**, thirst
+  **0.0833/s** — **2.500×** the night's, the multiplier measured end to end;
+  under a **plank placed through the server's own `/edit`** the heat fell to
+  **0.292** and kept falling toward the shade's own 0.15; at **15:30** the
+  storm flag was set with multiplier **1.5**, the sun cut to **0.608 × 0.2**,
+  heat **0.093** (under the threshold — dust blocks the sun) and thirst
+  **0.0500/s**, **1.500×** the night's; and the `--no-survival` control in
+  the same full noon sun held heat **0.000** and thirst **1.0** at scale
+  **0**. Five pictures (`docs/proofs/climate-*.png`), **zero console
+  errors**. The proof is wired into `.github/workflows/ci.yml`; **CI has not
+  yet run it** from this branch — the run that exercises the new step is the
+  review material for this PR.
+- **What is NOT verified.** No human has stood in the sun and gone indoors:
+  the heat is a proof's measurement, not a playtest, and whether 90 seconds
+  to warm and 2.5× on the thirst *feels* like a desert is a human question.
+  The dust storm is **a number, not a picture** — nothing in the frame
+  changes when it blows except the HUD flag, and the sky does not follow the
+  hour. The storm is one fixed afternoon hour every day: it is a schedule,
+  not weather. Shade is a **column over the head**: a body standing just
+  inside a doorway with the roof a block behind it reads as shaded, and a
+  body under an overhang two blocks out reads as in the open. The heat curve
+  is multiplied by `--survival-scale` like every other drain, so a proof's
+  numbers are not a player's.
+- **A second agent is working in this tree.** Mid-session, a long-running
+  interactive `pi` session (pid 1509332, cwd this repo, alive since
+  2026-12-04 19:46) **reverted `crates/westworld-server/src/session.rs` to
+  HEAD**, destroying both the interrupted session's `session.rs` work and
+  four tests this session had just added and run green. The work was
+  restored from this session's own record and **committed immediately** —
+  commit early in this repo, because the tree is shared. It also ran
+  `tools/proofs/climate.py` concurrently, which is why that proof's
+  `--base-port` and the `climate.sh` first argument exist. **Coordinate
+  before the next session**: two agents sharing one working tree is a
+  collision waiting to happen.
+- **Not done on purpose.** No crafting graph or block drops (the next
+  unit); no day/night consequences, no sky that follows the clock, no
+  visible dust — each is its own unit. No commit to `main`; this lands on
+  `feat/phase-1-survival`, stacked on the same PR as D56, D57 and D58 (#7).
+
 ## 2026-12-05 — Phase 1's third unit: the well is dug now (D58)
 
 - **What landed.** Water sources and wells — Phase 1's third unit. The
@@ -807,17 +873,20 @@ every depth); `cargo fmt --all -- --check` clean; `cargo clippy
 
 ## THE ONE NEXT TASK
 
-*Phase 1's first three units landed 2026-12-05 — the body has needs (D56),
-the herd is hunted (D57), and the well is dug (D58); see the entries at the
-top of this file.* The next unit is **heat and dust**: the west's climate as
-a survival pressure — sun that drains a body in the open noon, shade and the
-night that give it back, dust storms that move the air. It belongs in
-`westworld-sim` beside the hunger curves (Layer 1: it would feel at home in
-any survival game), and the server owns it exactly as it owns the meters
-(D30's rule). Then, in order: the crafting graph (with the block drops that
-feed it), day/night with real consequences. The two Phase 0 boxes that only
-a human can tick stay unticked on purpose: **a human plays it**, and
-**concept art** (PR #5).
+*Phase 1's first four units landed 2026-12-05 — the body has needs (D56),
+the herd is hunted (D57), the well is dug (D58), and heat and dust are the
+west's climate (D59); see the entries at the top of this file.* The next
+unit is **the crafting graph, with the block drops that feed it**: today a
+broken block yields nothing and the pack fills by hunting only, so the
+crafting graph has no raw material to work on. Concretely: a break puts what
+the block was into the server-owned pack (the server decides, D32's rule),
+the pack is already published by `/survival`, and a recipe table turns pack
+contents into the items the wells and the camp need — the bucket being the
+one D58 named as waiting for it. Then, in order: day/night with real
+consequences (the sky still does not follow the clock, and the dust storm
+is a number rather than a picture). The two Phase 0 boxes that only a human
+can tick stay unticked on purpose: **a human plays it**, and **concept
+art** (PR #5).
 
 Not chosen, and why: **positional audio** — a mono bed and unpositioned
 one-shots are enough for Phase 0 and a panner is a decision of its own.
@@ -930,7 +999,7 @@ every number from a script. That is what the proofs are worth and no more.
 | Canonical spec | `docs/SPEC.md` |
 | Phase | 0 — the proof (complete on the machine-checkable boxes); Phase 1 begun |
 | Crates | `westworld-core`, `-world`, `-sim`, `-server`, `-client`, `tools/asset-gen` |
-| Tests | 385, all passing |
+| Tests | 419, all passing |
 | Dev server | `./target/release/westworld-server --port 8099` |
 | Proofs | `tools/proofs/*.sh` — each starts its own server on its own port |
 

@@ -8,11 +8,14 @@
 # then under a roof, the afternoon dust storm, and the --no-survival control
 # in the same full sun. The script refuses to run against a port something
 # already answers on, so a server left behind by an earlier session cannot
-# answer for it.
+# answer for it. An optional first argument moves the base port, which is
+# what a session does when another run has left one behind.
 set -uo pipefail
 cd "$(dirname "$0")/../.."
 
 mkdir -p docs/proofs
+
+base_port="${1:-8330}"
 
 server=./target/release/westworld-server
 if [[ ! -x "$server" ]]; then
@@ -24,7 +27,7 @@ if [[ ! -f target/wasm-release/client_bg.wasm ]]; then
   exit 1
 fi
 
-python3 tools/proofs/climate.py --base-port 8330 \
+python3 tools/proofs/climate.py --base-port "$base_port" \
   --out docs/proofs/climate --report /tmp/westworld-climate.json
 status=$?
 

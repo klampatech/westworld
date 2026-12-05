@@ -57,6 +57,13 @@ SCALE = "20"
 # heat, and this is the line above which the thirst pressure turns on.
 HEAT_THRESHOLD = 0.6
 
+# The level a shaded body settles toward. The shade's own share of the sun
+# is 0.15 (climate::SHADE_EXPOSURE), so a body under a roof at noon settles
+# near that and not at zero: this is the line the proof waits for, and
+# waiting for it is what makes the shade a measurement rather than the first
+# sample that happened to cross a threshold.
+SHADE_SETTLED = 0.3
+
 
 def post(url, body):
     """POST JSON; returns (status, parsed-or-text)."""
@@ -290,14 +297,14 @@ def main() -> int:
             deadline = time.time() + 45.0
             while time.time() < deadline:
                 s = survival(noon_port, client)
-                if s["heat"] < HEAT_THRESHOLD:
+                if s["heat"] < SHADE_SETTLED:
                     cooled = s
                     break
                 time.sleep(0.25)
             if cooled is None:
                 cooled = survival(noon_port, client)
                 failures.append(
-                    f"the roof did not cool the body below {HEAT_THRESHOLD}: "
+                    f"the roof did not cool the body below {SHADE_SETTLED}: "
                     f"{cooled['heat']}"
                 )
             report["stages"]["noon_shaded"] = cooled
