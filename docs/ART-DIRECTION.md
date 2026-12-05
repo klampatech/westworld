@@ -207,9 +207,15 @@ that and blamed the palette.
 
 ## Files
 
-- `concept-art/concepts/*.png` — the nine renders, 1280×720
+All of these are **in the repository** (`concept-art/`), not parked on a side
+branch — see **D62** in `docs/SPEC.md`.
+
+- `concept-art/concepts/*.png` — the renders, 1280×720: the **nine reads**
+  (`01`–`09`, the table above) and **six later prop and interior studies**
+  (`10`–`15`), which are not part of the nine-render review
 - `concept-art/_contact-sheet.png` — full review sheet
 - `concept-art/_contact-sheet-chat.png` — chat-sized copy
+- `concept-art/_shortlist.png` — the shortlist the review picked from
 - `concept-art/prompts.md` — every prompt verbatim, with measurements
 - `concept-art/palette-report.json` — measured palette + green data
 - `concept-art/generate*.sh` — reproducible generation
@@ -223,3 +229,10 @@ them ships. The palette hexes were *supplied in the prompts* — they are
 instructions the model largely followed (see the drift table), not colours
 sampled from a real artist. Any winner must be rebuilt by a human artist from
 the rulebook, not upscaled from a PNG.
+
+The renders carry a `.png` extension, but their bytes are **baseline JPEG**
+(`file` reports `JPEG image data, JFIF standard 1.01`, 1280×720). Decoders
+sniff the content, so the images open everywhere. The extension was left
+alone on purpose: `generate*.sh` writes `"$OUT/$id.png"` and `sheet.py`
+globs `concepts/*.png` and writes `_contact-sheet.png`, so renaming the
+files means renaming the pipeline that produces them.

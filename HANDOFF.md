@@ -5,6 +5,41 @@ where the build actually is.
 
 ---
 
+## 2026-12-05 — The concept art is in the tree, so the rulebook has its files (D62)
+
+- **What landed.** `concept-art/` is in the repository for the first time:
+  **fifteen** 1280×720 renders (the nine reads `01`–`09` and six later prop
+  and interior studies `10`–`15`), the three contact sheets and the
+  shortlist, every prompt verbatim with its measurements, the measured
+  palette report, and the generation and measurement scripts. Before this,
+  `docs/ART-DIRECTION.md` and `docs/SPEC.md` both pointed at
+  `concept-art/` — a directory that was **not in the tree**: the art lived
+  only on `feature/concept-art`, so a fresh clone could not open the files
+  the rulebook cites. Now it can, and the rulebook's file manifest names
+  all of it.
+- **How it was verified.** The tree was checked out in a **separate
+  worktree** — the live `feat/phase-1-survival` tree, with its uncommitted
+  work, was never touched — and the twenty-nine files staged with `git
+  checkout origin/feature/concept-art -- concept-art/`, so byte-identity
+  with the source branch is git's guarantee, not a copy's. Measured: `file`
+  reports **1280×720** for each of the fifteen renders and **1318×3418**
+  for `_contact-sheet.png`, and the bytes are **baseline JPEG** despite the
+  `.png` extension (left alone on purpose — `generate*.sh` writes
+  `"$OUT/$id.png"` and `sheet.py` globs `concepts/*.png`). A credential
+  scan over every non-binary file in the directory (`sk-`, `ghp_`, `ghs_`,
+  `AKIA`, PEM headers, `api_key=` assignments) found **nothing**. The
+  spec's inventory sentence is corrected in place and marked **D62**.
+- **What this does not do.** It does **not** make the renders shippable art.
+  They are exploration renders; the shipped textures are rebuilt from the
+  rulebook by `tools/asset-gen`, and **no pixel of a PNG ships** — the
+  honesty note in `docs/ART-DIRECTION.md` still stands.
+- **The ONE next task.** Put `concept-art/concepts/09-synthesis-redrock-town.png`
+  next to the current atlas and state, **rule by rule**, which of the five
+  art-direction rules the shipped textures still break — then fix the worst
+  one. A rule that cannot be checked against the render it came from is not
+  a rule yet. The reference is now a file in the tree, so this needs no
+  branch, no fetch and no network.
+
 ## 2026-12-05 — Phase 1's sixth unit: the sky follows the hour (D61)
 
 - **What landed.** Day and night with real consequences — Phase 1's sixth

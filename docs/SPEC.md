@@ -939,7 +939,9 @@ town*.** Red sandstone strata, wooden frontier architecture, one warm low
 sun, violet shadows — with the five-rule rulebook below as the contract, the
 irrigated valley in the first slice, and the town plan decided.
 
-Nine exploration renders exist in `concept-art/`, with the full write-up in
+Nine exploration renders exist in `concept-art/` — now **in the tree** on
+`main` (**D62**; the directory also carries six later prop and interior
+studies, `10`–`15`), with the full write-up in
 `docs/ART-DIRECTION.md` and the prompts and measurements in
 `concept-art/prompts.md` and `concept-art/palette-report.json`.
 
@@ -1148,6 +1150,37 @@ This spec is ready to be built when:
 ## 12. Decisions log
 
 Each decision is atomic: when, what, why, and what was rejected.
+
+**D62 — 2026-12-05 — The concept art is in the tree, so the rulebook has
+something to point at.**
+
+The reference renders this spec and `docs/ART-DIRECTION.md` have been
+arguing from now live in `concept-art/`: **fifteen** 1280×720 renders (the
+nine reads `01`–`09` and six later prop and interior studies `10`–`15`), the
+contact sheets and the shortlist, every prompt verbatim with its
+measurements, the measured palette report, and the generation and
+measurement scripts. Before this, both documents pointed at a directory
+that was **not in the repository** — the art existed only on
+`feature/concept-art`, so the five-rule rulebook cited files a fresh clone
+could not open. **The direction's evidence has to be in the repo, or the
+rulebook is a rumour.**
+
+**Rejected: shipping the renders as production assets.** They are
+exploration renders (see the honesty note in `docs/ART-DIRECTION.md`); they
+are in the tree as the **target**, never as the **texture**. The shipped
+textures are rebuilt from the rulebook by `tools/asset-gen`, and no pixel
+of a PNG ships.
+
+**Rejected: re-encoding or re-naming the images.** The bytes are the ones
+the direction was chosen from, and the `.png` extension — though the files
+are baseline JPEG — is what `generate*.sh` writes (`"$OUT/$id.png"`) and
+what `sheet.py` globs (`concepts/*.png`). Renaming the files renames the
+pipeline that produces them, for no gain.
+
+**Rejected: merging `feature/concept-art` wholesale.** That branch also
+carries its own `HANDOFF.md` entry, which would have overwritten the live
+handoff with a stale one. Only `concept-art/` was taken; the handoff and
+this spec were written fresh against the current tree.
 
 **D59 — 2026-12-05 — Heat is a pressure on thirst, and the sky belongs to
 the server.**
