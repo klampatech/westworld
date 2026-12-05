@@ -158,16 +158,36 @@ def open_the_sky(port, client, position):
              {"client": client, "x": x, "y": y, "z": z, "block": 0})
 
 
-def roof_the_head(port, client, position):
-    """Place a plank over the body's head: a solid block over the head is
-    shade, and the world's own block table is what says a plank is solid."""
+def roof_the_head(port, client, page):
+    """Put a solid block over the body's head: a solid block over the head
+    is shade, and the world's own block table is what says it is solid.
+
+    Since D60 the economy is the server's: placing spends what the pack
+    holds. So the roof is earned first — the ground under the body's feet is
+    broken through, which puts that ground's own item in the pack (the ground
+    is solid by definition: the body stands on it) — and then placed over the
+    head. Any solid block shades; the block table says which is which."""
+    position = hud_state(page)["position"]
     x, z = int(position[0] // 1), int(position[2] // 1)
-    head = int(position[1]) + 2
+    # Earn the block: break the ground the body stands on.
+    post(f"http://localhost:{port}/edit",
+         {"client": client, "x": x, "y": int(position[1]) - 1, "z": z, "block": 0})
+    time.sleep(0.4)
+    # The pack now holds what the ground was; place it over the head. The
+    # body may have fallen a block when the floor went, so the head is read
+    # from the body's answer, not from where it started.
+    time.sleep(0.5)
+    state = hud_state(page)
+    head = int(state["position"][1]) + 2
+    entries = get(f"http://localhost:{port}/survival?client={client}")["pack"]
+    block_item = next((e["id"] for e in entries if e["block"]), None)
+    if block_item is None:
+        return None
     for y in range(head, head + 3):
         code, _ = post(f"http://localhost:{port}/edit",
-                       {"client": client, "x": x, "y": y, "z": z, "block": 12})
+                       {"client": client, "x": x, "y": y, "z": z, "block": block_item})
         if code == 200:
-            return (x, y, z)
+            return (x, y, z, block_item)
     return None
 
 
@@ -288,7 +308,7 @@ def main() -> int:
 
         # …and the same body under a roof: the heat comes back down.
         state = hud_state(page)
-        placed = roof_the_head(noon_port, client, state["position"])
+        placed = roof_the_head(noon_port, client, page)
         report["stages"]["roof"] = placed
         if placed is None:
             failures.append("the roof could not be placed over the body's head")

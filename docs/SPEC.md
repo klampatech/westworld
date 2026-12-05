@@ -741,7 +741,12 @@ A second *player*, session management, chat and social are later. The
       chunk had changed. Every refusal path was exercised against a live
       server: placing into a solid block, breaking air, an unknown client, an
       unknown block id and a height outside the world all answer **HTTP 400**
-      with the reason.*
+      with the reason.* *Measured in `westworld` on 2026-12-05 (**D60**): the
+      economy is now part of the edit — breaking earns the block's item in the
+      breaker's pack, placing spends one, and placing what the pack does not
+      hold is refused; the proof `tools/proofs/craft.sh` measures the earn,
+      the spend, the refusal and the water exemption (water is a place, not a
+      thing) against a live server.*
 - [x] Reload the page — the world is **still there** (server-side
       persistence, **D35** — the server writes its edits down and reads
       them back when it starts. *Measured in `westworld` on 2026-12-03: the
@@ -1027,8 +1032,12 @@ shade measured from the world's own blocks over the body's head, and the dust
 storm scheduled in the afternoon the way the townsman's day is. A body above
 the threshold runs its thirst 2.5× as fast and heat never kills on its own.
 Proved by `tools/proofs/climate.sh` against four skies, with `--no-survival`
-in full noon sun as the control. Still unticked in this phase: the crafting
-graph (and the block drops that feed it), day/night with real consequences.*
+in full noon sun as the control. **D60:** the crafting graph and the block
+drops that feed it — breaking a block earns its item in the breaker's pack,
+placing spends one, and the graph is four recipes the server owns and runs
+against the pack. The client's hotbar **is the pack**: what a body can place
+is what it carries. Proved by `tools/proofs/craft.sh`. Still unticked in
+this phase: day/night with real consequences.*
 
 ### Phase 2 — The western layer
 
@@ -1178,6 +1187,61 @@ unit; thirst is what the west charges a body for, and stacking multipliers
 would make the curves untunable); **visible dust and a sky that follows the
 hour** (that is day/night with real consequences — its own unit, and the
 renderer is not what this unit is about).
+
+**D60 — 2026-12-05 — The economy is the pack: breaking earns, placing
+spends, and the graph is a question the pack answers.**
+
+Phase 1's fifth unit: the crafting graph and the block drops that feed it.
+The pack stops being a trophy shelf and becomes an economy. Breaking a block
+puts what it was into the breaker's pack (`item_for_block` — a block item
+shares its block's id, so the drop is a lookup and not a translation table
+that can drift); placing one takes one out, and placing what the pack does
+not hold is refused with the reason. The check happens **before** anything
+is written, so a refused edit leaves the world untouched, and the economy is
+committed only once the edit itself has succeeded: a refused or lost edit
+spends nothing and earns nothing.
+
+Water is exempt, and the exemption is the item registry's own rule made
+load-bearing: water is a place, not a thing a body carries. Placing water
+costs the pack nothing, and breaking it earns nothing — the survival proof's
+water placement needed no change, because the rule was already written down
+in the registry and the economy obeys it.
+
+The graph is four recipes, all Layer 1, all fed by things the land itself
+holds: `saw_planks` (a log, two planks), `smelt_glass` (two sands, one
+glass), `press_adobe` (sand and hardpan) and `frame_lamp` (glass and tin).
+A recipe is a **multiset question** — does the pack hold the inputs — not a
+shaped grid: the pack is a set of counts, and a recipe that pretended to
+fill a grid nobody renders would be a lie the server tells. The server owns
+the graph and the pack (`POST /craft`, `GET /crafts`); the client's hotbar
+**is the pack** — its slots are rebuilt from the server's own `/survival`
+answer, so what a body can place is what it carries, and the client decides
+nothing. The craft bar on the page lights what the pack can feed; that
+annotation is display only, and the server is what answers.
+
+The proof (`tools/proofs/craft.sh`) walks the whole economy against a live
+server: the scan finds the land's own sand, hardpan and juniper (the
+hardpan is a patch of the plain's surface on a scale of tens of blocks, so
+the proof walks the body out to it, the way the well proof walks to the
+mesa); four breaks earn three families; the spend fills the holes the proof
+dug and is refused when the pack empties; the water exemption is measured;
+and the graph runs `smelt_glass`, `press_adobe` and `saw_planks`, refusing
+the recipes the pack cannot feed, the recipe that does not exist, and the
+client that never joined.
+
+Rejected: **a shaped-grid crafting system** (the pack is a multiset, not a
+3x3 grid; a grid UI is a conversation of its own, and a grid the server
+validates but the player cannot see is a lie); **drops as a separate
+probability table** (a block drops what it is — the drop *is* the block's
+id; a rarity roll on breaking a block would make the economy a slot machine
+and the registry a suggestion); **the pack persisting across restarts** (the
+world file is a log of block edits, D35; a body's pack is a session fact,
+like the body itself, D30 — what a body carries dies with the body, and
+that is the honest shape of scarcity); **crafting as a client decision** (the
+client draws what the pack can feed and asks; the server runs the recipe and
+owns the answer — D30's rule, and the reason the craft bar's lighting is
+labelled display-only); **food recipes** (cooking would need fire, and fire
+is a unit of its own — the graph starts with what the land gives up raw).
 
 **D35 — 2026-12-02 — The world is a file, not a memory.**
 The world is **generated**: the server makes a chunk when a client asks
@@ -2843,6 +2907,12 @@ came with it. The Phase 0 checklist was reset to unticked, because nothing in
 this repo is done. Every D-number still binds. The first task is the
 foundation: a workspace that builds, a server that serves, and a world that
 renders.
+
+**2026-12-05 — The economy is the pack (D60).** Phase 1's fifth unit:
+the crafting graph and the block drops that feed it. Breaking a block earns
+its item in the breaker's pack, placing spends one, water is exempt (a place,
+not a thing), and the graph is four recipes the server owns — the client's
+hotbar **is the pack**. Proved by `tools/proofs/craft.sh`.
 
 **2026-12-03 — The town's parts are joined by numbers (D42, D43).**
 Kyle's seven pictures of the town were turned into seven geometry

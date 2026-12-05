@@ -139,6 +139,9 @@ jobs:
       - name: proof — climate (the sun heats, the roof and the dust cool)
         run: tools/proofs/climate.sh
 
+      - name: proof — craft (the drops feed the graph, the graph spends the pack)
+        run: tools/proofs/craft.sh
+
       - name: proof — foundation (the first frame, in a browser)
         run: |
           ./target/release/westworld-server --port 8099 \

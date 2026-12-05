@@ -15,11 +15,11 @@ pub mod rng;
 pub mod wire;
 
 pub use atlas::{AtlasManifest, Tile};
-pub use crafting::{recipe_by_id, recipe_table_json, recipes, RecipeDef};
 pub use blocks::{
     block_def, block_id, block_table, block_table_json, blocks, is_opaque, is_solid, BlockDef,
     BlockId, Sound, AIR,
 };
+pub use crafting::{recipe_by_id, recipe_table_json, recipes, RecipeDef};
 pub use edits::{EditRecord, EDIT_BYTES};
 pub use items::{
     item_def, item_for_block, item_table_json, items, ItemDef, ItemId, FIRST_FREE_ITEM, RAW_MEAT,

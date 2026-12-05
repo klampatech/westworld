@@ -73,10 +73,7 @@ fn recipe_table() -> Vec<RecipeDef> {
         RecipeDef {
             id: "press_adobe".to_string(),
             name: "press adobe".to_string(),
-            inputs: vec![
-                (block_id("desert_sand"), 1),
-                (block_id("hardpan"), 1),
-            ],
+            inputs: vec![(block_id("desert_sand"), 1), (block_id("hardpan"), 1)],
             outputs: vec![(block_id("adobe"), 1)],
         },
         // Glass and tin framed into a lamp: light, for a body that has
@@ -144,11 +141,7 @@ mod tests {
         for r in recipes() {
             let mut seen: Vec<ItemId> = Vec::new();
             for (id, _) in &r.inputs {
-                assert!(
-                    !seen.contains(id),
-                    "recipe {} lists item {id} twice",
-                    r.id
-                );
+                assert!(!seen.contains(id), "recipe {} lists item {id} twice", r.id);
                 seen.push(*id);
             }
         }

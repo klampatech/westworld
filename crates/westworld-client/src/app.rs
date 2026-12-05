@@ -1246,7 +1246,7 @@ pub fn crafts() -> String {
                 .map(|inputs| {
                     inputs.iter().all(|entry| {
                         let id = entry.get(0).and_then(|v| v.as_u64()).unwrap_or(0) as u16;
-                        let n = entry.get(1).and_then(|v| v.as_u64()).unwrap_or(0);
+                        let n = entry.get(1).and_then(|v| v.as_u64()).unwrap_or(0) as u32;
                         pack_count(&app, id) >= n
                     })
                 })

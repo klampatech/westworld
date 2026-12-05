@@ -5,6 +5,74 @@ where the build actually is.
 
 ---
 
+## 2026-12-05 — Phase 1's fifth unit: the economy is the pack (D60)
+
+- **What landed.** The crafting graph and the block drops that feed it —
+  Phase 1's fifth unit. The pack stops being a trophy shelf and becomes an
+  economy: **breaking a block earns its item** in the breaker's pack (the
+  drop *is* the block's id — the item registry's lookup, not a translation
+  table), **placing spends one**, and placing what the pack does not hold is
+  refused with the reason. The check happens before anything is written, so a
+  refused edit leaves the world untouched, and the economy is committed only
+  once the edit itself has succeeded. **Water is exempt** — the registry's own
+  rule (water is a place, not a thing) made load-bearing; the survival proof's
+  water placement needed no change. The graph is four Layer 1 recipes the
+  server owns (`westworld_core::crafting`): `saw_planks` (a log, two planks),
+  `smelt_glass` (two sands, one glass), `press_adobe` (sand and hardpan),
+  `frame_lamp` (glass and tin) — a multiset question ("does the pack hold the
+  inputs"), not a shaped grid, because the pack is a set of counts and a grid
+  nobody renders would be a lie the server tells. `POST /craft` and
+  `GET /crafts` are the server's; **the client's hotbar is the pack** — its
+  slots are rebuilt from the server's own `/survival` answer, and the craft
+  bar on the page lights what the pack can feed (display only; the server is
+  what answers). Nine native tests in `crafting.rs`, one in `inventory.rs`.
+- **What was verified, and how.** `cargo test --workspace` — **429 tests,
+  0 failures** (was 419); `cargo fmt --all -- --check` clean; `cargo clippy
+  --workspace --all-targets -- -D warnings` clean; `cargo build --release`
+  and `tools/build-wasm.sh` clean (2,550,895-byte module); `asset-gen check`
+  **109/0**. The new proof `tools/proofs/craft.sh` ran **green twice**:
+  the scan found the land's own eight sands, eight juniper logs and the
+  hardpan patch (the proof walks the body out to it — the hardpan is tens of
+  blocks from the spawn, outside the client's hold radius); four breaks earned
+  three families and the hotbar showed exactly three slots; the spend filled
+  the holes the proof dug, the unheld place was refused ("you are not
+  carrying a desert_sand"), the water exemption placed at no cost; the graph
+  ran `smelt_glass`, `press_adobe` and `saw_planks`, and refused the recipe
+  the pack could not feed, the recipe that does not exist, and the client
+  that never joined; the crafted glass went back into the world and the
+  second glass was refused by the economy. **All sixteen proofs ran green on
+  this machine** (loop, town, horse, npc, mouse, players, audio, no-offline,
+  survival, hunt, well, climate, craft, foundation, edits, predict) — the
+  climate proof's roof now goes through the economy (the floor under the
+  body is broken, the ground's own item earned and placed over the head),
+  and the loop, mouse and audio proofs' placements work because the hotbar
+  is the pack. The proof is wired into `.github/workflows/ci.yml`; **CI has
+  not yet run it** from this branch — the run that exercises the new step is
+  the review material for this PR.
+- **A second agent is working in this tree, again.** Mid-session, `evo-bot-app`
+  committed two commits (0f7dd4a, 5ebd3ac) containing an in-flight snapshot
+  of this session's D60 work — including a `u64`/`u32` mismatch that only
+  failed the wasm build — and pushed them. The session's final state (the
+  fix, the fmt pass, the proof and the docs) is the next commit on the same
+  branch. Two agents sharing one working tree is a collision waiting to
+  happen; commit early, and expect the tree to move under you.
+- **What is NOT verified.** No human has broken a block and placed it back:
+  the economy is a proof's measurement. The pack does **not** persist across
+  restarts — a body's pack is a session fact, like the body itself (D30); the
+  world file is a log of block edits (D35), and what a body carries dies with
+  the body. The craft bar's cost labels show item **ids**, not names (the
+  page could map them through the block table; it is cosmetic). `frame_lamp`
+  is proved only as a refusal — no proof holds tin, because no tin is near
+  the spawn; the recipe is in the graph and the server runs it when the pack
+  can feed it. The hotbar rebuilds when the pack changes, so a proof that
+  places and breaks quickly can see the selected slot clamp — measured, not
+  felt. The stack cap (64) has a native test and no browser proof.
+- **Not done on purpose.** No day/night consequences (the last Phase 1 unit);
+  no shaped-grid crafting UI (the pack is a multiset; a grid is its own
+  conversation); no carried water or bucket (the D58 rejection stands); no
+  commit to `main`; this lands on `feat/phase-1-survival`, stacked on the same
+  PR as D56–D59 (#7).
+
 ## 2026-12-05 — Phase 1's fourth unit: the sun, the roof and the dust (D59)
 
 - **What landed.** Heat and dust — Phase 1's fourth unit, finished from the

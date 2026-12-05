@@ -1304,8 +1304,7 @@ async fn edit(State(state): State<Arc<AppState>>, body: Bytes) -> Response {
         if block_def(request.block).name == "water" {
             None
         } else {
-            let item = item_for_block(request.block)
-                .expect("every non-water block places an item");
+            let item = item_for_block(request.block).expect("every non-water block places an item");
             let held = sessions
                 .get(&request.client)
                 .map(|s| s.inventory().count(item))
@@ -1405,7 +1404,11 @@ fn refuse(why: &str) -> Response {
 /// The recipe table. The client draws what it can make from what the pack
 /// holds; the server still decides (D30, D60).
 async fn crafts() -> Response {
-    ([(header::CONTENT_TYPE, "application/json")], recipe_table_json()).into_response()
+    (
+        [(header::CONTENT_TYPE, "application/json")],
+        recipe_table_json(),
+    )
+        .into_response()
 }
 
 #[derive(Deserialize)]
@@ -1444,11 +1447,20 @@ async fn craft(State(state): State<Arc<AppState>>, body: Bytes) -> Response {
             .inputs
             .iter()
             .filter(|(id, n)| inv.count(*id) < *n)
-            .map(|(id, n)| format!("{} {}", n - inv.count(*id), westworld_core::item_def(*id).map(|d| d.name.as_str()).unwrap_or("?")))
+            .map(|(id, n)| {
+                format!(
+                    "{} {}",
+                    n - inv.count(*id),
+                    westworld_core::item_def(*id)
+                        .map(|d| d.name.as_str())
+                        .unwrap_or("?")
+                )
+            })
             .collect();
         return refuse(&format!(
             "the pack does not hold what {} takes: {}",
-            recipe.name, missing.join(", ")
+            recipe.name,
+            missing.join(", ")
         ));
     }
     // The outputs must fit the pack before anything is spent: a craft that
