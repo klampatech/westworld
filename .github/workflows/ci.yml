@@ -38,7 +38,9 @@ env:
 jobs:
   ci:
     name: build, test, prove
-    runs-on: ubuntu-latest
+    # Pinned, not ubuntu-latest: the pinned Playwright (1.60.0) refuses to
+    # install Chromium on the 26.04 runner image it does not know yet.
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
