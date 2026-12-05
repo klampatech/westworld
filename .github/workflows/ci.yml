@@ -92,7 +92,9 @@ jobs:
 
       - name: Install Playwright Chromium
         run: |
-          python3 -m pip install "playwright==${PLAYWRIGHT_VERSION}"
+          # Pillow is players.py's image-difference measurement; it is the
+          # only non-stdlib import any proof carries besides playwright.
+          python3 -m pip install "playwright==${PLAYWRIGHT_VERSION}" pillow
           python3 -m playwright install --with-deps chromium
 
       # Every proof starts its own server on its own port and refuses to run
