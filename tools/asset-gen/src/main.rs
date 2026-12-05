@@ -157,6 +157,7 @@ fn models(out: &Path) {
         model::rider(),
         model::townsman(),
         model::player(),
+        model::animal(),
     ] {
         if let Err(why) = model.validate() {
             eprintln!("the model is not a well-formed skeleton: {why}");

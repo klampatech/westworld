@@ -17,15 +17,24 @@
 //! GET  /blocks.json           the block table
 //! GET  /chunk.bin?x=&z=       one chunk, in the wire format
 //! POST /join                  a client joins: its id and where it stands
-//! POST /edit                  break or place one block; the changed chunk comes back
+//! POST /edit                  break or place one block; the changed chunk comes back.
+//!                            Breaking earns the block's item; placing spends one (D60).
 //! GET  /edits?since=&client=  what has changed since a revision
+//! GET  /crafts                the recipe table
+//! POST /craft                 run one recipe; the server owns the pack
 //! POST /mount                 get on a horse; the server decides
 //! POST /dismount              get off it
+//! GET  /survival?client=      this client's hunger, thirst, stamina, deaths, pack
+//! POST /drink                 drink; the server measures the water in reach
+//! POST /eat                   eat one of an item from the pack; the server decides
+//! GET  /animals               every animal the server owns
+//! POST /hit                   swing at the nearest animal; the server decides
 //! GET  /entities              every horse, and who is riding it
 //! GET  /models/horse.json     the generated horse model
 //! GET  /models/rider.json     the generated rider model
 //! GET  /models/townsman.json  the generated townsman model
 //! GET  /models/player.json    the generated standing player model
+//! GET  /models/animal.json    the generated animal model
 //! GET  /sounds.json           the sound manifest
 //! GET  /sounds/<name>.wav     one synthesised sound
 //! ```
@@ -35,8 +44,11 @@
 //! reported as done (D35), so a hole the server cannot remember is never
 //! reported as a hole.
 
+mod animals;
+mod climate;
 mod clock;
 mod horses;
+mod inventory;
 mod npc;
 mod session;
 mod world_file;
@@ -53,9 +65,13 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::Router;
 use serde::Deserialize;
-use westworld_core::{block_def, block_table_json, EditRecord, CHUNK_H, CHUNK_W};
+use westworld_core::{
+    block_def, block_table_json, item_for_block, recipe_table_json, EditRecord, CHUNK_H, CHUNK_W,
+};
 use westworld_world::World;
 
+use animals::Herd;
+use climate::Climate;
 use clock::Clock;
 use horses::Horses;
 use npc::Npc;
@@ -92,6 +108,10 @@ struct AppState {
     clock: Mutex<Clock>,
     /// The townsman who walks a daily schedule, if this country has one.
     npc: Mutex<Option<Npc>>,
+    /// The herd: the first animals to hunt, owned by the server (D30).
+    /// A country feature — `--no-town` takes them with the town, the way
+    /// every proof that counts entity triangles exactly stays exact.
+    herd: Mutex<Herd>,
     /// Where the generated models are on disk.
     models: PathBuf,
     /// Where the synthesised sounds are on disk.
@@ -100,6 +120,9 @@ struct AppState {
     /// publishes a position three blocks from the truth; the simulation is
     /// not touched, so the client's correction is what moves it.
     desync: f32,
+    /// Multiplies every survival drain. 0.0 is `--no-survival`: the stats
+    /// stay full forever, which is the negative control (D38).
+    survival_scale: f32,
     web: PathBuf,
     textures: PathBuf,
     client_dir: PathBuf,
@@ -163,6 +186,24 @@ async fn main() {
     let desync: f32 = flag(&args, "--desync")
         .and_then(|d| d.parse().ok())
         .unwrap_or(0.0);
+    // `--no-survival` takes the hunger, thirst and stamina away: the stats
+    // stay full forever, which is the negative control for every proof that
+    // measures them (D38). `--survival-scale` runs the curves faster or
+    // slower; a proof that wants to watch a body die of neglect does not
+    // want to wait twenty minutes for it.
+    let no_survival = args.iter().any(|a| a == "--no-survival");
+    // `--no-animals` takes the herd away from a country that has its town:
+    // the negative control for every proof that counts the herd (D38). The
+    // herd is a country feature, so `--no-town` takes it away too — the
+    // proofs that count entity triangles exactly run on `--no-town` worlds.
+    let animals_on = !args.iter().any(|a| a == "--no-animals") && town;
+    let survival_scale = if no_survival {
+        0.0
+    } else {
+        flag(&args, "--survival-scale")
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(1.0)
+    };
     // `--no-horse` takes the horses away: the negative control for every
     // picture of a horse (D38). The same seed, the same camera, no horse.
     let horses_on = !args.iter().any(|a| a == "--no-horse");
@@ -227,6 +268,9 @@ async fn main() {
     // them exactly as every later one is.
     let horse_positions: Vec<[f32; 3]> = horses.all().iter().map(|h| h.position).collect();
     let npc = Npc::spawn(&mut world, npc_on, &clock, &horse_positions);
+    // The herd is placed from the world's own seed, around the country's
+    // spawn point, while the world is still in hand.
+    let herd = Herd::spawn(&mut world, animals_on);
 
     let state = Arc::new(AppState {
         world: Mutex::new(world),
@@ -238,11 +282,13 @@ async fn main() {
         horses: Mutex::new(horses),
         clock: Mutex::new(clock),
         npc: Mutex::new(npc),
+        herd: Mutex::new(herd),
         models: root.join("assets/models"),
         sounds: root.join("assets/sounds"),
         desync,
         web: root.join("assets/web"),
         textures: root.join("assets/textures"),
+        survival_scale,
         // The dev server serves the **release** client by default: a debug
         // wasm is eight times the size and seven times the work, and the
         // mesher runs on the browser's main thread (D33).
@@ -265,15 +311,23 @@ async fn main() {
         .route("/join", post(join))
         .route("/edit", post(edit))
         .route("/edits", get(edits))
+        .route("/crafts", get(crafts))
+        .route("/craft", post(craft))
         .route("/input", post(input))
         .route("/players", get(players))
         .route("/entities", get(entities))
         .route("/mount", post(mount))
         .route("/dismount", post(dismount))
+        .route("/survival", get(survival))
+        .route("/drink", post(drink))
+        .route("/eat", post(eat))
+        .route("/animals", get(animals))
+        .route("/hit", post(hit))
         .route("/models/horse.json", get(model_horse))
         .route("/models/rider.json", get(model_rider))
         .route("/models/townsman.json", get(model_townsman))
         .route("/models/player.json", get(model_player))
+        .route("/models/animal.json", get(model_animal))
         .route("/sounds.json", get(sounds_json))
         .route("/sounds/{name}", get(sound_file))
         .with_state(state.clone());
@@ -299,8 +353,22 @@ async fn main() {
                 .lock()
                 .expect("the sessions lock is not poisoned");
             let mut world = ticker.world.lock().expect("the world lock is not poisoned");
+            // The west's climate, read off the clock (D59): the sun's share
+            // of the hour, the storm's share of the day. The server owns
+            // both, and every body in the country feels the same sky.
+            let climate = Climate::new(
+                ticker
+                    .clock
+                    .lock()
+                    .expect("the clock lock is not poisoned")
+                    .hour(),
+            );
+            let sun = climate.sun();
+            let storm = climate.storm_exposure();
+            let weather_thirst = climate.thirst_multiplier();
             for session in sessions.values_mut() {
-                session.tick(&mut world);
+                session.set_weather_thirst(weather_thirst);
+                session.tick(&mut world, sun, storm);
             }
             // A ridden horse goes where its rider is: the horse *is* the
             // rider's body, published for everybody else to draw.
@@ -314,6 +382,10 @@ async fn main() {
                     horses.follow(id, state.position, state.velocity, session.yaw());
                 }
             }
+            // The herd wanders on the same sixty-hertz clock as everyone
+            // else (D30): an animal is a body the server owns.
+            let mut herd = ticker.herd.lock().expect("the herd lock is not poisoned");
+            herd.tick(&mut world);
             // The world's clock, and the townsman who schedules against it.
             // He is ticked on the same clock as the sessions, so his walk is
             // the same sixty ticks a second a player's is.
@@ -361,6 +433,24 @@ async fn main() {
     if let Some((x, z)) = spawn_override {
         println!("  spawn        {x},{z} (--spawn): every player starts on that column");
     }
+    println!("  survival     {}", {
+        if no_survival {
+            "off (--no-survival): the negative control".to_string()
+        } else if survival_scale != 1.0 {
+            format!("scale {survival_scale} (--survival-scale)")
+        } else {
+            "on: hunger, thirst, stamina and heat run on the server's clock".to_string()
+        }
+    });
+    println!(
+        "  climate      sun {:.2} of the hour, dust storm {}",
+        Climate::new(start_hour).sun(),
+        if Climate::new(start_hour).storming() {
+            "blowing"
+        } else {
+            "not blowing"
+        }
+    );
     println!(
         "  clock        {} now, a day is {:.0} real seconds",
         clock_label(&state),
@@ -372,6 +462,16 @@ async fn main() {
             None if !npc_on => "off (--no-npc): the negative control".to_string(),
             None => "none: this country has no town to walk about in".to_string(),
             Some(n) => format!("the townsman, at the {}", n.published().stop),
+        }
+    });
+    println!("  animals      {}", {
+        let herd = state.herd.lock().expect("the herd lock");
+        if !animals_on {
+            "off (--no-animals, or --no-town): the negative control".to_string()
+        } else if herd.published().is_empty() {
+            "none: this country has no herd".to_string()
+        } else {
+            format!("{} wandering the country", herd.published().len())
         }
     });
     axum::serve(listener, app).await.expect("the server runs");
@@ -461,14 +561,17 @@ async fn join(State(state): State<Arc<AppState>>) -> Response {
             None => world.spawn(),
         };
         let spawn = [spawn[0] as f32, spawn[1] as f32, spawn[2] as f32];
-        let mut session = Session::new(&mut world, spawn);
+        let mut session = Session::new(&mut world, spawn, state.survival_scale);
         // The server owns the player, so the position it publishes is one the
         // client can start from: the body is allowed to land on the ground
         // before it is announced. A client told to start in mid-air would
         // spend its first second being corrected for a fall the server had
         // already finished (D30).
         for _ in 0..SETTLE_TICKS {
-            session.tick(&mut world);
+            // The settle ticks run the body's needs with the sky the server
+            // owns: a body that settles into the ground should not also
+            // settle into a thirst curve it never felt (D59).
+            session.tick(&mut world, 0.0, 1.0);
         }
         let position = session.published(0.0).position;
         sessions.insert(id.clone(), session);
@@ -603,11 +706,10 @@ fn new_client_id(state: &AppState) -> String {
 /// Every horse the server owns, and who is riding it. A second client draws
 /// the first one's horse from this.
 async fn entities(State(state): State<Arc<AppState>>) -> Response {
-    // `world`, then `horses`, then `clock`, then `npc`: the canonical lock
-    // order. This
-    // handler used to take `npc` before `clock`, which is the inversion
-    // that deadlocked it against the ticker whenever a client polled while
-    // the townsman was being ticked.
+    // `world`, then `horses`, then `herd`, then `clock`, then `npc`: the
+    // canonical lock order. This handler used to take `npc` before `clock`,
+    // which is the inversion that deadlocked it against the ticker whenever
+    // a client polled while the townsman was being ticked.
     //
     // Where the town is, so the client can turn the town's ambience up as
     // the player walks into it. The client decides nothing about where a
@@ -626,6 +728,7 @@ async fn entities(State(state): State<Arc<AppState>>) -> Response {
         .horses
         .lock()
         .expect("the horses lock is not poisoned");
+    let herd = state.herd.lock().expect("the herd lock is not poisoned");
     let clock = state.clock.lock().expect("the clock lock is not poisoned");
     let npc = state.npc.lock().expect("the npc lock is not poisoned");
     let list: Vec<serde_json::Value> = horses
@@ -662,17 +765,38 @@ async fn entities(State(state): State<Arc<AppState>>) -> Response {
             })]
         })
         .unwrap_or_default();
+    // The herd: the first animals to hunt, owned by the server (D30). A
+    // country with no herd publishes an empty list, which is the negative
+    // control (D38), not a missing feature.
+    let animals: Vec<serde_json::Value> = herd
+        .published()
+        .iter()
+        .map(|a| {
+            serde_json::json!({
+                "id": a.id,
+                "position": a.position,
+                "yaw": a.yaw,
+                "velocity": a.velocity,
+                "distance": a.distance,
+            })
+        })
+        .collect();
     (
         [(header::CONTENT_TYPE, "application/json")],
         serde_json::json!({
             "horses": list,
             "npcs": npcs,
+            "animals": animals,
             "town": town,
             "clock": {
                 "hour": clock.hour(),
                 "label": clock.label(),
                 "day_length": clock.day_length(),
                 "night": clock.is_night(),
+                // The sky's own curve, read off the server's clock (D61):
+                // how much of the hour is light. The client draws it; it
+                // computes nothing.
+                "light": westworld_sim::daylight(clock.hour()),
             },
         })
         .to_string(),
@@ -774,6 +898,256 @@ async fn dismount(State(state): State<Arc<AppState>>, body: Bytes) -> Response {
         .into_response()
 }
 
+/// This client's hunger, thirst, stamina and deaths. The server owns the
+/// numbers (D30's rule applied to a body's needs); the client draws them.
+async fn survival(State(state): State<Arc<AppState>>, Query(q): Query<SurvivalQuery>) -> Response {
+    if !touch_client(&state, &q.client) {
+        return refuse("a client that never joined has no body to feed");
+    }
+    let sessions = state
+        .sessions
+        .lock()
+        .expect("the sessions lock is not poisoned");
+    let Some(session) = sessions.get(&q.client) else {
+        return refuse("this client has no player");
+    };
+    let s = session.survival();
+    let pack = session.inventory().published();
+    // The west's climate, read off the clock (D59): the sun's share of the
+    // hour, whether the dust storm is blowing, and the thirst multiplier the
+    // weather pays. The server owns all of it; the client draws it.
+    let climate = Climate::new(
+        state
+            .clock
+            .lock()
+            .expect("the clock lock is not poisoned")
+            .hour(),
+    );
+    (
+        [(header::CONTENT_TYPE, "application/json")],
+        serde_json::json!({
+            "hunger": s.hunger,
+            "thirst": s.thirst,
+            "stamina": s.stamina,
+            "heat": s.heat,
+            "deaths": s.deaths,
+            "scale": state.survival_scale,
+            "pack": pack,
+            "sun": climate.sun(),
+            "storm": climate.storming(),
+            "thirst_multiplier": climate.thirst_multiplier(),
+        })
+        .to_string(),
+    )
+        .into_response()
+}
+
+#[derive(Deserialize)]
+struct SurvivalQuery {
+    #[serde(default)]
+    client: String,
+}
+
+/// Drink. **The server decides** (D32's rule, a fifth time): it measures the
+/// water in reach of where *it* says this player is — the same voxel lookup
+/// the world keeps — and refuses if there is none. A client cannot drink from
+/// a pond across the country by asking politely.
+async fn drink(State(state): State<Arc<AppState>>, body: Bytes) -> Response {
+    #[derive(Deserialize)]
+    struct DrinkRequest {
+        client: String,
+    }
+    let request: DrinkRequest = match serde_json::from_slice(&body) {
+        Ok(r) => r,
+        Err(e) => return refuse(&format!("the drink is not JSON: {e}")),
+    };
+    if !touch_client(&state, &request.client) {
+        return refuse("a client that never joined cannot drink");
+    }
+    // `sessions` before `world`: the canonical lock order.
+    let mut sessions = state
+        .sessions
+        .lock()
+        .expect("the sessions lock is not poisoned");
+    let Some(session) = sessions.get_mut(&request.client) else {
+        return refuse("this client has no player");
+    };
+    let reach = session.sim.state().position;
+    let mut world = state.world.lock().expect("the world lock is not poisoned");
+    if !water_within_reach(&mut world, reach) {
+        return refuse("there is no water within reach");
+    }
+    session.drink();
+    let s = session.survival();
+    (
+        [(header::CONTENT_TYPE, "application/json")],
+        serde_json::json!({ "thirst": s.thirst, "deaths": s.deaths }).to_string(),
+    )
+        .into_response()
+}
+
+/// Eat one of an item from the pack. **The server decides** (D32's rule, a
+/// sixth time): the pack is a server-owned fact, the food value is the
+/// registry's, and a body cannot eat what it does not carry.
+async fn eat(State(state): State<Arc<AppState>>, body: Bytes) -> Response {
+    #[derive(Deserialize)]
+    struct EatRequest {
+        client: String,
+        /// The item id to eat. Omitted means "whatever food is in the
+        /// pack" — the first food the registry offers, by id.
+        #[serde(default)]
+        item: Option<u16>,
+    }
+    let request: EatRequest = match serde_json::from_slice(&body) {
+        Ok(r) => r,
+        Err(e) => return refuse(&format!("the meal is not JSON: {e}")),
+    };
+    if !touch_client(&state, &request.client) {
+        return refuse("a client that never joined cannot eat");
+    }
+    let mut sessions = state
+        .sessions
+        .lock()
+        .expect("the sessions lock is not poisoned");
+    let Some(session) = sessions.get_mut(&request.client) else {
+        return refuse("this client has no player");
+    };
+    // Which item: the one asked for, if the pack holds it and it is food;
+    // otherwise the first food the pack holds.
+    let wanted = request.item.unwrap_or_else(|| {
+        westworld_core::items()
+            .iter()
+            .find(|i| i.is_food() && session.inventory().count(i.id) > 0)
+            .map(|i| i.id)
+            .unwrap_or(0)
+    });
+    let def = match westworld_core::items().iter().find(|i| i.id == wanted) {
+        Some(def) if def.is_food() => def,
+        _ => return refuse("that is not food"),
+    };
+    if session.inventory().count(def.id) == 0 {
+        return refuse("there is no food to eat");
+    }
+    session.eat(def.id).expect("the meal was just checked");
+    let s = session.survival();
+    (
+        [(header::CONTENT_TYPE, "application/json")],
+        serde_json::json!({
+            "ate": def.name,
+            "hunger": s.hunger,
+            "pack": session.inventory().published(),
+        })
+        .to_string(),
+    )
+        .into_response()
+}
+
+/// Every animal the server owns, and where it is. A second client draws the
+/// herd from this, exactly as it draws the horses (D30).
+async fn animals(State(state): State<Arc<AppState>>) -> Response {
+    let herd = state.herd.lock().expect("the herd lock is not poisoned");
+    let list: Vec<serde_json::Value> = herd
+        .published()
+        .iter()
+        .map(|a| {
+            serde_json::json!({
+                "id": a.id,
+                "position": a.position,
+                "yaw": a.yaw,
+                "velocity": a.velocity,
+                "distance": a.distance,
+            })
+        })
+        .collect();
+    (
+        [(header::CONTENT_TYPE, "application/json")],
+        serde_json::json!({ "animals": list }).to_string(),
+    )
+        .into_response()
+}
+
+/// How far from the body the server lets a swing reach, in blocks: the
+/// hand's own reach, measured against where the **server** says the player
+/// is (D30).
+const HIT_REACH: f32 = 3.5;
+
+/// Swing at the nearest animal. **The server decides** (D32's rule, a
+/// seventh time): the reach is measured against the server's position for
+/// the player, the animal must exist, and the kill puts the meat in the
+/// hitter's pack — a client cannot hunt an animal across the country by
+/// asking politely, and cannot eat what the swing did not leave.
+async fn hit(State(state): State<Arc<AppState>>, body: Bytes) -> Response {
+    #[derive(Deserialize)]
+    struct HitRequest {
+        client: String,
+    }
+    let request: HitRequest = match serde_json::from_slice(&body) {
+        Ok(r) => r,
+        Err(e) => return refuse(&format!("the swing is not JSON: {e}")),
+    };
+    if !touch_client(&state, &request.client) {
+        return refuse("a client that never joined cannot swing");
+    }
+    // `sessions` before `world`: the canonical lock order.
+    let mut sessions = state
+        .sessions
+        .lock()
+        .expect("the sessions lock is not poisoned");
+    let Some(session) = sessions.get_mut(&request.client) else {
+        return refuse("this client has no player");
+    };
+    let position = session.sim.state().position;
+    let mut herd = state.herd.lock().expect("the herd lock is not poisoned");
+    let Some((id, distance)) = herd.nearest_within(position, HIT_REACH) else {
+        return refuse("there is no animal within reach");
+    };
+    herd.kill(
+        &mut state.world.lock().expect("the world lock is not poisoned"),
+        id,
+    );
+    let meat = crate::inventory::hunted_meat();
+    let carried = session.inventory_mut().add(meat, 1);
+    (
+        [(header::CONTENT_TYPE, "application/json")],
+        serde_json::json!({
+            "killed": id,
+            "distance": distance,
+            "meat": carried,
+            "pack": session.inventory().published(),
+        })
+        .to_string(),
+    )
+        .into_response()
+}
+
+/// How far from the body the server looks for water, in blocks: a little
+/// further than the hand's reach, so bending over a pond works and a pond a
+/// chunk away does not.
+const DRINK_REACH: f32 = 4.0;
+
+/// Is there a water block within [`DRINK_REACH`] of the body? The server's
+/// own block table is the authority on what water is (D24).
+fn water_within_reach(world: &mut World, position: [f32; 3]) -> bool {
+    let water = westworld_core::block_id("water");
+    let cx = position[0].floor() as i32;
+    let cz = position[2].floor() as i32;
+    let cy = position[1].floor() as i32;
+    let r = DRINK_REACH as i32;
+    for dz in -r..=r {
+        for dx in -r..=r {
+            for y in (cy - 1)..(cy + 2) {
+                if world.block_at(cx + dx, y, cz + dz) == water {
+                    // The body's own column included: a body standing in
+                    // water is the plainest case of all.
+                    let _ = (dx, dz);
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
 async fn model_horse(State(state): State<Arc<AppState>>) -> Response {
     file(
         &state.models.join("horse.json"),
@@ -805,6 +1179,17 @@ async fn model_townsman(State(state): State<Arc<AppState>>) -> Response {
 async fn model_player(State(state): State<Arc<AppState>>) -> Response {
     file(
         &state.models.join("player.json"),
+        "application/json; charset=utf-8",
+    )
+    .await
+}
+
+/// The animal: the first thing to hunt. A four-footed body in the atlas's
+/// own browns and tawny (`tools/asset-gen`), drawn through the same
+/// model-and-atlas path as every other body (D30).
+async fn model_animal(State(state): State<Arc<AppState>>) -> Response {
+    file(
+        &state.models.join("animal.json"),
         "application/json; charset=utf-8",
     )
     .await
@@ -914,6 +1299,43 @@ async fn edit(State(state): State<Arc<AppState>>, body: Bytes) -> Response {
         return refuse("there is nothing there to break");
     }
 
+    // The economy (D60): breaking a block puts what it was into the
+    // breaker's pack; placing one takes one out. The check happens **before**
+    // anything is written, so a refused edit leaves the world untouched. Water
+    // is a place, not a thing (the item registry's own rule): it is neither
+    // dropped nor carried, and placing it costs nothing.
+    let pack_change: Option<u16> = if placing {
+        if block_def(request.block).name == "water" {
+            None
+        } else {
+            let item = item_for_block(request.block).expect("every non-water block places an item");
+            let held = sessions
+                .get(&request.client)
+                .map(|s| s.inventory().count(item))
+                .unwrap_or(0);
+            if held == 0 {
+                return refuse(&format!(
+                    "you are not carrying a {} — break a block to gather one",
+                    block_def(request.block).name
+                ));
+            }
+            Some(item)
+        }
+    } else {
+        // Breaking: what the block was, if it is a thing a body can carry.
+        let item = item_for_block(current);
+        if let Some(item) = item {
+            let full = sessions
+                .get(&request.client)
+                .map(|s| s.inventory().count(item) >= inventory::STACK_CAP)
+                .unwrap_or(false);
+            if full {
+                return refuse("the pack is full — something must be spent or eaten");
+            }
+        }
+        item
+    };
+
     let record = EditRecord {
         x: request.x,
         y: request.y as u16,
@@ -943,6 +1365,17 @@ async fn edit(State(state): State<Arc<AppState>>, body: Bytes) -> Response {
             request.z.div_euclid(CHUNK_W as i32),
         );
     }
+    // The economy is committed only once the edit itself has succeeded: a
+    // refused or lost edit spends nothing and earns nothing (D60).
+    if let Some(item) = pack_change {
+        if let Some(session) = sessions.get_mut(&request.client) {
+            if placing {
+                session.inventory_mut().take(item);
+            } else {
+                session.inventory_mut().add(item, 1);
+            }
+        }
+    }
     let revision = {
         let mut edits = state.edits.lock().expect("the edits lock is not poisoned");
         edits.revision += 1;
@@ -970,6 +1403,95 @@ async fn edit(State(state): State<Arc<AppState>>, body: Bytes) -> Response {
 
 fn refuse(why: &str) -> Response {
     (StatusCode::BAD_REQUEST, why.to_string()).into_response()
+}
+
+/// The recipe table. The client draws what it can make from what the pack
+/// holds; the server still decides (D30, D60).
+async fn crafts() -> Response {
+    (
+        [(header::CONTENT_TYPE, "application/json")],
+        recipe_table_json(),
+    )
+        .into_response()
+}
+
+#[derive(Deserialize)]
+struct CraftRequest {
+    client: String,
+    recipe: String,
+}
+
+/// Run one recipe against this client's pack. **The server decides** (D30):
+/// the pack is a server-owned fact, the graph is the server's table, and a
+/// craft is refused — not half-run — when the inputs are not all there or the
+/// outputs would not fit.
+async fn craft(State(state): State<Arc<AppState>>, body: Bytes) -> Response {
+    let request: CraftRequest = match serde_json::from_slice(&body) {
+        Ok(r) => r,
+        Err(e) => return refuse(&format!("the craft request is not JSON: {e}")),
+    };
+    if !touch_client(&state, &request.client) {
+        return refuse("a client that never joined cannot craft");
+    }
+    let Some(recipe) = westworld_core::recipe_by_id(&request.recipe) else {
+        return refuse(&format!("there is no recipe called {}", request.recipe));
+    };
+    // `sessions` is the only lock this handler takes: the pack is a session
+    // fact, and the graph is static. No world lock, no inversion (D51).
+    let mut sessions = state
+        .sessions
+        .lock()
+        .expect("the sessions lock is not poisoned");
+    let Some(session) = sessions.get_mut(&request.client) else {
+        return refuse("this client has no player");
+    };
+    let inv = session.inventory_mut();
+    if !recipe.satisfiable(|id| inv.count(id)) {
+        let missing: Vec<String> = recipe
+            .inputs
+            .iter()
+            .filter(|(id, n)| inv.count(*id) < *n)
+            .map(|(id, n)| {
+                format!(
+                    "{} {}",
+                    n - inv.count(*id),
+                    westworld_core::item_def(*id)
+                        .map(|d| d.name.as_str())
+                        .unwrap_or("?")
+                )
+            })
+            .collect();
+        return refuse(&format!(
+            "the pack does not hold what {} takes: {}",
+            recipe.name,
+            missing.join(", ")
+        ));
+    }
+    // The outputs must fit the pack before anything is spent: a craft that
+    // cannot be completed is refused, not half-run.
+    for (id, n) in &recipe.outputs {
+        if inv.count(*id) + n > inventory::STACK_CAP {
+            return refuse("the pack cannot hold what this recipe makes");
+        }
+    }
+    for (id, n) in &recipe.inputs {
+        for _ in 0..*n {
+            inv.take(*id);
+        }
+    }
+    for (id, n) in &recipe.outputs {
+        inv.add(*id, *n);
+    }
+    (
+        [(header::CONTENT_TYPE, "application/json")],
+        serde_json::json!({
+            "ok": true,
+            "recipe": recipe.id,
+            "pack": session.inventory().published(),
+        })
+        .to_string(),
+    )
+        .into_response()
 }
 
 /// What has changed since a revision. The usual answer is an empty list.

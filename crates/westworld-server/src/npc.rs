@@ -204,7 +204,10 @@ impl Npc {
             .find(|b| b.name == SCHEDULE[start].building)?;
         let (x, y, z) = doorstep.doorstep();
         let position = [x as f32 + 0.5, y as f32, z as f32 + 0.5];
-        let mut session = Session::new(world, position);
+        // Scale 0.0: the townsman does not hunger, thirst or tire. He is
+        // the proof that the schedule pattern works, not a body with needs,
+        // and a death-teleport in his day would break it.
+        let mut session = Session::new(world, position, 0.0);
         session.sim.set_speed_scale(NPC_SPEED_SCALE);
         session.set_yaw(Self::facing(&doorstep.side));
         let mut npc = Self {
@@ -334,7 +337,7 @@ impl Npc {
             yaw: input.yaw,
         }]);
         let before = position;
-        self.session.tick(world);
+        self.session.tick(world, 0.0, 1.0);
         let after = self.position();
         let moved = ((after[0] - before[0]).powi(2) + (after[2] - before[2]).powi(2)).sqrt();
         self.distance += moved;
