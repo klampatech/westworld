@@ -5,6 +5,64 @@ where the build actually is.
 
 ---
 
+## 2026-12-05 — Phase 1's third unit: the well is dug now (D58)
+
+- **What landed.** Water sources and wells — Phase 1's third unit. The
+groundwater table is a fact of the land (`Column::groundwater_table`,
+`GROUNDWATER_DEPTH = 3`): three blocks under the surface of every column
+that holds groundwater — the plain, the drain, the wash, the field — and
+absent from the high and dry ground (talus, bench, mesa top). A player who
+digs a cell at or below their column's table opens a weep: the cell comes
+back water. The seep lives in **chunk generation**, as a pure function of the
+landform and the edit log — not as a record of its own — so the well is full
+the moment it is dug, full after a restart, and the edit log remembers only
+what the players did, never the water that answers them. A wet cell cannot be
+dug away (the seep refills it the instant it is dug): the water table is the
+bottom of the well. The drink needed no new code — `POST /drink` already
+measures the water in reach of where the server says the body is, and a body
+that breaks its own floor falls into the shaft it dug and stands in the water.
+  - **The edits proof is now hermetic.** It ran on the repo's default
+    `.world/` root, which accumulates the proof's own edits across sessions;
+    with the seep, a stale shaft at the spawn put the player below the water
+table, and the proof's "the client holds 0" check met water instead of air.
+    The proof now runs on a scratch root of its own (the way the loop proof
+    does), so no proof writes the repo's `.world/` anymore. (The machine's
+    `westworld-server.service` — the tailnet dev server on port 8130, left
+    running on purpose per the 2026-12-04 entry — still keeps a header-only
+    `.world/edits.wed` in the repo; it is gitignored and nothing reads it.)
+- **What was verified, and how.** `cargo test --workspace` — **408 tests,
+  0 failures** (was 404; the four new ones are the water table's place, the
+  well dug and answered, the well full after a restart, and the mesa dry at
+every depth); `cargo fmt --all -- --check` clean; `cargo clippy
+  --workspace --all-targets -- -D warnings` clean; `cargo build --release`
+  and `tools/build-wasm.sh` clean; `asset-gen check` **109/0**. The new
+  proof `tools/proofs/well.sh` ran **green repeatedly**: the four digs down
+  the spawn's column answered — water (block 15) at the table (y=60), air
+  above it; the body broke its own floor, fell into the shaft, and the drink
+  was answered (thirst 0.994→0.999); the same four digs on the mesa column
+  at (47,-64) weeped nothing at any depth (the land itself is the D38
+  control). **All fourteen proofs ran green on this machine, twice** (loop,
+  town, horse, npc, mouse, players, audio, no-offline, survival, hunt, well,
+  foundation, edits, predict). **CI ran green on this branch** (run
+  47503887511): fmt, clippy `-D warnings`, 408 workspace tests, the release
+  server, the wasm client, `asset-gen check` 109/0, and every proof in
+  headless Chromium — the well proof answered "the water table answers the
+  dig, and the mesa stays dry" in CI.
+- **What is NOT verified.** No human has dug a well: the well is a proof's
+  measurement. A body standing on the surface above a sealed well cannot
+  drink (the water is three blocks down, outside the reach) — that is the
+  honest shape of it, and it is unmeasured by a human. The seep fills only
+  the dug cell; water does not flow along the table or spread sideways — a
+  well is a column of one, and a field of wells is a field of one-block
+  holes. The table's depth (3) is a constant with a test, not a playtested
+  number: whether three blocks feels right is a human question.
+- **Not done on purpose.** No bucket or carried water (that is the crafting
+  graph's unit); no flowing water or fluid simulation (a Phase 3
+  conversation, and the spec's non-goal list does not forgive scope); no
+  heat/dust, no day/night consequences — each is its own unit. No commit to
+  `main`; this lands on `feat/phase-1-survival`, stacked on the same PR as
+  D56 and D57 (#7).
+
 ## 2026-12-05 — Phase 1's second unit: the herd is hunted now (D57)
 
 - **What landed.** Food, inventory and the first animals to hunt — Phase 1's
@@ -749,15 +807,17 @@ where the build actually is.
 
 ## THE ONE NEXT TASK
 
-*Phase 1's first two units landed 2026-12-05 — the body has needs (D56) and
-the herd is hunted (D57); see the entries at the top of this file.* The next
-unit is **water sources and wells a player can make**: water that the world
-generator put in the ground is where a body drinks, but the west is dry and
-the acceptance criterion is survival *by planning* — a player must be able to
-find, dig, or build a water source and drink from it. Then, in order: heat
-and dust, the crafting graph (with the block drops that feed it), day/night
-with real consequences. The two Phase 0 boxes that only a human can tick
-stay unticked on purpose: **a human plays it**, and **concept art** (PR #5).
+*Phase 1's first three units landed 2026-12-05 — the body has needs (D56),
+the herd is hunted (D57), and the well is dug (D58); see the entries at the
+top of this file.* The next unit is **heat and dust**: the west's climate as
+a survival pressure — sun that drains a body in the open noon, shade and the
+night that give it back, dust storms that move the air. It belongs in
+`westworld-sim` beside the hunger curves (Layer 1: it would feel at home in
+any survival game), and the server owns it exactly as it owns the meters
+(D30's rule). Then, in order: the crafting graph (with the block drops that
+feed it), day/night with real consequences. The two Phase 0 boxes that only
+a human can tick stay unticked on purpose: **a human plays it**, and
+**concept art** (PR #5).
 
 Not chosen, and why: **positional audio** — a mono bed and unpositioned
 one-shots are enough for Phase 0 and a panner is a decision of its own.

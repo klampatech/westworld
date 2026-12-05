@@ -280,6 +280,29 @@ impl World {
             }
         }
 
+        // The water table (D58): a column that holds groundwater weeps into
+        // the air the players have dug below its table. The seep is a
+        // function of the landform and the edit log alone, so a well is full
+        // the moment it is dug, full after a restart, and the log remembers
+        // only what the players did — never the water that answers them.
+        for lz in 0..CHUNK_W {
+            for lx in 0..CHUNK_W {
+                let x = x0 + lx as i32;
+                let z = z0 + lz as i32;
+                let col = self.landform.column_with(x, z, &features);
+                let Some(table) = col.groundwater_table() else {
+                    continue;
+                };
+                let water = block_id("water");
+                for y in 0..=table.max(0) {
+                    let idx = (lz * CHUNK_W + lx) * CHUNK_H + y as usize;
+                    if blocks[idx] == 0 {
+                        blocks[idx] = water;
+                    }
+                }
+            }
+        }
+
         blocks
     }
 
@@ -333,6 +356,14 @@ impl World {
     /// solid block, or 0 when the column is empty.
     pub fn ground_height(&mut self, x: i32, z: i32) -> u32 {
         self.landform.column(x, z).top
+    }
+
+    /// The y of the groundwater table for a column (D58), or `None` for the
+    /// high and dry ground where the water is not. A player who digs a cell
+    /// at or below this y opens a weep: the chunk that comes back holds
+    /// water in the cell they broke.
+    pub fn water_table(&mut self, x: i32, z: i32) -> Option<i32> {
+        self.landform.column(x, z).groundwater_table()
     }
 
     /// Where a new player stands: on open ground near the origin, a block
@@ -947,5 +978,93 @@ mod tests {
             }
         }
         assert!(checked > 0, "no leaves anywhere near the origin");
+    }
+
+    // ---- the water table: the well a player digs (D58) ------------------
+
+    #[test]
+    fn the_water_table_is_three_blocks_below_the_plain_and_absent_from_the_mesa() {
+        let mut w = World::new(SEED);
+        // The plain near the origin: top 63, table at 60.
+        let top = w.ground_height(8, 8) as i32;
+        assert_eq!(w.water_table(8, 8), Some(top - 3));
+        assert_eq!(w.water_table(8, 8), Some(63 - 3));
+        // The mesa is high and dry: no table at all.
+        assert_eq!(w.water_table(47, -64), None);
+    }
+
+    #[test]
+    fn a_well_is_dugged_and_the_water_table_answers() {
+        let mut w = World::new(SEED);
+        let water = block_id("water");
+        let table = w.water_table(8, 8).expect("the plain holds groundwater");
+        // Dig the surface and the two sub-surface blocks: dry, as dry ground
+        // is.
+        for y in (table + 1..=w.ground_height(8, 8) as i32).rev() {
+            w.apply_edit(8, y, 8, 0);
+            assert_eq!(
+                w.block_at(8, y, 8),
+                0,
+                "the cell at {y} should be a dry hole"
+            );
+        }
+        // The fourth block down is below the table, and the cell weeps.
+        w.apply_edit(8, table, 8, 0);
+        assert_eq!(w.block_at(8, table, 8), water, "the weep did not answer");
+        // The seep is a function of the land and the log, not a record of
+        // its own: the log remembers only what the players did.
+        assert_eq!(w.edit_count(), 4);
+    }
+
+    #[test]
+    fn the_well_is_full_after_a_restart_too() {
+        // The seep lives in chunk generation, so a world rebuilt from the
+        // same edit log weeps the same well: the restart does not drain it.
+        let mut w = World::new(SEED);
+        let table = w.water_table(8, 8).expect("the plain holds groundwater");
+        let records = vec![
+            EditRecord {
+                x: 8,
+                y: w.ground_height(8, 8) as u16,
+                z: 8,
+                block: 0,
+            },
+            EditRecord {
+                x: 8,
+                y: (table + 2) as u16,
+                z: 8,
+                block: 0,
+            },
+            EditRecord {
+                x: 8,
+                y: (table + 1) as u16,
+                z: 8,
+                block: 0,
+            },
+            EditRecord {
+                x: 8,
+                y: table as u16,
+                z: 8,
+                block: 0,
+            },
+        ];
+        let mut fresh = World::new(SEED);
+        fresh.apply_edits(&records);
+        assert_eq!(
+            fresh.block_at(8, table, 8),
+            block_id("water"),
+            "the restarted world did not weep the well"
+        );
+    }
+
+    #[test]
+    fn the_mesa_stays_dry_at_every_depth() {
+        let mut w = World::new(SEED);
+        let top = w.ground_height(47, -64) as i32;
+        assert_eq!(w.water_table(47, -64), None);
+        for y in (top - 4..=top).rev() {
+            w.apply_edit(47, y, -64, 0);
+            assert_eq!(w.block_at(47, y, -64), 0, "the mesa wept at {y}");
+        }
     }
 }

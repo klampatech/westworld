@@ -12,8 +12,10 @@ is still there — and photographs it again.
 
 import argparse
 import json
+import os
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.request
 
@@ -57,13 +59,26 @@ def main() -> int:
     parser.add_argument("--pitch", type=float, default=-1.2)
     args = parser.parse_args()
     url = f"http://localhost:{args.port}"
-    # The proof owns the server's life, so it can restart it and look again.
-    server = subprocess.Popen(
-        [args.server, "--port", str(args.port)],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        start_new_session=True,
-    )
+    # The proof owns the server's life, so it can restart it and look again —
+    # and it owns the server's *world* too: the proof runs on a scratch root
+    # of its own, the way the loop proof does, so a shaft of stale edits left
+    # in the repo's `.world/` by an earlier session cannot move the player's
+    # spawn into a hole (and, since D58, a hole below the water table is a
+    # well, not a hole: the proof's "the client holds 0" check is only true
+    # of the dry ground above the table).
+    root = tempfile.mkdtemp(prefix="westworld-edits-")
+    os.symlink(os.path.join(os.getcwd(), "assets"), os.path.join(root, "assets"))
+    os.symlink(os.path.join(os.getcwd(), "target"), os.path.join(root, "target"))
+
+    def start_server():
+        return subprocess.Popen(
+            [args.server, "--port", str(args.port), "--root", root],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+
+    server = start_server()
     wait_for_server(args.port)
 
     with sync_playwright() as p:
@@ -116,12 +131,7 @@ def main() -> int:
     server.terminate()
     server.wait(timeout=10)
     time.sleep(0.5)
-    server = subprocess.Popen(
-        [args.server, "--port", str(args.port)],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        start_new_session=True,
-    )
+    server = start_server()
     wait_for_server(args.port)
     after = server_chunk(args.port, cx, cz)
     print(f"after a restart the server's chunk {cx},{cz} is {len(after)} bytes")

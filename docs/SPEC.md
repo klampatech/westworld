@@ -962,20 +962,23 @@ animals to hunt.
 **Playtest acceptance:** a player can survive three in-game days by
 planning — and die by failing to.
 
-*Phase 1 progress, measured in `westworld` on 2026-12-05 (**D56**, **D57**):
-the first two units have landed. **D56:** hunger, thirst and stamina run on
-the server's own clock (`westworld-sim::survival`, tunable curves, no western
-content), the server gates the sprint on the body's stamina, water is drunk
-where the server's own block table says there is water, and a body left to
-itself dies of neglect, the death counted and the body respawned. **D57:**
-the first animals to hunt — eight of them, bodies the server owns and
-publishes, killed by a swing the server measures and refusing, eaten from a
-server-owned pack, hunger restored. Proved by `tools/proofs/survival.sh`
-against three servers and `tools/proofs/hunt.sh` against two — the herd and
-the `--no-animals` control (D38) — with the HUD bars drawn from the server's
-numbers. Still unticked in this phase: water sources and wells in the world
-itself, heat and dust, the crafting graph (and the block drops that feed it),
-day/night with real consequences.*
+*Phase 1 progress, measured in `westworld` on 2026-12-05 (**D56**, **D57**,
+**D58**): the first three units have landed. **D56:** hunger, thirst and
+stamina run on the server's own clock (`westworld-sim::survival`, tunable
+curves, no western content), the server gates the sprint on the body's
+stamina, water is drunk where the server's own block table says there is
+water, and a body left to itself dies of neglect, the death counted and the
+body respawned. **D57:** the first animals to hunt — eight of them, bodies
+the server owns and published, killed by a swing the server measures and
+refusing, eaten from a server-owned pack, hunger restored. **D58:** the
+water table — three blocks under the low ground, absent from the high and dry
+ground — and the well a player digs: the seep is a function of the landform
+and the edit log, so the well is full the moment it is dug and full after a
+restart. Proved by `tools/proofs/survival.sh`, `tools/proofs/hunt.sh` and
+`tools/proofs/well.sh` — the last against the land itself as the control (the
+mesa stays dry at every depth). Still unticked in this phase: heat and dust,
+the crafting graph (and the block drops that feed it), day/night with real
+consequences.*
 
 ### Phase 2 — The western layer
 
@@ -2007,6 +2010,47 @@ block yields nothing yet — that is the crafting graph's unit, and a drop
 table without a crafting graph is a table nobody can use); **the animals
 needing survival meters** (an animal's needs are the wander's business, and
 a hunger curve on a deer is a curve nobody reads).
+
+**D58 — 2026-12-05 — The water table is a fact of the land, and the well a
+player digs is the land answering.**
+
+Phase 1's third unit: water sources and wells. The groundwater table sits
+three blocks (`GROUNDWATER_DEPTH`) below the surface of every column that
+holds groundwater — the plain, the drain, the wash, the field — and is
+absent from the high and dry ground (talus, bench, mesa top). A player who
+digs a cell at or below their column's table opens a weep: the cell comes
+back water. The seep lives in chunk generation, as a pure function of the
+landform and the edit log — not as a record of its own — so the well is full
+the moment it is dug, full after a restart, and the edit log remembers only
+what the players did, never the water that answers them. A wet cell can
+cannot be dug away (digging it is refused the instant it is dug: the seep
+refills it from the land), which is what makes the well a well and not a
+shaft: the water table is the bottom.
+
+The drink needed no new code: `POST /drink` already measures the water in
+reach of where the server says the body is, and a body that breaks its own
+floor falls into the shaft it dug and stands in the water. The body that
+stands on the surface above a sealed well cannot drink — the water is three
+blocks down, outside the reach — and that is the honest shape of it: a well
+is drunk from by someone at the bottom of it, or from a bucket that does not
+exist yet.
+
+The control is the land itself (D38's rule, one more time): the same four
+digs on a mesa column weep nothing at any depth, because a mesa holds no
+groundwater at all. The proof (`tools/proofs/well.sh`) measures the weep
+(block 15 at the table, air above it), the drink (the thirst bar goes up),
+and the mesa's dryness.
+
+Rejected: **a bucket and a carried-water item** (that is the crafting
+graph's unit, and a bucket without a crafting graph is a item nobody can
+make); **flowing water — a fluid simulation spreading along the table** (the
+seep is a cell-level fact, not a fluid; a flowing-water system is a Phase 3
+conversation, and the spec's non-goal list does not forgive scope); **the
+water table at a fixed world y** (the land is not level: a table tied to
+absolute height would weep in the mesas and stay dry in the washes — the
+table is a function of the column, like everything else about the land);
+**the client predicting the seep** (the seep is a fact of the server's world;
+the client draws the chunk it is sent, D32).
 
 **D1 — 2026-12-01 — The deliverable is a game, not an engine.**
 Kyle chose one great western survival crafting game over a reusable voxel

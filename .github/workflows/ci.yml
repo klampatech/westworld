@@ -133,6 +133,9 @@ jobs:
       - name: proof — hunt (the herd is hunted, the meat is eaten)
         run: tools/proofs/hunt.sh
 
+      - name: proof — well (the water table answers the dig)
+        run: tools/proofs/well.sh
+
       - name: proof — foundation (the first frame, in a browser)
         run: |
           ./target/release/westworld-server --port 8099 \
