@@ -64,9 +64,11 @@ impl Inventory {
     }
 
     /// The pack as the server publishes it: the item id, its name from the
-    /// registry, and the count. An item the registry does not know cannot be
-    /// published, because a name the client cannot look up is a number the
-    /// client cannot use (D24).
+    /// registry, the count, and whether the item places a block. An item the
+    /// registry does not know cannot be published, because a name the client
+    /// cannot look up is a number the client cannot use (D24). The block flag
+    /// is what tells the client which of its entries the hotbar offers: a
+    /// placeable block is carried differently from food (D60).
     pub fn published(&self) -> Vec<serde_json::Value> {
         let mut out: Vec<_> = self
             .counts
@@ -77,6 +79,7 @@ impl Inventory {
                     "id": id,
                     "name": def.name,
                     "count": count,
+                    "block": def.block.is_some(),
                 }))
             })
             .collect();
@@ -139,6 +142,19 @@ mod tests {
         assert_eq!(published.len(), 1);
         assert_eq!(published[0]["name"], "plank");
         assert_eq!(published[0]["count"], 3);
+        // The published entry says whether the item places a block, so the
+        // client's hotbar is the pack's business and not a guess (D60).
+        assert_eq!(published[0]["block"], true);
+    }
+
+    #[test]
+    fn a_food_entry_says_it_places_nothing() {
+        let mut inv = Inventory::new();
+        inv.add(RAW_MEAT, 1);
+        let published = inv.published();
+        assert_eq!(published.len(), 1);
+        assert_eq!(published[0]["name"], "raw_meat");
+        assert_eq!(published[0]["block"], false);
     }
 
     #[test]

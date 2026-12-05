@@ -46,9 +46,11 @@ where the build actually is.
   audio, no-offline, survival, hunt, well, **climate**, foundation, edits,
   predict) — the loop proof exit 0 with its **11 pictures** and **0 FAIL
   lines**, the foundation frame **16,304 triangles**. The proof is wired
-  into `.github/workflows/ci.yml`; **CI has not yet run it** from this
-  branch — the run that exercises the new step is the review material for
-  this PR.
+  into `.github/workflows/ci.yml`, and **CI ran green on this branch**: run
+  [47509141474](https://github.com/klampatech/westworld/actions/runs/47509141474)
+  (**9m 56s**) ran every step including `proof — climate`, and the final
+  commit's run [47510359888](https://github.com/klampatech/westworld/actions/runs/47510359888)
+  is green too.
 - **What is NOT verified.** No human has stood in the sun and gone indoors:
   the heat is a proof's measurement, not a playtest, and whether 90 seconds
   to warm and 2.5× on the thirst *feels* like a desert is a human question.

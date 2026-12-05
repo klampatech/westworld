@@ -74,11 +74,17 @@ struct App {
     /// `?edit=0` turns the edits off, so a proof capture cannot change the
     /// world it measures (D38).
     edits_enabled: bool,
-    /// The blocks the hotbar offers, and which one is selected. The ids come
-    /// from the server's block table; the client decides nothing about what
-    /// a block is (D24).
+    /// The blocks the hotbar offers, and which one is selected. The hotbar
+    /// **is the pack** (D60): what a body can place is what its pack holds,
+    /// so the slots are rebuilt from the server's own `/survival` answer and
+    /// the client decides nothing.
     hotbar: Vec<(BlockId, String)>,
     selected: usize,
+    /// The server's recipe table, fetched once at boot. The client draws
+    /// what the pack can make of it; the server still decides (D60).
+    crafts: String,
+    /// The last thing the server said when it refused a craft.
+    craft_refusal: String,
     /// What the crosshair is on, if anything.
     target: Option<Hit>,
     /// The last thing the server said when it refused an edit.
@@ -130,19 +136,6 @@ struct App {
     town: Option<[f32; 2]>,
 }
 
-/// The blocks the hotbar offers, by name. A name the server's table does not
-/// have is skipped rather than guessed at.
-const HOTBAR_NAMES: [&str; 8] = [
-    "plank",
-    "adobe",
-    "red_sandstone",
-    "bleached_wood",
-    "glass",
-    "tin",
-    "lamp",
-    "dark_stone",
-];
-
 /// Start the client. The canvas must already be in the page.
 #[wasm_bindgen]
 pub fn start(canvas_id: &str) -> Result<(), JsValue> {
@@ -191,27 +184,15 @@ async fn boot(canvas: HtmlCanvasElement, _canvas_id: &str) -> Result<(), JsValue
         .map_err(|e| JsValue::from_str(&format!("the atlas does not decode: {e}")))?;
     pixels.truncate(info.buffer_size());
 
-    // The block table, so the hotbar is built from what the server says
-    // exists rather than from ids the client made up (D24).
+    // The block table, so the ear knows what a footstep on a block sounds
+    // like (D24). The hotbar is **not** built from it: the hotbar is the
+    // pack (D60), rebuilt from the server's own `/survival` answer.
     let blocks_text = fetch_text("/blocks.json").await?;
-    let table: Vec<serde_json::Value> = serde_json::from_str(&blocks_text)
-        .map_err(|e| JsValue::from_str(&format!("the block table is not JSON: {e}")))?;
     let blocks: Vec<BlockDef> = serde_json::from_str(&blocks_text)
         .map_err(|e| JsValue::from_str(&format!("the block table is not blocks: {e}")))?;
-    let hotbar: Vec<(BlockId, String)> = HOTBAR_NAMES
-        .iter()
-        .filter_map(|name| {
-            table
-                .iter()
-                .find(|b| b.get("name").and_then(|n| n.as_str()) == Some(*name))
-                .and_then(|b| {
-                    Some((
-                        b.get("id")?.as_u64()? as BlockId,
-                        b.get("name")?.as_str()?.to_string(),
-                    ))
-                })
-        })
-        .collect();
+    // The recipe table, fetched once: the client draws what the pack can
+    // make of it, and the server decides (D60).
+    let crafts = fetch_text("/crafts").await?;
 
     // Join: the server says who this client is and where it stands.
     let joined = post_json("/join", "{}").await?;
@@ -286,8 +267,10 @@ async fn boot(canvas: HtmlCanvasElement, _canvas_id: &str) -> Result<(), JsValue
         revision: 0,
         last_poll: 0.0,
         edits_enabled: EDITS_WANTED.load(std::sync::atomic::Ordering::Relaxed),
-        hotbar,
+        hotbar: Vec::new(),
         selected: 0,
+        crafts,
+        craft_refusal: String::new(),
         target: None,
         last_refusal: String::new(),
         predictor: {
@@ -983,7 +966,35 @@ fn frame(app: &Rc<RefCell<App>>, now: f64) {
             let Ok(answer) = serde_json::from_str::<serde_json::Value>(&text) else {
                 return;
             };
-            app.borrow_mut().survival = Some(answer);
+            let mut app = app.borrow_mut();
+            app.survival = Some(answer.clone());
+            // The hotbar is the pack (D60): what a body can place is what
+            // its pack holds. The server's published entry says which items
+            // are blocks; the client sorts them by id and decides nothing.
+            let mut slots: Vec<(BlockId, String)> = Vec::new();
+            if let Some(pack) = answer.get("pack").and_then(|p| p.as_array()) {
+                for entry in pack {
+                    if !entry
+                        .get("block")
+                        .and_then(|b| b.as_bool())
+                        .unwrap_or(false)
+                    {
+                        continue;
+                    }
+                    let id = entry.get("id").and_then(|v| v.as_u64()).unwrap_or(0) as BlockId;
+                    let name = entry
+                        .get("name")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("?")
+                        .to_string();
+                    slots.push((id, name));
+                }
+            }
+            slots.sort_by_key(|(id, _)| *id);
+            if slots != app.hotbar {
+                app.hotbar = slots;
+                app.selected = app.selected.min(app.hotbar.len().saturating_sub(1));
+            }
         });
     }
 
@@ -1216,6 +1227,86 @@ pub fn select_slot(slot: usize) {
     });
 }
 
+/// The recipe table, annotated with what this body's pack can make of it.
+/// The annotation is **display only**: the server owns the pack and the
+/// graph, and `craft` is the question the server answers (D60).
+#[wasm_bindgen]
+pub fn crafts() -> String {
+    let Some(app) = APP.with(|slot| slot.borrow().clone()) else {
+        return "[]".to_string();
+    };
+    let app = app.borrow();
+    let table: Vec<serde_json::Value> = serde_json::from_str(&app.crafts).unwrap_or_default();
+    let out: Vec<serde_json::Value> = table
+        .iter()
+        .map(|recipe| {
+            let satisfiable = recipe
+                .get("inputs")
+                .and_then(|i| i.as_array())
+                .map(|inputs| {
+                    inputs.iter().all(|entry| {
+                        let id = entry.get(0).and_then(|v| v.as_u64()).unwrap_or(0) as u16;
+                        let n = entry.get(1).and_then(|v| v.as_u64()).unwrap_or(0);
+                        pack_count(&app, id) >= n
+                    })
+                })
+                .unwrap_or(false);
+            serde_json::json!({
+                "id": recipe.get("id"),
+                "name": recipe.get("name"),
+                "inputs": recipe.get("inputs"),
+                "outputs": recipe.get("outputs"),
+                "craftable": satisfiable,
+            })
+        })
+        .collect();
+    serde_json::Value::Array(out).to_string()
+}
+
+/// How many of an item this body's pack holds, as the server published it.
+/// The client counts nothing of its own: between polls the last answer holds.
+fn pack_count(app: &App, id: u16) -> u32 {
+    app.survival
+        .as_ref()
+        .and_then(|s| s.get("pack"))
+        .and_then(|p| p.as_array())
+        .and_then(|pack| {
+            pack.iter().find_map(|entry| {
+                (entry.get("id").and_then(|v| v.as_u64()) == Some(id as u64))
+                    .then(|| entry.get("count").and_then(|v| v.as_u64()).unwrap_or(0) as u32)
+            })
+        })
+        .unwrap_or(0)
+}
+
+/// Ask the server to run one recipe against this body's pack. The server
+/// decides (D30): the pack arrives in the next `/survival` poll, and a
+/// refusal is a refusal, drawn on the HUD.
+#[wasm_bindgen]
+pub fn craft(recipe_id: &str) {
+    let Some(app) = APP.with(|slot| slot.borrow().clone()) else {
+        return;
+    };
+    let body = {
+        let app = app.borrow();
+        serde_json::json!({ "client": app.client, "recipe": recipe_id }).to_string()
+    };
+    spawn_local(async move {
+        match post_json("/craft", &body).await {
+            Ok(Ok(_answer)) => {
+                app.borrow_mut().craft_refusal = String::new();
+            }
+            Ok(Err(why)) => {
+                app.borrow_mut().craft_refusal = why;
+            }
+            Err(e) => {
+                app.borrow_mut().craft_refusal =
+                    format!("the craft did not reach the server: {e:?}");
+            }
+        }
+    });
+}
+
 /// Turn the edits on or off. `?edit=0` in the page's address does this, so a
 /// proof capture cannot change the world it measures (D38).
 #[wasm_bindgen]
@@ -1367,6 +1458,7 @@ pub fn hud() -> String {
             "entity_triangles": render.entity_triangles,
             "mount_refusal": app.mount_refusal,
             "survival": app.survival,
+            "craft_refusal": app.craft_refusal,
             "drink_refusal": app.drink_refusal,
             "eat_refusal": app.eat_refusal,
             "hit_refusal": app.hit_refusal,

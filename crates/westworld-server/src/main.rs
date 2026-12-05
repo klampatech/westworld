@@ -17,8 +17,11 @@
 //! GET  /blocks.json           the block table
 //! GET  /chunk.bin?x=&z=       one chunk, in the wire format
 //! POST /join                  a client joins: its id and where it stands
-//! POST /edit                  break or place one block; the changed chunk comes back
+//! POST /edit                  break or place one block; the changed chunk comes back.
+//!                            Breaking earns the block's item; placing spends one (D60).
 //! GET  /edits?since=&client=  what has changed since a revision
+//! GET  /crafts                the recipe table
+//! POST /craft                 run one recipe; the server owns the pack
 //! POST /mount                 get on a horse; the server decides
 //! POST /dismount              get off it
 //! GET  /survival?client=      this client's hunger, thirst, stamina, deaths, pack
@@ -62,7 +65,9 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::Router;
 use serde::Deserialize;
-use westworld_core::{block_def, block_table_json, EditRecord, CHUNK_H, CHUNK_W};
+use westworld_core::{
+    block_def, block_table_json, item_for_block, recipe_table_json, EditRecord, CHUNK_H, CHUNK_W,
+};
 use westworld_world::World;
 
 use animals::Herd;
@@ -306,6 +311,8 @@ async fn main() {
         .route("/join", post(join))
         .route("/edit", post(edit))
         .route("/edits", get(edits))
+        .route("/crafts", get(crafts))
+        .route("/craft", post(craft))
         .route("/input", post(input))
         .route("/players", get(players))
         .route("/entities", get(entities))
@@ -1288,6 +1295,44 @@ async fn edit(State(state): State<Arc<AppState>>, body: Bytes) -> Response {
         return refuse("there is nothing there to break");
     }
 
+    // The economy (D60): breaking a block puts what it was into the
+    // breaker's pack; placing one takes one out. The check happens **before**
+    // anything is written, so a refused edit leaves the world untouched. Water
+    // is a place, not a thing (the item registry's own rule): it is neither
+    // dropped nor carried, and placing it costs nothing.
+    let pack_change: Option<u16> = if placing {
+        if block_def(request.block).name == "water" {
+            None
+        } else {
+            let item = item_for_block(request.block)
+                .expect("every non-water block places an item");
+            let held = sessions
+                .get(&request.client)
+                .map(|s| s.inventory().count(item))
+                .unwrap_or(0);
+            if held == 0 {
+                return refuse(&format!(
+                    "you are not carrying a {} — break a block to gather one",
+                    block_def(request.block).name
+                ));
+            }
+            Some(item)
+        }
+    } else {
+        // Breaking: what the block was, if it is a thing a body can carry.
+        let item = item_for_block(current);
+        if let Some(item) = item {
+            let full = sessions
+                .get(&request.client)
+                .map(|s| s.inventory().count(item) >= inventory::STACK_CAP)
+                .unwrap_or(false);
+            if full {
+                return refuse("the pack is full — something must be spent or eaten");
+            }
+        }
+        item
+    };
+
     let record = EditRecord {
         x: request.x,
         y: request.y as u16,
@@ -1317,6 +1362,17 @@ async fn edit(State(state): State<Arc<AppState>>, body: Bytes) -> Response {
             request.z.div_euclid(CHUNK_W as i32),
         );
     }
+    // The economy is committed only once the edit itself has succeeded: a
+    // refused or lost edit spends nothing and earns nothing (D60).
+    if let Some(item) = pack_change {
+        if let Some(session) = sessions.get_mut(&request.client) {
+            if placing {
+                session.inventory_mut().take(item);
+            } else {
+                session.inventory_mut().add(item, 1);
+            }
+        }
+    }
     let revision = {
         let mut edits = state.edits.lock().expect("the edits lock is not poisoned");
         edits.revision += 1;
@@ -1344,6 +1400,82 @@ async fn edit(State(state): State<Arc<AppState>>, body: Bytes) -> Response {
 
 fn refuse(why: &str) -> Response {
     (StatusCode::BAD_REQUEST, why.to_string()).into_response()
+}
+
+/// The recipe table. The client draws what it can make from what the pack
+/// holds; the server still decides (D30, D60).
+async fn crafts() -> Response {
+    ([(header::CONTENT_TYPE, "application/json")], recipe_table_json()).into_response()
+}
+
+#[derive(Deserialize)]
+struct CraftRequest {
+    client: String,
+    recipe: String,
+}
+
+/// Run one recipe against this client's pack. **The server decides** (D30):
+/// the pack is a server-owned fact, the graph is the server's table, and a
+/// craft is refused — not half-run — when the inputs are not all there or the
+/// outputs would not fit.
+async fn craft(State(state): State<Arc<AppState>>, body: Bytes) -> Response {
+    let request: CraftRequest = match serde_json::from_slice(&body) {
+        Ok(r) => r,
+        Err(e) => return refuse(&format!("the craft request is not JSON: {e}")),
+    };
+    if !touch_client(&state, &request.client) {
+        return refuse("a client that never joined cannot craft");
+    }
+    let Some(recipe) = westworld_core::recipe_by_id(&request.recipe) else {
+        return refuse(&format!("there is no recipe called {}", request.recipe));
+    };
+    // `sessions` is the only lock this handler takes: the pack is a session
+    // fact, and the graph is static. No world lock, no inversion (D51).
+    let mut sessions = state
+        .sessions
+        .lock()
+        .expect("the sessions lock is not poisoned");
+    let Some(session) = sessions.get_mut(&request.client) else {
+        return refuse("this client has no player");
+    };
+    let inv = session.inventory_mut();
+    if !recipe.satisfiable(|id| inv.count(id)) {
+        let missing: Vec<String> = recipe
+            .inputs
+            .iter()
+            .filter(|(id, n)| inv.count(*id) < *n)
+            .map(|(id, n)| format!("{} {}", n - inv.count(*id), westworld_core::item_def(*id).map(|d| d.name.as_str()).unwrap_or("?")))
+            .collect();
+        return refuse(&format!(
+            "the pack does not hold what {} takes: {}",
+            recipe.name, missing.join(", ")
+        ));
+    }
+    // The outputs must fit the pack before anything is spent: a craft that
+    // cannot be completed is refused, not half-run.
+    for (id, n) in &recipe.outputs {
+        if inv.count(*id) + n > inventory::STACK_CAP {
+            return refuse("the pack cannot hold what this recipe makes");
+        }
+    }
+    for (id, n) in &recipe.inputs {
+        for _ in 0..*n {
+            inv.take(*id);
+        }
+    }
+    for (id, n) in &recipe.outputs {
+        inv.add(*id, *n);
+    }
+    (
+        [(header::CONTENT_TYPE, "application/json")],
+        serde_json::json!({
+            "ok": true,
+            "recipe": recipe.id,
+            "pack": session.inventory().published(),
+        })
+        .to_string(),
+    )
+        .into_response()
 }
 
 /// What has changed since a revision. The usual answer is an empty list.

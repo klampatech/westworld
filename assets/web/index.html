@@ -45,6 +45,16 @@
     background: rgba(27,20,16,.72); border: 1px solid rgba(232,220,200,.22);
     border-radius: 3px; pointer-events: none; }
   #note.hidden { display: none; }
+  /* The craft bar: the recipes the body's pack can run (D60). Display only —
+     the server owns the pack and the graph, and a click is a request. */
+  #craftbar { position: fixed; right: 16px; bottom: 16px; display: flex;
+    flex-direction: column; gap: 6px; align-items: flex-end; }
+  .recipe { min-width: 78px; padding: 6px 8px; background: rgba(27,20,16,.72);
+    border: 1px solid rgba(232,220,200,.22); border-radius: 3px; cursor: pointer;
+    text-align: center; }
+  .recipe .key { color: #c9a27a; font-size: 11px; }
+  .recipe.craftable { border-color: var(--rust); background: rgba(181,80,43,.28); }
+  .recipe:not(.craftable) { opacity: .45; }
 </style>
 </head>
 <body>
@@ -53,16 +63,18 @@
 <div id="hud">westworld</div>
 <div id="click">click to look around · WASD walk · shift sprint · space jump · E ride</div>
 <div id="hotbar"></div>
+<div id="craftbar"></div>
 <div id="note" class="hidden"></div>
 <div id="status">loading the country…</div>
 <script type="module">
-import init, { start, hud, set_look, teleport, set_sensitivity, hotbar, select_slot, set_edits, set_reconcile, edit_at_crosshair, block_at, eye, mount_nearest, dismount, horses, animals, npcs, players, ui_click, play_sound, set_volume } from "/client.js";
+import init, { start, hud, set_look, teleport, set_sensitivity, hotbar, select_slot, set_edits, set_reconcile, edit_at_crosshair, block_at, eye, mount_nearest, dismount, horses, animals, npcs, players, ui_click, play_sound, set_volume, crafts, craft } from "/client.js";
 
 const canvas = document.getElementById("view");
 const hudEl = document.getElementById("hud");
 const statusEl = document.getElementById("status");
 const clickEl = document.getElementById("click");
 const hotbarEl = document.getElementById("hotbar");
+const craftbarEl = document.getElementById("craftbar");
 const noteEl = document.getElementById("note");
 
 // Diagnostics live in the address: `?edit=0` turns the edits off so a proof
@@ -90,6 +102,28 @@ function paintHotbar() {
     el.innerHTML = `<div class="key">${slot.slot + 1}</div><div>${slot.name.replace(/_/g, " ")}</div>`;
     el.addEventListener("click", () => { ui_click(); select_slot(slot.slot); });
     hotbarEl.appendChild(el);
+  }
+}
+
+let craftbarKey = "";
+function paintCraftbar() {
+  let recipes;
+  try {
+    recipes = JSON.parse(crafts());
+  } catch (e) {
+    return;
+  }
+  const key = JSON.stringify(recipes);
+  if (key === craftbarKey) return;
+  craftbarKey = key;
+  craftbarEl.innerHTML = "";
+  for (const r of recipes) {
+    const el = document.createElement("div");
+    el.className = "recipe" + (r.craftable ? " craftable" : "");
+    const cost = (r.inputs || []).map(e => e[0] + "\u00d7" + e[1]).join(" + ") || "—";
+    el.innerHTML = `<div class="key">${r.craftable ? "craftable" : "needs " + cost}</div><div>${String(r.name).replace(/_/g, " ")}</div>`;
+    el.addEventListener("click", () => { ui_click(); craft(r.id); });
+    craftbarEl.appendChild(el);
   }
 }
 
@@ -150,8 +184,12 @@ function tick() {
     const state = JSON.parse(hud());
     paint(state);
     paintHotbar();
+    paintCraftbar();
     if (state.refusal) {
       noteEl.textContent = "the server refused: " + state.refusal;
+      noteEl.classList.remove("hidden");
+    } else if (state.craft_refusal) {
+      noteEl.textContent = "the server refused: " + state.craft_refusal;
       noteEl.classList.remove("hidden");
     } else if (!state.edits) {
       noteEl.textContent = "edits are off (?edit=0)";
@@ -172,6 +210,8 @@ window.__westworld = {
   set_sensitivity,
   select_slot,
   edit_at_crosshair,
+  crafts,
+  craft,
   block_at,
   eye,
   mount_nearest,

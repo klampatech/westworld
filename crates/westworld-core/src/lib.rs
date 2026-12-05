@@ -7,6 +7,7 @@
 
 pub mod atlas;
 pub mod blocks;
+pub mod crafting;
 pub mod edits;
 pub mod items;
 pub mod model;
@@ -14,6 +15,7 @@ pub mod rng;
 pub mod wire;
 
 pub use atlas::{AtlasManifest, Tile};
+pub use crafting::{recipe_by_id, recipe_table_json, recipes, RecipeDef};
 pub use blocks::{
     block_def, block_id, block_table, block_table_json, blocks, is_opaque, is_solid, BlockDef,
     BlockId, Sound, AIR,
