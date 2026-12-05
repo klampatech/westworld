@@ -5,6 +5,61 @@ where the build actually is.
 
 ---
 
+## 2026-12-04 — The full loop runs headless, and sprint and jump are proved in a browser
+
+- **What landed.** `tools/proofs/loop.sh` + `loop.py` — **one** script that
+  drives the whole game the way a person plays it: join, walk, sprint, jump,
+  look with the mouse, break a block, place one, watch the townsman set off,
+  ride a horse, and then prove the world is a file. The gameplay run is
+  against `--no-world`; persistence runs against a **real** world file in a
+  scratch root of its own (the repo's `.world/` untouched), breaks one cell,
+  places a block in a **different** one, reloads the page, and restarts the
+  server — and the edits are still there. Sprint and jump are the first
+  browser measurements of the two, each with its control, the way D38 asks:
+  the sprint is measured against the **walk** — the same `W` with nothing
+  else — and the jump against **standing** (a second with zero height spread,
+  grounded throughout). The mouse steps keep `mouse.py`'s built-in control:
+  the click that takes the pointer edits nothing.
+- **What was verified, and how.** One exit-0 run, no console errors, eleven
+  pictures (`docs/proofs/loop-*.png`). Join: 25 chunks meshed, 15,296
+  triangles, 46.6 fps. Walk **3.45** blocks a second (8.10 in 2.35 s) against
+  the simulation's 3.4; sprint **4.73** (11.49 in 2.43 s) against 4.7 — and
+  1.37x the walk, so the two are measurably different numbers. Jump: leaves
+  the ground (7 airborne samples), clears **1.20** blocks against the
+  simulation's 1.31 (20 Hz sampling undershoots the apex; the assertion is
+  "clears one block"), lands within **0.009** of where it started. Look:
+  exactly -0.500 rad for 200 px. Break (34,63,53) then place, both through
+  the two buttons under the lock. The townsman sets off at clock **12.0055**
+  and walks **9.39 blocks in 4.99 s — 1.88 blocks a second**. Mount horse 1
+  (`riding: true`), gallop **8.01 blocks a second**, dismount and land
+  grounded. Persistence: break (34,63,32) — block 20 — place block 12 at
+  (35,64,32); after the reload **air and plank**; after the **server
+  restart**, the same. `cargo test --workspace` — **341 tests, 0 failures**
+  (no Rust changed); clippy `-D warnings` and `fmt --check` clean.
+- **Three defects this session's run caught, all of them in the proof.**
+  The scratch root was missing a `target/` symlink, so the client module
+  answered 404 and the page never booted — the server reads the client from
+  `<root>/target/wasm-release`. The first persist stage aimed back into the
+  hole it had just dug and **placed the block straight back into it**, so
+  "the hole survived" could never have been true — a proof that fills the
+  hole it dug proves nothing; the hole and the placed block are now different
+  cells, asserted. And the dismount check read `grounded` in the same tick
+  the player came off the horse — a reading of a body in the air; it now
+  waits for the landing.
+- **What is NOT verified.** No human has played any of it: the eleven
+  pictures are the review material, and "the loop reads as a game" is a
+  judgement from them. The gallop reads **8.01** blocks a second against the
+  horse proof's 8.97 — a shorter sampling window (1.14 s, 7 samples) that
+  includes the acceleration. The loop's duration varies with the clock: the
+  townsman step **waits** for his set-off rather than timing it. Sprint and
+  jump are measured with synthetic keys and a synthetic movement delta, the
+  way every proof in this repo measures them. The box that says "in CI" is
+  still unticked: the loop runs headless via Playwright, but there is no
+  `.github/workflows/` to run it in, and that is Kyle's to wire.
+- **Not done on purpose.** No CI workflow — the pushing identity cannot
+  write workflow files. No commit to `main`; this lands on `feature/phase-0`.
+  Concept art is still absent and is still reported, not invented.
+
 ## 2026-12-04 — The server no longer freezes under fast edits (D51)
 
 - **What landed.** Kyle reported the server "crashing" when blocks were
@@ -388,34 +443,37 @@ where the build actually is.
 
 ## THE ONE NEXT TASK
 
+**The architecture check's other half: a second browser tab draws the first
+one's body.**
+
+`/players` publishes every player and the client ignores it, so the § 8
+architecture check is **half** measured: the server owns the player (D30,
+measured with the lying `--desync 3` server), but a second client cannot
+*see* the first one's body. Concretely: the client polls what the server
+publishes about other players and draws their bodies through the **same**
+model and atlas the horses and the townsman use (D30's rule a fourth time —
+a remote player is a body the server owns and publishes, not a client-side
+ghost), and a proof (`tools/proofs/players.sh` + `.py`, on its own ports)
+opens **two** pages and asserts the second one draws the first one's body —
+entity triangles and a picture — with the negative control (D38) being the
+same camera with one tab instead of two. The walk/sprint/jump/look box then
+has every machine measurement it can have, and the architecture check is
+whole except for the parts only a human can do.
+
+Not chosen, and why: **the concept-art box** is still unticked and
+`concept-art/` still does not exist — the direction is chosen (D31) and
+judging renders is Kyle's; reported, not invented. **CI** is still Kyle's to
+wire — the pushing identity cannot write workflow files — and the loop proof
+that CI would run now exists (`tools/proofs/loop.sh`).
+
+## THE ONE NEXT TASK (superseded: the full loop, the D48–D51 era)
+
 **Phase 0, item 10: the full loop runs headless — and it must prove sprint
-and jump on the way.**
-
-This is the last Phase 0 box a machine can earn. The pieces exist as
-separate proofs (`foundation`, `edits`, `predict`, `town`, `horse`,
-`mouse`, `npc`); what is missing is **one** script that drives the whole
-game the way a person would — join, walk, sprint, jump, look, break a
-block, place one, ride a horse, watch the townsman, reload the page and
-find the world still there — and writes a set of screenshots a human can
-review in one sitting. Concretely: `tools/proofs/loop.sh`, on its own
-ports, with `--no-world` for every step except persistence, which must use
-a real world file and then **restart the server**; plus a
-`docs/proofs/loop-*.png` set.
-
-Two things make this the right next task rather than a formality. First,
-**sprint and jump are still unproved in a browser** — they are the only two
-of the four things in the walk/sprint/jump/look box that no measurement
-covers, and that box cannot be ticked without them. Drive them with the
-keys a person presses and measure them (a sprint is 4.7 blocks a second; a
-jump leaves the ground and lands), each with a negative control. Second, a
-single run is what catches the **integration** bugs separate proofs cannot:
-a step that works alone and breaks after another one.
-
-Not chosen, and why: **the concept-art box** (§ 8) is also unticked, and
-`concept-art/` does not exist in this repo at all, though § 6 and D31
-describe nine exploration renders. That is a real gap, but the direction is
-already chosen (D31) and judging renders is Kyle's; report it rather than
-inventing them.
+and jump on the way.** *Landed 2026-12-04 — see the entry at the top of this
+file. `tools/proofs/loop.sh` drives the whole game, sprint and jump are
+proved in a browser with their controls, and persistence is proved across a
+reload and a server restart. The only unticked half left is the CI workflow,
+which is Kyle's.*
 
 ## THE ONE NEXT TASK (superseded)
 
@@ -464,12 +522,14 @@ See the entries above for what was measured.
 The Phase 0 checklist in `docs/SPEC.md` § 8 has **six** boxes ticked — the
 world renders in a browser, the world is bigger than one chunk with the seam
 lit across it, break/place with persistence, the town, the horse, and the
-NPC. Still unticked: walk/sprint/jump/mouse look (mouse look, walk and
-collide are measured; **sprint and jump are not proved in a browser at
-all**, and no human has held a mouse), the concept-art box (`concept-art/`
-does not exist in this repo), and the headless full loop. The architecture
-check is **half** measured: the server owns the player, and a second tab
-does not yet draw the first one's body.
+NPC. Still unticked: walk/sprint/jump/mouse look (**all four are now
+measured in a browser** — sprint and jump by the full loop, 2026-12-04 — but
+the box stays unticked until a human has held a mouse), the concept-art box
+(`concept-art/` does not exist in this repo), and the full loop **in CI**
+(the loop runs headless via Playwright — `tools/proofs/loop.sh` — but there
+is no workflow to run it in, and that is Kyle's). The architecture check is
+**half** measured: the server owns the player, and a second tab does not yet
+draw the first one's body.
 
 **Nothing in this repo has been run by a human.** Every picture in
 `docs/proofs/` came from a headless Chromium under software rendering, and
