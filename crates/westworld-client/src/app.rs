@@ -18,15 +18,19 @@ use westworld_core::model::Model;
 use westworld_core::Chunk;
 use westworld_sim::{PlayerInput, TICK};
 
-use crate::game::{Game, HorseEntity, NpcEntity, WorldClock};
+use crate::audio::Audio;
+use crate::game::{Game, HorseEntity, NpcEntity, RemotePlayer, WorldClock};
 use crate::input::{attach, Input};
 use crate::net::{fetch_bytes, fetch_text, post_json};
 use crate::predict::{Answer, Predictor};
 use crate::ray::{ray_cast, Hit};
 use crate::render::webgl2::WebGl2Renderer;
 use crate::render::{Palette, Renderer};
+use crate::sound_plan::{
+    family_at, hoof_name, step_name, town_gain, wind_gain, HOOF_STRIDE, STEP_STRIDE,
+};
 use crate::stream::MESH_BUDGET;
-use westworld_core::BlockId;
+use westworld_core::{BlockDef, BlockId};
 
 /// The frame loop's own handle: a cell that holds the callback that
 /// re-registers itself with `requestAnimationFrame`.
@@ -73,8 +77,30 @@ struct App {
     input_batches: usize,
     /// The last time the client asked the server what the horses were doing.
     last_entities: f64,
+    /// The last time the client asked the server where the other players are.
+    last_players: f64,
     /// The last thing the server said when it refused a mount or a dismount.
     mount_refusal: String,
+    /// The client's ears. `None` until the sounds have loaded: a client with
+    /// no sound is a client that has not finished starting, not a client
+    /// with a broken audio graph.
+    audio: Option<Rc<Audio>>,
+    /// The server's block table, kept for the ear as well as the eye: which
+    /// footstep a block gets is the server's `sound` field (D24).
+    blocks: Vec<BlockDef>,
+    /// How far the body has travelled since the last footstep, in blocks.
+    stride: f32,
+    /// How many footsteps have been played, which picks the next variant.
+    steps: usize,
+    /// Whether the body was on the ground last frame, so a landing can be
+    /// heard as a landing.
+    was_grounded: bool,
+    /// How fast the body was falling last frame, so a landing is as loud as
+    /// the fall was.
+    fall_speed: f32,
+    /// Where the town is, as the server published it. `None` in a country
+    /// with no town, which is the negative control for the town's ambience.
+    town: Option<[f32; 2]>,
 }
 
 /// The blocks the hotbar offers, by name. A name the server's table does not
@@ -143,6 +169,8 @@ async fn boot(canvas: HtmlCanvasElement, _canvas_id: &str) -> Result<(), JsValue
     let blocks_text = fetch_text("/blocks.json").await?;
     let table: Vec<serde_json::Value> = serde_json::from_str(&blocks_text)
         .map_err(|e| JsValue::from_str(&format!("the block table is not JSON: {e}")))?;
+    let blocks: Vec<BlockDef> = serde_json::from_str(&blocks_text)
+        .map_err(|e| JsValue::from_str(&format!("the block table is not blocks: {e}")))?;
     let hotbar: Vec<(BlockId, String)> = HOTBAR_NAMES
         .iter()
         .filter_map(|name| {
@@ -197,10 +225,19 @@ async fn boot(canvas: HtmlCanvasElement, _canvas_id: &str) -> Result<(), JsValue
     let townsman_model: Model =
         serde_json::from_str(&fetch_text("/models/townsman.json").await?)
             .map_err(|e| JsValue::from_str(&format!("the townsman model is not JSON: {e}")))?;
+    let player_model: Model = serde_json::from_str(&fetch_text("/models/player.json").await?)
+        .map_err(|e| JsValue::from_str(&format!("the player model is not JSON: {e}")))?;
+
+    // The sounds. They are fetched and decoded before the first frame, so a
+    // game that starts silently because a file 404'd says so instead.
+    let audio = Audio::new()?;
+    audio.load().await?;
+    let audio = Rc::new(audio);
 
     let mut game = Game::new(manifest);
     game.set_models(horse_model, rider_model);
     game.set_townsman(townsman_model);
+    game.set_player_model(player_model);
     game.client = client.clone();
     game.teleport(spawn);
 
@@ -227,7 +264,15 @@ async fn boot(canvas: HtmlCanvasElement, _canvas_id: &str) -> Result<(), JsValue
         input_in_flight: false,
         input_batches: 0,
         last_entities: 0.0,
+        last_players: 0.0,
         mount_refusal: String::new(),
+        audio: Some(audio),
+        blocks,
+        stride: 0.0,
+        steps: 0,
+        was_grounded: true,
+        fall_speed: 0.0,
+        town: None,
     }));
     APP.with(|slot| *slot.borrow_mut() = Some(app.clone()));
 
@@ -404,6 +449,64 @@ fn frame(app: &Rc<RefCell<App>>, now: f64) {
         });
     }
 
+    // The body's ears. Every sound here is a consequence of something the
+    // server's world did — where the body is, what it stands on, how fast it
+    // is going — and none of it is decided by a timer of the client's own.
+    if let Some(audio) = app.audio.clone() {
+        // A browser will not start audio until the player has done
+        // something; the first key or click is that something.
+        if !pressed.is_empty() || !app.input.borrow().locked {
+            audio.resume();
+        }
+        let state = app.game.sim.state();
+        let p = state.position;
+        let speed =
+            (state.velocity[0] * state.velocity[0] + state.velocity[2] * state.velocity[2]).sqrt();
+        let riding = app.game.mounted.is_some();
+        // The block under the feet: what a footstep is made of.
+        let under = app.game.store.block(
+            p[0].floor() as i32,
+            (p[1] - 0.1).floor() as i32,
+            p[2].floor() as i32,
+        );
+        let family = family_at(&app.blocks, under);
+        if state.grounded {
+            app.stride += speed * dt;
+            let stride = if riding { HOOF_STRIDE } else { STEP_STRIDE };
+            if app.stride >= stride && speed > 0.5 {
+                app.stride = 0.0;
+                let name = if riding {
+                    hoof_name(app.steps)
+                } else {
+                    step_name(family, app.steps)
+                };
+                app.steps += 1;
+                audio.play(&name, if riding { 0.5 } else { 0.35 });
+            }
+            // A landing: the body was in the air and now it is not. The
+            // louder the fall, the louder the thud.
+            if !app.was_grounded && app.fall_speed > 2.0 {
+                let gain = (app.fall_speed / 14.0).clamp(0.15, 0.7);
+                audio.play("land", gain);
+            }
+        }
+        app.was_grounded = state.grounded;
+        app.fall_speed = -state.velocity[1];
+
+        // The beds: the wind by altitude, the town by how far away it is.
+        audio.start_bed("wind", wind_gain(p[1]));
+        audio.set_bed_gain("wind", wind_gain(p[1]));
+        let town = match app.town {
+            Some([x, z]) => {
+                let d = ((p[0] - x) * (p[0] - x) + (p[2] - z) * (p[2] - z)).sqrt();
+                town_gain(d)
+            }
+            None => 0.0,
+        };
+        audio.start_bed("town", town);
+        audio.set_bed_gain("town", town);
+    }
+
     // The camera catches up with a body the server moved.
     app.predictor.decay(dt);
 
@@ -493,6 +596,21 @@ fn frame(app: &Rc<RefCell<App>>, now: f64) {
             } else {
                 continue;
             };
+            // The sound the edit will make, decided from the block it
+            // touches — but played only if the server agrees (D32).
+            let sound = {
+                let id = if button == 0 {
+                    app.game.store.block(x, y, z)
+                } else {
+                    block
+                };
+                let family = family_at(&app.blocks, id);
+                if button == 0 {
+                    format!("break_{family}")
+                } else {
+                    format!("place_{family}")
+                }
+            };
             let body = serde_json::json!({
                 "client": app.client,
                 "x": x,
@@ -508,7 +626,13 @@ fn frame(app: &Rc<RefCell<App>>, now: f64) {
                 };
                 match post_json("/edit", &body).await {
                     Ok(Ok(bytes)) => match Chunk::decode(&bytes) {
-                        Ok(chunk) => app.borrow_mut().game.on_chunk_changed(chunk),
+                        Ok(chunk) => {
+                            let mut app = app.borrow_mut();
+                            app.game.on_chunk_changed(chunk);
+                            if let Some(audio) = app.audio.clone() {
+                                audio.play(&sound, 0.6);
+                            }
+                        }
                         Err(e) => {
                             web_sys::console::error_1(&JsValue::from_str(&format!(
                                 "the changed chunk did not decode: {e}"
@@ -672,11 +796,68 @@ fn frame(app: &Rc<RefCell<App>>, now: f64) {
                     night: c.get("night").and_then(|n| n.as_bool()).unwrap_or(false),
                 })
                 .unwrap_or_default();
+            let town = answer
+                .get("town")
+                .and_then(|t| Some([t.get("x")?.as_f64()? as f32, t.get("z")?.as_f64()? as f32]));
             let mut app = app.borrow_mut();
+            app.town = town;
             app.game.set_entities(entities);
             app.game.set_world_state(npcs, clock);
         });
     }
+
+    // Where are the other players? They are bodies the server owns (D30), so
+    // this is a question and not a decision. It is asked four times a second,
+    // like the horses; the drawn bodies are carried between the answers by
+    // their published velocity, so a body does not move in steps a person
+    // can see.
+    if now - app.last_players > 250.0 {
+        app.last_players = now;
+        let app_for_players = APP.with(|slot| slot.borrow().clone());
+        spawn_local(async move {
+            let Some(app) = app_for_players else {
+                return;
+            };
+            let Ok(text) = fetch_text("/players").await else {
+                return;
+            };
+            let Ok(answer) = serde_json::from_str::<serde_json::Value>(&text) else {
+                return;
+            };
+            let list = answer
+                .get("players")
+                .and_then(|p| p.as_array())
+                .cloned()
+                .unwrap_or_default();
+            let vec3 = |v: Option<&serde_json::Value>| {
+                v.and_then(|v| v.as_array()).map(|a| {
+                    [
+                        a.first().and_then(|x| x.as_f64()).unwrap_or(0.0) as f32,
+                        a.get(1).and_then(|x| x.as_f64()).unwrap_or(0.0) as f32,
+                        a.get(2).and_then(|x| x.as_f64()).unwrap_or(0.0) as f32,
+                    ]
+                })
+            };
+            let players: Vec<RemotePlayer> = list
+                .iter()
+                .filter_map(|p| {
+                    let position = vec3(p.get("position"))?;
+                    Some(RemotePlayer {
+                        client: p.get("client")?.as_str()?.to_string(),
+                        position,
+                        velocity: vec3(p.get("velocity")).unwrap_or([0.0; 3]),
+                        yaw: p.get("yaw").and_then(|y| y.as_f64()).unwrap_or(0.0) as f32,
+                        mounted: p.get("mounted").and_then(|m| m.as_u64()).map(|m| m as u32),
+                        drawn: position,
+                        age: 0.0,
+                        distance: 0.0,
+                    })
+                })
+                .collect();
+            app.borrow_mut().game.set_players(players);
+        });
+    }
+    app.game.advance_players(dt);
 
     // The horses and their riders, posed for this frame. They are rebuilt
     // every frame because they are posed every frame (D47).
@@ -741,6 +922,12 @@ fn spawn_mount(cell: &Rc<RefCell<App>>, body: String) {
                 app.game.teleport(position);
                 if let Some(yaw) = answer.get("yaw").and_then(|y| y.as_f64()) {
                     app.game.yaw = yaw as f32;
+                }
+                // A horse that is mounted says so.
+                if id.is_some() {
+                    if let Some(audio) = app.audio.clone() {
+                        audio.play("whinny", 0.5);
+                    }
                 }
                 app.mount_refusal.clear();
             }
@@ -899,10 +1086,33 @@ pub fn edit_at_crosshair(place: bool) {
         })
         .to_string()
     };
+    let sound = {
+        let app = app.borrow();
+        let id = if place {
+            app.hotbar.get(app.selected).map(|(id, _)| *id).unwrap_or(0)
+        } else {
+            let hit = app.target.expect("there is a target");
+            app.game
+                .store
+                .block(hit.block[0], hit.block[1], hit.block[2])
+        };
+        let family = family_at(&app.blocks, id);
+        if place {
+            format!("place_{family}")
+        } else {
+            format!("break_{family}")
+        }
+    };
     spawn_local(async move {
         match post_json("/edit", &body).await {
             Ok(Ok(bytes)) => match Chunk::decode(&bytes) {
-                Ok(chunk) => app.borrow_mut().game.on_chunk_changed(chunk),
+                Ok(chunk) => {
+                    let mut app = app.borrow_mut();
+                    app.game.on_chunk_changed(chunk);
+                    if let Some(audio) = app.audio.clone() {
+                        audio.play(&sound, 0.6);
+                    }
+                }
                 Err(e) => {
                     app.borrow_mut().last_refusal =
                         format!("the changed chunk did not decode: {e}");
@@ -972,6 +1182,9 @@ pub fn hud() -> String {
             "entity_triangles": render.entity_triangles,
             "mount_refusal": app.mount_refusal,
             "npcs": app.game.npcs.len(),
+            "players": app.game.players.len(),
+            "audio": app.audio.as_ref().map(|a| a.stats()),
+            "town": app.town,
             "clock": {
                 "hour": app.game.clock.hour,
                 "label": app.game.clock.label,
@@ -1075,6 +1288,37 @@ pub fn npcs() -> String {
     })
 }
 
+/// Every **other** player the client has been told about, for the proofs.
+/// `drawn` is where this client is drawing the body this frame, which is
+/// what a picture shows; `position` is what the server last published.
+#[wasm_bindgen]
+pub fn players() -> String {
+    APP.with(|slot| {
+        let Some(app) = slot.borrow().clone() else {
+            return "[]".to_string();
+        };
+        let app = app.borrow();
+        serde_json::Value::Array(
+            app.game
+                .players
+                .iter()
+                .map(|p| {
+                    serde_json::json!({
+                        "client": p.client,
+                        "position": p.position,
+                        "drawn": p.drawn,
+                        "velocity": p.velocity,
+                        "yaw": p.yaw,
+                        "mounted": p.mounted,
+                        "distance": p.distance,
+                    })
+                })
+                .collect(),
+        )
+        .to_string()
+    })
+}
+
 /// Point the camera. The page uses this for the title screen and for proofs,
 /// which cannot lock a pointer in a headless browser.
 #[wasm_bindgen]
@@ -1096,6 +1340,40 @@ pub fn teleport(x: f32, y: f32, z: f32) {
             app.borrow_mut().game.teleport([x, y, z]);
         }
     });
+}
+
+/// The click a button makes. The page calls this for its own controls, so
+/// every button in the game answers with the same tick.
+#[wasm_bindgen]
+pub fn ui_click() {
+    if let Some(app) = APP.with(|slot| slot.borrow().clone()) {
+        let audio = app.borrow().audio.clone();
+        if let Some(audio) = audio {
+            audio.play("ui_click", 0.5);
+        }
+    }
+}
+
+/// Play a sound by name. The page's controls use it, and so does a proof
+/// that needs to know a sound is really playable.
+#[wasm_bindgen]
+pub fn play_sound(name: &str) -> bool {
+    let Some(app) = APP.with(|slot| slot.borrow().clone()) else {
+        return false;
+    };
+    let audio = app.borrow().audio.clone();
+    audio.map(|a| a.play(name, 0.6)).unwrap_or(false)
+}
+
+/// The master volume, 0 to 1.
+#[wasm_bindgen]
+pub fn set_volume(volume: f32) {
+    if let Some(app) = APP.with(|slot| slot.borrow().clone()) {
+        let audio = app.borrow().audio.clone();
+        if let Some(audio) = audio {
+            audio.set_volume(volume);
+        }
+    }
 }
 
 /// Mouse sensitivity, in radians per pixel.

@@ -56,7 +56,7 @@
 <div id="note" class="hidden"></div>
 <div id="status">loading the country…</div>
 <script type="module">
-import init, { start, hud, set_look, teleport, set_sensitivity, hotbar, select_slot, set_edits, set_reconcile, edit_at_crosshair, block_at, eye, mount_nearest, dismount, horses, npcs } from "/client.js";
+import init, { start, hud, set_look, teleport, set_sensitivity, hotbar, select_slot, set_edits, set_reconcile, edit_at_crosshair, block_at, eye, mount_nearest, dismount, horses, npcs, players, ui_click, play_sound, set_volume } from "/client.js";
 
 const canvas = document.getElementById("view");
 const hudEl = document.getElementById("hud");
@@ -88,7 +88,7 @@ function paintHotbar() {
     const el = document.createElement("div");
     el.className = "slot" + (slot.selected ? " selected" : "");
     el.innerHTML = `<div class="key">${slot.slot + 1}</div><div>${slot.name.replace(/_/g, " ")}</div>`;
-    el.addEventListener("click", () => select_slot(slot.slot));
+    el.addEventListener("click", () => { ui_click(); select_slot(slot.slot); });
     hotbarEl.appendChild(el);
   }
 }
@@ -160,6 +160,10 @@ window.__westworld = {
   dismount,
   horses,
   npcs,
+  players,
+  ui_click,
+  play_sound,
+  set_volume,
   // A page that asks the client a question before the client has finished
   // loading must not throw: the answer is "not ready yet".
   state: () => {

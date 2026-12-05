@@ -618,6 +618,36 @@ pub fn seat_height(horse: &Model) -> f32 {
     ])[1]
 }
 
+/// The player: a standing figure in **the rider's clothes**.
+///
+/// A second browser tab has to be able to draw the first one's body, and
+/// what it draws must not be mistaken for the townsman. The rider is the
+/// player's own body — a light shirt, dark trousers, a brown leather hat —
+/// but the rider model is a *seated* figure whose root is the saddle, and
+/// the server publishes a player's **feet**. So the standing skeleton is the
+/// townsman's and the clothes are the rider's: the same man who rides the
+/// horse is the man who walks the street.
+///
+/// It is derived rather than authored twice on purpose: a second copy of the
+/// skeleton is a second thing to keep in step, and this one cannot drift
+/// from the townsman's proportions because it *is* the townsman's.
+pub fn player() -> Model {
+    let mut model = townsman();
+    model.name = "player".to_string();
+    for p in &mut model.parts {
+        p.material = match p.material.as_str() {
+            // The dark coat becomes the rider's light shirt...
+            "cloth_dark" => "cloth_light".to_string(),
+            // ...the light trousers go dark...
+            "cloth_light" => "cloth_dark".to_string(),
+            // ...and the black hat becomes the rider's brown leather one.
+            "horse_dark" => "leather".to_string(),
+            other => other.to_string(),
+        };
+    }
+    model
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -639,7 +669,7 @@ mod tests {
 
     #[test]
     fn every_part_shows_a_material_the_atlas_has() {
-        for model in [horse(), rider(), townsman()] {
+        for model in [horse(), rider(), townsman(), player()] {
             for p in &model.parts {
                 assert!(known(&p.material), "{} is not in the atlas", p.material);
             }
@@ -732,6 +762,78 @@ mod tests {
         assert!(
             townsman.parts.iter().any(|p| p.name == "hat_crown"),
             "a western town without a hat"
+        );
+    }
+
+    #[test]
+    fn the_player_is_a_well_formed_skeleton() {
+        player().validate().expect("the player is well formed");
+    }
+
+    #[test]
+    fn the_player_stands_on_the_ground() {
+        let (low, _) = player().extent();
+        assert!(
+            low[1].abs() < 0.02,
+            "the boots are {} above the ground",
+            low[1]
+        );
+    }
+
+    #[test]
+    fn the_player_is_person_sized() {
+        let (low, high) = player().extent();
+        let height = high[1] - low[1];
+        assert!(
+            height > 1.7 && height < 2.1,
+            "the player is {height} blocks tall with his hat on"
+        );
+    }
+
+    #[test]
+    fn the_player_is_not_the_townsman() {
+        // Two figures in one street that differ only by a hat nobody can see
+        // at forty blocks is a costume problem (the townsman's own test says
+        // so). The player's clothes are the rider's — every material the
+        // rider wears, the standing player wears too — plus the neckerchief
+        // the townsman's skeleton carries; and they are not the townsman's.
+        fn materials(m: &Model) -> Vec<&str> {
+            let mut out: Vec<&str> = m.parts.iter().map(|p| p.material.as_str()).collect();
+            out.sort_unstable();
+            out.dedup();
+            out
+        }
+        let player = player();
+        let townsman = townsman();
+        let rider = rider();
+        assert_ne!(
+            materials(&player),
+            materials(&townsman),
+            "the player and the townsman wear the same clothes"
+        );
+        for material in materials(&rider) {
+            assert!(
+                materials(&player).contains(&material),
+                "the player is missing the rider's {material}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_player_walks() {
+        // The player model is drawn from the same gait as the townsman's, so
+        // a player who is not going anywhere is not marching on the spot.
+        let model = player();
+        let index = model
+            .parts
+            .iter()
+            .position(|p| p.name == "thigh_left")
+            .unwrap();
+        let still = model.frames(0.25, 0.0)[index].apply([0.0, -0.44, 0.0]);
+        let walking = model.frames(0.25, 1.0)[index].apply([0.0, -0.44, 0.0]);
+        assert!(
+            (still[2] - walking[2]).abs() > 0.2,
+            "the leg does not swing: {still:?} against {walking:?}"
         );
     }
 
