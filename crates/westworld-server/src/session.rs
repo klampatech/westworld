@@ -20,9 +20,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use westworld_core::{BlockId, CHUNK_W};
+use westworld_core::{items, BlockId, CHUNK_W};
 use westworld_sim::{PlayerInput, PlayerState, Sim, Survival};
 use westworld_world::World;
+
+use crate::inventory::Inventory;
 
 /// How many chunks around the player a session keeps ground for.
 pub const GROUND_RADIUS: i32 = 2;
@@ -87,6 +89,9 @@ pub struct Session {
     spawn: [f32; 3],
     /// Multiplies every drain. 0.0 is the `--no-survival` control.
     survival_scale: f32,
+    /// What this body carries. The server owns the pack (D30): the client
+    /// asks and is told, and decides nothing.
+    inventory: Inventory,
 }
 
 impl Session {
@@ -105,6 +110,7 @@ impl Session {
             survival: Survival::new(),
             spawn,
             survival_scale,
+            inventory: Inventory::new(),
         };
         session.refresh_ground(world);
         session.state = session.sim.state();
@@ -146,8 +152,11 @@ impl Session {
         };
         // A body with no stamina in it walks, whatever the keys say: the
         // sprint is gated here, on the server's own stats, so the client
-        // cannot out-sprint the body by predicting kindly.
-        if input.sprint && !self.survival.can_sprint() {
+        // cannot out-sprint the body by predicting kindly. The control
+        // (--no-survival) is the exception: its meters never run, so the
+        // sprint is never gated, and a proof that measures the sprint
+        // measures the movement and not the meter.
+        if input.sprint && self.survival_scale > 0.0 && !self.survival.can_sprint() {
             input.sprint = false;
         }
         self.state = self.sim.step(&input);
@@ -175,6 +184,33 @@ impl Session {
     /// Drink: the server has already checked there is water in reach.
     pub fn drink(&mut self) {
         self.survival.drink();
+    }
+
+    /// This body's pack, as the server owns it.
+    pub fn inventory(&self) -> &Inventory {
+        &self.inventory
+    }
+
+    /// This body's pack, mutably: the swing puts the meat in it, and only
+    /// the server decides (D30).
+    pub fn inventory_mut(&mut self) -> &mut Inventory {
+        &mut self.inventory
+    }
+
+    /// Eat one of an item: the pack gives up one, the hunger bar takes the
+    /// item's food value. Returns the hunger bar after the meal, or `None`
+    /// when the pack holds nothing of that item — the server has already
+    /// checked, and a client cannot eat what it does not carry.
+    pub fn eat(&mut self, id: westworld_core::ItemId) -> Option<f32> {
+        let def = items().iter().find(|i| i.id == id)?;
+        if !def.is_food() {
+            return None;
+        }
+        self.inventory.take(id)?;
+        // A meal is worth the item's food value, and no more: the bar is
+        // capped at full, and eating past full is wasting meat.
+        self.survival.hunger = (self.survival.hunger + def.food).min(1.0);
+        Some(self.survival.hunger)
     }
 
     /// The horse this session rides, if any.

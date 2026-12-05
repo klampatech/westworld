@@ -56,7 +56,7 @@
 <div id="note" class="hidden"></div>
 <div id="status">loading the country…</div>
 <script type="module">
-import init, { start, hud, set_look, teleport, set_sensitivity, hotbar, select_slot, set_edits, set_reconcile, edit_at_crosshair, block_at, eye, mount_nearest, dismount, horses, npcs, players, ui_click, play_sound, set_volume } from "/client.js";
+import init, { start, hud, set_look, teleport, set_sensitivity, hotbar, select_slot, set_edits, set_reconcile, edit_at_crosshair, block_at, eye, mount_nearest, dismount, horses, animals, npcs, players, ui_click, play_sound, set_volume } from "/client.js";
 
 const canvas = document.getElementById("view");
 const hudEl = document.getElementById("hud");
@@ -132,7 +132,10 @@ function paint(state) {
     (state.survival
       ? `food  ${bar(state.survival.hunger)}\n` +
         `water ${bar(state.survival.thirst)}\n` +
-        `wind  ${bar(state.survival.stamina)}\n`
+        `wind  ${bar(state.survival.stamina)}\n` +
+        `pack  ${state.survival.pack && state.survival.pack.length ? state.survival.pack.map(p => p.name + " \u00d7" + p.count).join(", ") : "empty"}` +
+        `  ${state.animals} animals` +
+        (state.nearest_animal ? `  nearest ${fmt(state.nearest_animal.distance, 1)}` : "") + "\n"
       : "") +
     `net   ${state.reconcile ? "reconciling" : "OFF"}  ${state.pending_inputs} in flight  ` +
     `acked ${state.acked ?? "-"}  err ${fmt(state.error, 3)}  fixes ${state.corrections}`;
@@ -173,6 +176,7 @@ window.__westworld = {
   mount_nearest,
   dismount,
   horses,
+  animals,
   npcs,
   players,
   ui_click,

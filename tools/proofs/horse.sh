@@ -61,7 +61,7 @@ run horse 4 || failed=1
 # is a body too (228 entity triangles, D49) and the control's claim is
 # that the frame holds no *horse* — a stale assertion here failed the whole
 # proof once the townsman landed after it was written.
-run horse 0 --no-horse --no-npc || failed=1
+run horse 0 --no-horse --no-npc --no-animals || failed=1
 
 echo
 echo "pictures:"

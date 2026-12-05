@@ -1,0 +1,605 @@
+{
+  "name": "animal",
+  "parts": [
+    {
+      "name": "barrel",
+      "parent": null,
+      "material": "horse_coat",
+      "pivot": [
+        0.0,
+        0.42,
+        0.0
+      ],
+      "offset": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "size": [
+        0.3,
+        0.26,
+        0.52
+      ],
+      "taper_axis": 1,
+      "taper": 1.0,
+      "pitch": 0.0,
+      "swing_axis": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "swing": 0.0,
+      "phase": 0.0
+    },
+    {
+      "name": "chest",
+      "parent": 0,
+      "material": "horse_coat",
+      "pivot": [
+        0.0,
+        0.0,
+        0.22
+      ],
+      "offset": [
+        0.0,
+        0.02,
+        0.0
+      ],
+      "size": [
+        0.26,
+        0.24,
+        0.16
+      ],
+      "taper_axis": 1,
+      "taper": 1.0,
+      "pitch": 0.0,
+      "swing_axis": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "swing": 0.0,
+      "phase": 0.0
+    },
+    {
+      "name": "neck",
+      "parent": 1,
+      "material": "horse_coat",
+      "pivot": [
+        0.0,
+        0.1,
+        0.06
+      ],
+      "offset": [
+        0.0,
+        0.1,
+        0.02
+      ],
+      "size": [
+        0.14,
+        0.22,
+        0.14
+      ],
+      "taper_axis": 1,
+      "taper": 1.0,
+      "pitch": -0.5,
+      "swing_axis": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "swing": 0.0,
+      "phase": 0.0
+    },
+    {
+      "name": "head",
+      "parent": 2,
+      "material": "horse_coat",
+      "pivot": [
+        0.0,
+        0.2,
+        0.02
+      ],
+      "offset": [
+        0.0,
+        0.02,
+        0.04
+      ],
+      "size": [
+        0.14,
+        0.14,
+        0.2
+      ],
+      "taper_axis": 1,
+      "taper": 1.0,
+      "pitch": 0.0,
+      "swing_axis": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "swing": 0.0,
+      "phase": 0.0
+    },
+    {
+      "name": "muzzle",
+      "parent": 3,
+      "material": "skin",
+      "pivot": [
+        0.0,
+        0.0,
+        0.1
+      ],
+      "offset": [
+        0.0,
+        -0.02,
+        0.0
+      ],
+      "size": [
+        0.08,
+        0.08,
+        0.06
+      ],
+      "taper_axis": 1,
+      "taper": 1.0,
+      "pitch": 0.0,
+      "swing_axis": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "swing": 0.0,
+      "phase": 0.0
+    },
+    {
+      "name": "ear_left",
+      "parent": 3,
+      "material": "horse_dark",
+      "pivot": [
+        0.05,
+        0.12,
+        0.0
+      ],
+      "offset": [
+        0.0,
+        0.05,
+        0.0
+      ],
+      "size": [
+        0.04,
+        0.12,
+        0.03
+      ],
+      "taper_axis": 1,
+      "taper": 0.4,
+      "pitch": 0.0,
+      "swing_axis": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "swing": 0.0,
+      "phase": 0.0
+    },
+    {
+      "name": "ear_right",
+      "parent": 3,
+      "material": "horse_dark",
+      "pivot": [
+        -0.05,
+        0.12,
+        0.0
+      ],
+      "offset": [
+        0.0,
+        0.05,
+        0.0
+      ],
+      "size": [
+        0.04,
+        0.12,
+        0.03
+      ],
+      "taper_axis": 1,
+      "taper": 0.4,
+      "pitch": 0.0,
+      "swing_axis": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "swing": 0.0,
+      "phase": 0.0
+    },
+    {
+      "name": "tail",
+      "parent": 0,
+      "material": "horse_dark",
+      "pivot": [
+        0.0,
+        0.06,
+        -0.26
+      ],
+      "offset": [
+        0.0,
+        0.02,
+        -0.03
+      ],
+      "size": [
+        0.06,
+        0.06,
+        0.14
+      ],
+      "taper_axis": 1,
+      "taper": 1.0,
+      "pitch": 0.6,
+      "swing_axis": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "swing": 0.0,
+      "phase": 0.0
+    },
+    {
+      "name": "thigh_front_left",
+      "parent": 0,
+      "material": "horse_dark",
+      "pivot": [
+        0.1,
+        -0.1,
+        0.18
+      ],
+      "offset": [
+        0.0,
+        -0.1,
+        0.0
+      ],
+      "size": [
+        0.09,
+        0.2,
+        0.09
+      ],
+      "taper_axis": 1,
+      "taper": 1.0,
+      "pitch": 0.0,
+      "swing_axis": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "swing": 0.3,
+      "phase": 0.0
+    },
+    {
+      "name": "shin_front_left",
+      "parent": 8,
+      "material": "horse_dark",
+      "pivot": [
+        0.0,
+        -0.2,
+        0.0
+      ],
+      "offset": [
+        0.0,
+        -0.09,
+        0.0
+      ],
+      "size": [
+        0.07,
+        0.18,
+        0.07
+      ],
+      "taper_axis": 1,
+      "taper": 1.0,
+      "pitch": 0.0,
+      "swing_axis": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "swing": 0.25,
+      "phase": 0.0
+    },
+    {
+      "name": "hoof_front_left",
+      "parent": 9,
+      "material": "horse_dark",
+      "pivot": [
+        0.0,
+        -0.18,
+        0.0
+      ],
+      "offset": [
+        0.0,
+        0.01,
+        -0.02
+      ],
+      "size": [
+        0.08,
+        0.05,
+        0.11
+      ],
+      "taper_axis": 1,
+      "taper": 1.0,
+      "pitch": 0.0,
+      "swing_axis": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "swing": 0.0,
+      "phase": 0.0
+    },
+    {
+      "name": "thigh_front_right",
+      "parent": 0,
+      "material": "horse_dark",
+      "pivot": [
+        -0.1,
+        -0.1,
+        0.18
+      ],
+      "offset": [
+        0.0,
+        -0.1,
+        0.0
+      ],
+      "size": [
+        0.09,
+        0.2,
+        0.09
+      ],
+      "taper_axis": 1,
+      "taper": 1.0,
+      "pitch": 0.0,
+      "swing_axis": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "swing": 0.3,
+      "phase": 0.5
+    },
+    {
+      "name": "shin_front_right",
+      "parent": 11,
+      "material": "horse_dark",
+      "pivot": [
+        0.0,
+        -0.2,
+        0.0
+      ],
+      "offset": [
+        0.0,
+        -0.09,
+        0.0
+      ],
+      "size": [
+        0.07,
+        0.18,
+        0.07
+      ],
+      "taper_axis": 1,
+      "taper": 1.0,
+      "pitch": 0.0,
+      "swing_axis": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "swing": 0.25,
+      "phase": 0.5
+    },
+    {
+      "name": "hoof_front_right",
+      "parent": 12,
+      "material": "horse_dark",
+      "pivot": [
+        0.0,
+        -0.18,
+        0.0
+      ],
+      "offset": [
+        0.0,
+        0.01,
+        -0.02
+      ],
+      "size": [
+        0.08,
+        0.05,
+        0.11
+      ],
+      "taper_axis": 1,
+      "taper": 1.0,
+      "pitch": 0.0,
+      "swing_axis": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "swing": 0.0,
+      "phase": 0.0
+    },
+    {
+      "name": "thigh_rear_left",
+      "parent": 0,
+      "material": "horse_dark",
+      "pivot": [
+        0.1,
+        -0.1,
+        -0.18
+      ],
+      "offset": [
+        0.0,
+        -0.1,
+        0.0
+      ],
+      "size": [
+        0.09,
+        0.2,
+        0.09
+      ],
+      "taper_axis": 1,
+      "taper": 1.0,
+      "pitch": 0.0,
+      "swing_axis": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "swing": 0.3,
+      "phase": 0.5
+    },
+    {
+      "name": "shin_rear_left",
+      "parent": 14,
+      "material": "horse_dark",
+      "pivot": [
+        0.0,
+        -0.2,
+        0.0
+      ],
+      "offset": [
+        0.0,
+        -0.09,
+        0.0
+      ],
+      "size": [
+        0.07,
+        0.18,
+        0.07
+      ],
+      "taper_axis": 1,
+      "taper": 1.0,
+      "pitch": 0.0,
+      "swing_axis": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "swing": 0.25,
+      "phase": 0.5
+    },
+    {
+      "name": "hoof_rear_left",
+      "parent": 15,
+      "material": "horse_dark",
+      "pivot": [
+        0.0,
+        -0.18,
+        0.0
+      ],
+      "offset": [
+        0.0,
+        0.01,
+        -0.02
+      ],
+      "size": [
+        0.08,
+        0.05,
+        0.11
+      ],
+      "taper_axis": 1,
+      "taper": 1.0,
+      "pitch": 0.0,
+      "swing_axis": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "swing": 0.0,
+      "phase": 0.0
+    },
+    {
+      "name": "thigh_rear_right",
+      "parent": 0,
+      "material": "horse_dark",
+      "pivot": [
+        -0.1,
+        -0.1,
+        -0.18
+      ],
+      "offset": [
+        0.0,
+        -0.1,
+        0.0
+      ],
+      "size": [
+        0.09,
+        0.2,
+        0.09
+      ],
+      "taper_axis": 1,
+      "taper": 1.0,
+      "pitch": 0.0,
+      "swing_axis": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "swing": 0.3,
+      "phase": 0.0
+    },
+    {
+      "name": "shin_rear_right",
+      "parent": 17,
+      "material": "horse_dark",
+      "pivot": [
+        0.0,
+        -0.2,
+        0.0
+      ],
+      "offset": [
+        0.0,
+        -0.09,
+        0.0
+      ],
+      "size": [
+        0.07,
+        0.18,
+        0.07
+      ],
+      "taper_axis": 1,
+      "taper": 1.0,
+      "pitch": 0.0,
+      "swing_axis": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "swing": 0.25,
+      "phase": 0.0
+    },
+    {
+      "name": "hoof_rear_right",
+      "parent": 18,
+      "material": "horse_dark",
+      "pivot": [
+        0.0,
+        -0.18,
+        0.0
+      ],
+      "offset": [
+        0.0,
+        0.01,
+        -0.02
+      ],
+      "size": [
+        0.08,
+        0.05,
+        0.11
+      ],
+      "taper_axis": 1,
+      "taper": 1.0,
+      "pitch": 0.0,
+      "swing_axis": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "swing": 0.0,
+      "phase": 0.0
+    }
+  ]
+}

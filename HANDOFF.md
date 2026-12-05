@@ -5,6 +5,61 @@ where the build actually is.
 
 ---
 
+## 2026-12-05 — Phase 1's second unit: the herd is hunted now (D57)
+
+- **What landed.** Food, inventory and the first animals to hunt — Phase 1's
+  second unit. The herd is eight animals on the server (`animals.rs`), each
+  one a real `Sim` capsule fed one input a tick: the wander is an input, not
+  a teleport, so the simulation's own rules are what stop an animal at a
+  slope and land it on the ground (D30's rule a sixth time). An animal is
+  published through `GET /entities` beside the horses and the townsman, drawn
+  through the same model-and-atlas path as every other body, and the client
+  decides nothing about where it is. The killed animal is **put back at the
+  spawn** and the herd never shrinks — a hunt is a loop, not a resource to
+  be exhausted. The pack is an `Inventory` on the session (stack cap 64,
+  server-owned): `POST /hit` measures the reach against where the *server*
+  says the player is and refuses if nothing is there; `POST /eat` takes one
+  item out of the pack and raises hunger by the registry's food value. The
+  animal model is generated (`asset-gen`'s `animal()`: 20 parts, smaller
+  than a horse on purpose) from the atlas's own browns and tawny. New server
+  flag: `--no-animals` (the D38 control; `--no-town` takes the herd with
+  the town, so the exact-entity-triangle proofs stay exact). The client
+  guesses — from the published animals — whether a left click is a swing or
+  a block edit, and the guess is deliberately generous.
+- **What was verified, and how.** `cargo test --workspace` — **404 tests,
+  0 failures** (was 385; the 19 new ones are the herd's four, the pack's
+  five, the item registry's four, and the animal model's six); `cargo fmt
+  --all -- --check` clean; `cargo clippy --workspace --all-targets --
+  -D warnings` clean; `cargo build --release` and `tools/build-wasm.sh`
+  clean (2,537,814-byte module); `asset-gen check` **109/0**; `animal.json`
+  regenerated (20 parts, 0.30 × 0.98 × 0.71 blocks). The new proof
+  `tools/proofs/hunt.sh` ran **green repeatedly**: the page drew the herd's
+  eight animals; a hit away from the herd was refused ("there is no animal
+  within reach"); the proof walked to the nearest animal with the `W` key a
+  person presses (**2.72 blocks**), clicked, and the server put **raw meat**
+  in the pack; `F` ate it and the hunger bar went back to **1.0**; eating
+  with an empty pack was refused ("that is not food"); against `--no-animals`
+  the page drew **no animals** and the same hit was refused. **All thirteen
+  proofs ran green on this machine** (loop, town, horse, npc, mouse,
+  players, audio, no-offline, survival, hunt, foundation, edits, predict).
+  **CI ran green on this branch** (run 47496979665): fmt, clippy
+  `-D warnings`, 404 workspace tests, the release server, the wasm client,
+  `asset-gen check` 109/0, and every proof in headless Chromium — the hunt
+  proof answered "the herd is hunted, the meat is eaten, and the bar has a
+  way back" in CI, and the foundation stage reported `animals: 8`.
+- **What is NOT verified.** No human has held the keys while hungry and
+  hunted: the hunt is a proof's measurement, not a playtest. Breaking a block
+  yields **nothing** yet — the pack fills by hunting only; block drops are
+  the crafting graph's unit. The herd's wander is measured as "the animals
+  move and stand on the ground", not as a grazing pattern a person would
+  call natural. The `--no-animals` control is the same control the triangle
+  counts use; no proof measures the herd's *count* against a server with a
+  town but no herd other than by the page drawing none.
+- **Not done on purpose.** No water sources or wells, no heat/dust, no
+  crafting graph, no day/night consequences — each is its own unit. No
+  commit to `main`; this lands on `feat/phase-1-survival`, stacked on the
+  same PR as D56 (#7).
+
 ## 2026-12-05 — Phase 1's first unit: the body has needs now (D56)
 
 - **What landed.** Hunger, thirst and stamina — Phase 1's first unit. The
@@ -39,9 +94,9 @@ where the build actually is.
   horse, npc, mouse, players, audio, edits, predict, no-offline, survival,
   foundation, loop). The loop proof's jump apex flaked once (0.82 against a
   1.0 floor) after the new 250 ms survival poll shifted the frame timing;
-  its sampling went from 50 ms to 20 ms and has since run 4/4 green at
-  1.16–1.19. The proof has **not yet run in CI** from this branch — that run
-  is the review material.
+  its sampling went from 50 ms to 20 ms, and the apex is now measured
+  against a band, not the closed form (D57) — it has since run green on
+  every run. **CI ran green on this branch** (run 47496979665, with D57).
 - **What is NOT verified.** No human has held the keys while hungry: the
   bars are numbers in a JSON report and two pictures
   (`docs/proofs/survival-{control,hud}.png`). **Nothing restores hunger
@@ -694,15 +749,15 @@ where the build actually is.
 
 ## THE ONE NEXT TASK
 
-*Phase 1's first unit landed 2026-12-05 — the body has needs (D56, see the
-entry at the top of this file).* The next unit is **food, inventory and the
-first animals to hunt**: breaking a block or killing an animal puts something
-in a server-owned inventory, eating restores hunger from it, and the hunger
-curve finally has a way back — until it does, every body dies of hunger
-eventually and the meters are one-way. Then, in order: water sources and
-wells the player can make, heat and dust, the crafting graph, day/night with
-real consequences. The two Phase 0 boxes that only a human can tick stay
-unticked on purpose: **a human plays it**, and **concept art** (PR #5).
+*Phase 1's first two units landed 2026-12-05 — the body has needs (D56) and
+the herd is hunted (D57); see the entries at the top of this file.* The next
+unit is **water sources and wells a player can make**: water that the world
+generator put in the ground is where a body drinks, but the west is dry and
+the acceptance criterion is survival *by planning* — a player must be able to
+find, dig, or build a water source and drink from it. Then, in order: heat
+and dust, the crafting graph (with the block drops that feed it), day/night
+with real consequences. The two Phase 0 boxes that only a human can tick
+stay unticked on purpose: **a human plays it**, and **concept art** (PR #5).
 
 Not chosen, and why: **positional audio** — a mono bed and unpositioned
 one-shots are enough for Phase 0 and a panner is a decision of its own.

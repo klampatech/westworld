@@ -8,6 +8,7 @@
 pub mod atlas;
 pub mod blocks;
 pub mod edits;
+pub mod items;
 pub mod model;
 pub mod rng;
 pub mod wire;
@@ -18,6 +19,10 @@ pub use blocks::{
     BlockId, Sound, AIR,
 };
 pub use edits::{EditRecord, EDIT_BYTES};
+pub use items::{
+    item_def, item_for_block, item_table_json, items, ItemDef, ItemId, FIRST_FREE_ITEM, RAW_MEAT,
+    RAW_MEAT_FOOD,
+};
 pub use model::{Frame, Mat3, Model, Part};
 pub use rng::SplitMix64;
 pub use wire::{Chunk, DetailBox, WireError, CHUNK_H, CHUNK_W, WIRE_MAGIC, WIRE_VERSION};

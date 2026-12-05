@@ -20,7 +20,7 @@ use westworld_core::Chunk;
 use westworld_sim::{PlayerInput, TICK};
 
 use crate::audio::Audio;
-use crate::game::{Game, HorseEntity, NpcEntity, RemotePlayer, WorldClock};
+use crate::game::{AnimalEntity, Game, HorseEntity, NpcEntity, RemotePlayer, WorldClock};
 use crate::input::{attach, Input};
 use crate::net::{fetch_bytes, fetch_text, post_json};
 use crate::predict::{Answer, Predictor};
@@ -104,6 +104,10 @@ struct App {
     survival: Option<serde_json::Value>,
     /// The last thing the server said when it refused a drink.
     drink_refusal: String,
+    /// The last thing the server said when it refused a meal.
+    eat_refusal: String,
+    /// The last thing the server said when it refused a swing.
+    hit_refusal: String,
     /// The client's ears. `None` until the sounds have loaded: a client with
     /// no sound is a client that has not finished starting, not a client
     /// with a broken audio graph.
@@ -250,6 +254,8 @@ async fn boot(canvas: HtmlCanvasElement, _canvas_id: &str) -> Result<(), JsValue
             .map_err(|e| JsValue::from_str(&format!("the townsman model is not JSON: {e}")))?;
     let player_model: Model = serde_json::from_str(&fetch_text("/models/player.json").await?)
         .map_err(|e| JsValue::from_str(&format!("the player model is not JSON: {e}")))?;
+    let animal_model: Model = serde_json::from_str(&fetch_text("/models/animal.json").await?)
+        .map_err(|e| JsValue::from_str(&format!("the animal model is not JSON: {e}")))?;
 
     // The sounds. They are fetched and decoded before the first frame, so a
     // game that starts silently because a file 404'd says so instead.
@@ -261,6 +267,7 @@ async fn boot(canvas: HtmlCanvasElement, _canvas_id: &str) -> Result<(), JsValue
     game.set_models(horse_model, rider_model);
     game.set_townsman(townsman_model);
     game.set_player_model(player_model);
+    game.set_animal_model(animal_model);
     game.client = client.clone();
     game.teleport(spawn);
 
@@ -296,6 +303,8 @@ async fn boot(canvas: HtmlCanvasElement, _canvas_id: &str) -> Result<(), JsValue
         last_survival: 0.0,
         survival: None,
         drink_refusal: String::new(),
+        eat_refusal: String::new(),
+        hit_refusal: String::new(),
         audio: Some(audio),
         blocks,
         stride: 0.0,
@@ -606,6 +615,16 @@ fn frame(app: &Rc<RefCell<App>>, now: f64) {
             serde_json::json!({ "client": app.client }).to_string(),
         );
     }
+    // `F` is the meal: it asks the server to eat one of whatever food is in
+    // the pack. The server decides (D32's rule a sixth time): the pack is a
+    // server-owned fact, and a body cannot eat what it does not carry.
+    if pressed.iter().any(|code| code == "KeyF") {
+        spawn_eat(
+            &cell,
+            serde_json::json!({ "client": app.client }).to_string(),
+        );
+    }
+
     if !app.hotbar.is_empty() {
         for code in &pressed {
             if let Some(digit) = code.strip_prefix("Digit") {
@@ -623,9 +642,27 @@ fn frame(app: &Rc<RefCell<App>>, now: f64) {
         }
     }
 
+    // Left click is the swing when an animal is within reach of the hand, and
+    // the block edit otherwise. Which one it *is* is the server's decision
+    // (D30): the client only guesses, from the animals the server published,
+    // whether a swing is worth asking for — and the server measures the reach
+    // against where it says the player is, and refuses if nothing is there.
+    let swing = !app.game.animals.is_empty()
+        && app
+            .game
+            .nearest_animal()
+            .map(|(_, d)| d <= HIT_REACH_GUESS)
+            .unwrap_or(false);
     // The edits: the client asks, the server decides (D32).
     if app.edits_enabled && app.input.borrow().locked {
         for button in clicks {
+            if button == 0 && swing {
+                spawn_hit(
+                    &cell,
+                    serde_json::json!({ "client": app.client }).to_string(),
+                );
+                continue;
+            }
             let Some(hit) = target else {
                 continue;
             };
@@ -842,10 +879,32 @@ fn frame(app: &Rc<RefCell<App>>, now: f64) {
             let town = answer
                 .get("town")
                 .and_then(|t| Some([t.get("x")?.as_f64()? as f32, t.get("z")?.as_f64()? as f32]));
+            // The herd: bodies the server owns (D30), published like every
+            // other body. A country with no herd publishes an empty list, and
+            // the client draws no animals — which is the negative control
+            // (D38), not a missing feature.
+            let animal_list = answer
+                .get("animals")
+                .and_then(|a| a.as_array())
+                .cloned()
+                .unwrap_or_default();
+            let animals: Vec<AnimalEntity> = animal_list
+                .iter()
+                .filter_map(|a| {
+                    Some(AnimalEntity {
+                        id: a.get("id")?.as_u64()? as u32,
+                        position: vec3(a.get("position"))?,
+                        yaw: a.get("yaw").and_then(|y| y.as_f64()).unwrap_or(0.0) as f32,
+                        velocity: vec3(a.get("velocity")).unwrap_or([0.0; 3]),
+                        distance: a.get("distance").and_then(|d| d.as_f64()).unwrap_or(0.0) as f32,
+                    })
+                })
+                .collect();
             let mut app = app.borrow_mut();
             app.town = town;
             app.game.set_entities(entities);
             app.game.set_world_state(npcs, clock);
+            app.game.set_animals(animals);
         });
     }
 
@@ -1025,6 +1084,39 @@ fn spawn_drink(cell: &Rc<RefCell<App>>, body: String) {
     });
 }
 
+/// Ask the server to eat one of whatever food is in the pack. The server
+/// decides (D32's rule a sixth time); a refusal is shown, not swallowed.
+fn spawn_eat(cell: &Rc<RefCell<App>>, body: String) {
+    let app_for_eat = cell.clone();
+    spawn_local(async move {
+        match post_json("/eat", &body).await {
+            Ok(Ok(_bytes)) => app_for_eat.borrow_mut().eat_refusal.clear(),
+            Ok(Err(why)) => app_for_eat.borrow_mut().eat_refusal = why,
+            Err(e) => {
+                app_for_eat.borrow_mut().eat_refusal =
+                    format!("the meal did not reach the server: {e:?}")
+            }
+        }
+    });
+}
+
+/// Ask the server to swing at the nearest animal. The server decides (D30):
+/// it measures the reach against where *it* says the player is, and refuses
+/// if nothing is there. A refusal is shown, not swallowed.
+fn spawn_hit(cell: &Rc<RefCell<App>>, body: String) {
+    let app_for_hit = cell.clone();
+    spawn_local(async move {
+        match post_json("/hit", &body).await {
+            Ok(Ok(_bytes)) => app_for_hit.borrow_mut().hit_refusal.clear(),
+            Ok(Err(why)) => app_for_hit.borrow_mut().hit_refusal = why,
+            Err(e) => {
+                app_for_hit.borrow_mut().hit_refusal =
+                    format!("the swing did not reach the server: {e:?}")
+            }
+        }
+    });
+}
+
 /// The request that asks the server to take this client off its horse.
 fn dismount_request(app: &App) -> String {
     serde_json::json!({ "client": app.client }).to_string()
@@ -1084,6 +1176,12 @@ fn aspect_of(app: &App) -> f32 {
 
 /// How far the crosshair reaches, in blocks.
 pub const REACH: f32 = 6.0;
+/// How close an animal must be for a left click to be a swing rather than a
+/// block edit — the client's *guess*. The server's reach is the decision
+/// (D30), and the guess is deliberately a little generous: a swing the
+/// server refuses costs one refused request, while a swing the client hides
+/// costs the hunt.
+pub const HIT_REACH_GUESS: f32 = 4.5;
 
 /// The hotbar, for the page to draw. The ids and names are the server's.
 #[wasm_bindgen]
@@ -1270,6 +1368,12 @@ pub fn hud() -> String {
             "mount_refusal": app.mount_refusal,
             "survival": app.survival,
             "drink_refusal": app.drink_refusal,
+            "eat_refusal": app.eat_refusal,
+            "hit_refusal": app.hit_refusal,
+            "animals": app.game.animals.len(),
+            "nearest_animal": app.game.nearest_animal().map(|(id, distance)| {
+                serde_json::json!({ "id": id, "distance": distance })
+            }),
             "npcs": app.game.npcs.len(),
             "players": app.game.players.len(),
             "audio": app.audio.as_ref().map(|a| a.stats()),
@@ -1340,6 +1444,34 @@ pub fn horses() -> String {
                         "yaw": h.yaw,
                         "distance": h.distance,
                         "rider": h.rider,
+                    })
+                })
+                .collect(),
+        )
+        .to_string()
+    })
+}
+
+/// The herd this client can see, as the server published it. The proofs read
+/// it the way they read the horses (D39): the client's own numbers, and what
+/// a proof quotes.
+#[wasm_bindgen]
+pub fn animals() -> String {
+    APP.with(|slot| {
+        let Some(app) = slot.borrow().clone() else {
+            return "[]".to_string();
+        };
+        let app = app.borrow();
+        serde_json::Value::Array(
+            app.game
+                .animals
+                .iter()
+                .map(|a| {
+                    serde_json::json!({
+                        "id": a.id,
+                        "position": a.position,
+                        "yaw": a.yaw,
+                        "distance": a.distance,
                     })
                 })
                 .collect(),

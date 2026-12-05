@@ -62,7 +62,7 @@ done
 # from the bank at about 45 seconds in, which is where the run is when the
 # proof goes to watch him.
 echo "=== the loop (port $play_port)"
-"$server" --port "$play_port" --no-world --spawn 34,30 \
+"$server" --port "$play_port" --no-world --spawn 34,30 --no-survival \
   --hour 11.4 --day-length 1800 >/tmp/westworld-$play_port.log 2>&1 &
 play_pid=$!
 if ! wait_up "$play_port" "$play_pid"; then

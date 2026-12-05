@@ -49,7 +49,11 @@ def main() -> int:
     parser.add_argument("--port", type=int, default=8123)
     parser.add_argument("--server", default="./target/release/westworld-server")
     parser.add_argument("--out", default="docs/proofs")
-    parser.add_argument("--yaw", type=float, default=0.6)
+    # The gaze the proof looks down with: the ray cast finds the ground under
+    # the crosshair at this heading. Straight down (-pi/2) is exactly the
+    # singular heading of the cast, and a gaze that lands on a block corner
+    # finds nothing — the proof looks where the ground provably is.
+    parser.add_argument("--yaw", type=float, default=0.9)
     parser.add_argument("--pitch", type=float, default=-1.2)
     args = parser.parse_args()
     url = f"http://localhost:{args.port}"

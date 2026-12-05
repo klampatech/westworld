@@ -601,6 +601,157 @@ pub fn townsman() -> Model {
     }
 }
 
+/// The animal: the first thing to hunt. A four-footed body — a barrel, a
+/// neck that leans forward, a head, two pricked ears, a tail, and four legs
+/// that trot in diagonal pairs exactly as the horse's do — at a third of the
+/// horse's scale. It is **not** the horse shrunk: the proportions are the
+/// animal's own (a longer body than legs, ears that are tall where a horse's
+/// are small), and the test below says so by measuring both.
+///
+/// The materials are the atlas's own browns and tawny: `horse_coat` for the
+/// body, `horse_dark` for the legs and ears, `skin` for the muzzle. No new
+/// material is invented for it, because the art direction's rule is that the
+/// atlas is the palette, and an animal in the palette is an animal in the
+/// world.
+#[allow(clippy::vec_init_then_push)]
+pub fn animal() -> Model {
+    let coat = "horse_coat";
+    let dark = "horse_dark";
+    let muzzle = "skin";
+
+    let mut parts = Vec::new();
+
+    // 0 — the barrel: the root. An animal's root is its body, low to the
+    // ground, longer than it is tall.
+    parts.push(part(
+        "barrel",
+        None,
+        coat,
+        [0.0, 0.42, 0.0],
+        [0.0, 0.0, 0.0],
+        [0.30, 0.26, 0.52],
+    ));
+    // 1 — the chest, at the front of the barrel.
+    parts.push(part(
+        "chest",
+        Some(0),
+        coat,
+        [0.0, 0.0, 0.22],
+        [0.0, 0.02, 0.0],
+        [0.26, 0.24, 0.16],
+    ));
+    // 2 — the neck, leaning forward and up.
+    parts.push(pitched(
+        part(
+            "neck",
+            Some(1),
+            coat,
+            [0.0, 0.10, 0.06],
+            [0.0, 0.10, 0.02],
+            [0.14, 0.22, 0.14],
+        ),
+        -0.5,
+    ));
+    // 3 — the head, off the end of the neck.
+    parts.push(part(
+        "head",
+        Some(2),
+        coat,
+        [0.0, 0.20, 0.02],
+        [0.0, 0.02, 0.04],
+        [0.14, 0.14, 0.20],
+    ));
+    // 4 — the muzzle: the one pale part, where the nose is.
+    parts.push(part(
+        "muzzle",
+        Some(3),
+        muzzle,
+        [0.0, 0.0, 0.10],
+        [0.0, -0.02, 0.0],
+        [0.08, 0.08, 0.06],
+    ));
+    // 5, 6 — the ears: tall and pricked, the easiest way to tell an animal
+    // from a horse at forty blocks.
+    for (side, x) in [("left", 0.05), ("right", -0.05)] {
+        parts.push(parted_ear(side, x));
+    }
+    // 7 — the tail: short, at the back of the barrel.
+    parts.push(pitched(
+        part(
+            "tail",
+            Some(0),
+            dark,
+            [0.0, 0.06, -0.26],
+            [0.0, 0.02, -0.03],
+            [0.06, 0.06, 0.14],
+        ),
+        0.6,
+    ));
+    // The legs. Four of them, trotting in diagonal pairs exactly as the
+    // horse's do — the gait is distance over stride (D47), so the phase is
+    // the same numbers the horse's legs use.
+    for (side, x, z, phase) in [
+        ("front_left", 0.10, 0.18, 0.0),
+        ("front_right", -0.10, 0.18, 0.5),
+        ("rear_left", 0.10, -0.18, 0.5),
+        ("rear_right", -0.10, -0.18, 0.0),
+    ] {
+        let thigh = parts.len();
+        parts.push(swinging(
+            part(
+                &format!("thigh_{side}"),
+                Some(0),
+                dark,
+                [x, -0.10, z],
+                [0.0, -0.10, 0.0],
+                [0.09, 0.20, 0.09],
+            ),
+            0.30,
+            phase,
+        ));
+        let shin = parts.len();
+        parts.push(swinging(
+            part(
+                &format!("shin_{side}"),
+                Some(thigh),
+                dark,
+                [0.0, -0.20, 0.0],
+                [0.0, -0.09, 0.0],
+                [0.07, 0.18, 0.07],
+            ),
+            0.25,
+            phase,
+        ));
+        parts.push(part(
+            &format!("hoof_{side}"),
+            Some(shin),
+            dark,
+            [0.0, -0.18, 0.0],
+            [0.0, 0.01, -0.02],
+            [0.08, 0.05, 0.11],
+        ));
+    }
+
+    Model {
+        name: "animal".to_string(),
+        parts,
+    }
+}
+
+/// One ear: a tall tapered box, pricked upward. Built here rather than
+/// inline because the two ears differ only in which side they are on.
+fn parted_ear(side: &str, x: f32) -> Part {
+    let ear = part(
+        &format!("ear_{side}"),
+        Some(3),
+        "horse_dark",
+        [x, 0.12, 0.0],
+        [0.0, 0.05, 0.0],
+        [0.04, 0.12, 0.03],
+    );
+    tapered(ear, 1, 0.4)
+}
+
 /// The height of the horse's saddle top above the ground, which is where the
 /// rider's root goes.
 pub fn seat_height(horse: &Model) -> f32 {
@@ -669,10 +820,64 @@ mod tests {
 
     #[test]
     fn every_part_shows_a_material_the_atlas_has() {
-        for model in [horse(), rider(), townsman(), player()] {
+        for model in [horse(), rider(), townsman(), player(), animal()] {
             for p in &model.parts {
                 assert!(known(&p.material), "{} is not in the atlas", p.material);
             }
+        }
+    }
+
+    #[test]
+    fn the_animal_is_a_well_formed_skeleton() {
+        animal().validate().expect("the animal is well formed");
+    }
+
+    #[test]
+    fn the_animal_is_quadruped_and_smaller_than_a_horse() {
+        let animal = animal();
+        let horse = horse();
+        // Four legs, in diagonal pairs: the gait is the horse's gait.
+        for pair in [
+            ("thigh_front_left", "thigh_rear_right"),
+            ("thigh_front_right", "thigh_rear_left"),
+        ] {
+            let a = animal
+                .parts
+                .iter()
+                .find(|p| p.name == pair.0)
+                .unwrap_or_else(|| panic!("no {}", pair.0));
+            let b = animal
+                .parts
+                .iter()
+                .find(|p| p.name == pair.1)
+                .unwrap_or_else(|| panic!("no {}", pair.1));
+            assert_eq!(
+                a.phase, b.phase,
+                "{} and {} do not trot together",
+                pair.0, pair.1
+            );
+        }
+        // And it is an animal, not a small horse: lower, longer in the body,
+        // with ears tall enough to read at forty blocks.
+        let (al, ah) = animal.extent();
+        let (hl, hh) = horse.extent();
+        assert!(
+            ah[1] - al[1] < hh[1] - hl[1],
+            "the animal is as tall as the horse"
+        );
+        let ears: Vec<_> = animal
+            .parts
+            .iter()
+            .filter(|p| p.name.starts_with("ear_"))
+            .collect();
+        assert_eq!(ears.len(), 2);
+        for ear in ears {
+            assert!(
+                ear.size[1] > ear.size[0] * 2.0,
+                "the {} ear is not pricked: {:?}",
+                ear.name,
+                ear.size
+            );
         }
     }
 

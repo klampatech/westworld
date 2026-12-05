@@ -37,6 +37,11 @@ pub const NEAR: f32 = 0.08;
 /// it covers rather than with the clock: a horse that is not going anywhere
 /// is not walking on the spot.
 pub const HORSE_STRIDE: f32 = 2.4;
+/// How many blocks of ground one full stride of a wandering animal covers.
+/// The gait is distance over stride (D47), and this is the animal's own
+/// number: it is a third of the horse's scale, so its stride is a third of
+/// the horse's.
+pub const ANIMAL_STRIDE: f32 = 0.8;
 
 /// One horse, as the server published it (`GET /entities`).
 #[derive(Clone, Debug, PartialEq)]
@@ -67,6 +72,22 @@ pub struct NpcEntity {
     pub walking: bool,
     /// The hour its current stop began.
     pub hour: f32,
+}
+
+/// One animal of the herd, as the server published it (`GET /animals`).
+///
+/// An animal is a body the server owns and publishes, exactly as a horse and
+/// the townsman are (D30's rule a sixth time): this client decides neither
+/// where it is nor where it is going.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AnimalEntity {
+    pub id: u32,
+    /// The feet, as published.
+    pub position: [f32; 3],
+    pub velocity: [f32; 3],
+    pub yaw: f32,
+    /// How far it has wandered, which is what its gait is made of (D47).
+    pub distance: f32,
 }
 
 /// One **other** player, as the server published it (`GET /players`).
@@ -133,10 +154,14 @@ pub struct Game {
     /// The generated standing player, fetched from the server (D18, D24).
     /// This is what a second tab draws the first one's body with.
     pub player_model: Option<Model>,
+    /// The generated animal, fetched from the server (D18, D24).
+    pub animal_model: Option<Model>,
     /// Every horse the server owns, as last published.
     pub entities: Vec<HorseEntity>,
     /// Every NPC the server owns, as last published.
     pub npcs: Vec<NpcEntity>,
+    /// Every animal of the herd the server owns, as last published.
+    pub animals: Vec<AnimalEntity>,
     /// Every **other** player the server owns, as last published.
     pub players: Vec<RemotePlayer>,
     /// The time of day, as the server last published it.
@@ -165,8 +190,10 @@ impl Game {
             rider_model: None,
             townsman_model: None,
             player_model: None,
+            animal_model: None,
             entities: Vec::new(),
             npcs: Vec::new(),
+            animals: Vec::new(),
             players: Vec::new(),
             clock: WorldClock::default(),
             client: String::new(),
@@ -246,6 +273,33 @@ impl Game {
     /// The horses the server published.
     pub fn set_entities(&mut self, entities: Vec<HorseEntity>) {
         self.entities = entities;
+    }
+
+    /// The herd the server published. An animal's gait is distance over
+    /// stride (D47), exactly as the horse's and the townsman's are.
+    pub fn set_animals(&mut self, animals: Vec<AnimalEntity>) {
+        self.animals = animals;
+    }
+
+    /// The generated animal model arrived from the server.
+    pub fn set_animal_model(&mut self, model: Model) {
+        self.animal_model = Some(model);
+    }
+
+    /// The nearest animal to the player, and how far away it is. The client
+    /// computes this for the *eye and the hand* — whether a swing reaches is
+    /// the server's decision (D30).
+    pub fn nearest_animal(&self) -> Option<(u32, f32)> {
+        let own = self.sim.state();
+        self.animals
+            .iter()
+            .map(|a| {
+                let dx = a.position[0] - own.position[0];
+                let dy = a.position[1] - own.position[1];
+                let dz = a.position[2] - own.position[2];
+                (a.id, (dx * dx + dy * dy + dz * dz).sqrt())
+            })
+            .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal))
     }
 
     /// Ride a horse, or get off it. The body changes shape with the answer —
@@ -334,6 +388,30 @@ impl Game {
                     position: npc.position,
                     yaw: npc.yaw,
                     gait: npc.distance / NPC_STRIDE,
+                    stride: (speed / WALK_SPEED).clamp(0.0, 1.0),
+                };
+                out.push(mesh_model(
+                    model,
+                    &pose,
+                    &self.atlas,
+                    &self.store,
+                    &self.sun,
+                ));
+            }
+        }
+
+        // The herd. An animal's gait is distance over stride (D47), exactly
+        // as the horse's and the townsman's are, so a paused animal is not
+        // marching on the spot.
+        if let Some(model) = &self.animal_model {
+            for animal in &self.animals {
+                let speed = (animal.velocity[0] * animal.velocity[0]
+                    + animal.velocity[2] * animal.velocity[2])
+                    .sqrt();
+                let pose = Pose {
+                    position: animal.position,
+                    yaw: animal.yaw,
+                    gait: animal.distance / ANIMAL_STRIDE,
                     stride: (speed / WALK_SPEED).clamp(0.0, 1.0),
                 };
                 out.push(mesh_model(

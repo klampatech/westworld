@@ -790,6 +790,20 @@ A second *player*, session management, chat and social are later. The
       `tools/proofs/npc.sh`. *Not done:* the sky does not follow the clock
       (D50), and one townsman is not a population — he is the proof that the
       pattern works.
+- [x] **Hunger has a way back: the herd is hunted and the meat is eaten**
+      (**D57** — the animals are bodies the server owns and publishes, the
+      pack is a server-owned fact, and the swing is the server's decision).
+      *Measured in `westworld` on 2026-12-05:* a town country publishes
+      **eight animals**; the proof walked to the nearest one with the `W` key
+      a person presses (**2.72 blocks**), clicked, and the server — which
+      measures the reach against where *it* says the player is — put
+      **raw meat** in the pack; `F` ate it and the hunger bar went back to
+      **1.0**; eating with an empty pack was refused. Against `--no-animals`
+      the same keys swing at nothing and the page draws **no animals** (D38).
+      The pictures are `docs/proofs/hunt-*.png`; the harness is
+      `tools/proofs/hunt.sh`. *Not done:* breaking a block yields nothing
+      yet — the pack fills by hunting only; the crafting graph is the unit
+      that changes that.
 - [ ] Concept art exists for the art direction and **one direction is
       chosen** (§ 6 — this is a Phase 0 deliverable, not a Phase 3 one)
       (**D31** — 09, *strata canyon town*, with the five-rule rulebook as
@@ -948,18 +962,20 @@ animals to hunt.
 **Playtest acceptance:** a player can survive three in-game days by
 planning — and die by failing to.
 
-*Phase 1 progress, measured in `westworld` on 2026-12-05 (**D56**): the
-first unit has landed — hunger, thirst and stamina run on the server's own
-clock (`westworld-sim::survival`, tunable curves, no western content), the
-server gates the sprint on the body's stamina, water is drunk where the
-server's own block table says there is water, and a body left to itself dies
-of neglect, the death counted and the body respawned. Proved by
-`tools/proofs/survival.sh` against three servers — the `--no-survival`
-control (D38), the curves at a measurable scale, and a scale fast enough to
-watch the grave — with the HUD bars drawn from the server's numbers. Still
-unticked in this phase: food and the inventory, water sources and wells in
-the world itself, heat and dust, the crafting graph, day/night with real
-consequences, and the first animals to hunt.*
+*Phase 1 progress, measured in `westworld` on 2026-12-05 (**D56**, **D57**):
+the first two units have landed. **D56:** hunger, thirst and stamina run on
+the server's own clock (`westworld-sim::survival`, tunable curves, no western
+content), the server gates the sprint on the body's stamina, water is drunk
+where the server's own block table says there is water, and a body left to
+itself dies of neglect, the death counted and the body respawned. **D57:**
+the first animals to hunt — eight of them, bodies the server owns and
+publishes, killed by a swing the server measures and refusing, eaten from a
+server-owned pack, hunger restored. Proved by `tools/proofs/survival.sh`
+against three servers and `tools/proofs/hunt.sh` against two — the herd and
+the `--no-animals` control (D38) — with the HUD bars drawn from the server's
+numbers. Still unticked in this phase: water sources and wells in the world
+itself, heat and dust, the crafting graph (and the block drops that feed it),
+day/night with real consequences.*
 
 ### Phase 2 — The western layer
 
@@ -1950,6 +1966,47 @@ like the horse's position: the world file is a log of block edits, D35);
 **the townsman having needs** (he is the proof that the schedule pattern
 works, and a death-teleport in his day would break it — his session runs at
 scale 0).
+
+**D57 — 2026-12-05 — The herd is bodies the server owns and publishes, and
+the pack is a server-owned fact.**
+
+Phase 1's second unit: food, inventory and the first animals to hunt. The
+herd is a `Herd` of eight animals on the server, each one a real `Sim`
+capsule fed one input a tick — the wander is an input, not a teleport, so the
+simulation's rules (gravity, ground, collision) are what stop an animal at a
+slope and land it on the ground, exactly as they are for a player's body
+(D30's rule a sixth time). An animal is published through `GET /entities`
+beside the horses and the townsman; the client draws it through the same
+model-and-atlas path as every other body, and decides nothing about where it
+is or where it is going. The killed animal is **put back at the spawn** and
+the herd never shrinks: a hunt is a loop, not a resource to be exhausted —
+the herds of the west were not exhausted by hunting, and a game whose herd
+disappears is a game that teaches the wrong lesson about scarcity.
+
+The pack is an `Inventory` on the session: a map from item id to count, with
+a stack cap, and it is a server-owned fact exactly as the body is. `POST
+/hit` measures the reach against where the *server* says the player is and
+refuses if nothing is there; `POST /eat` takes one item out of the pack and
+raises hunger by the registry's food value. The client guesses — from the
+animals the server published — whether a left click is a swing or a block
+edit, and the guess is deliberately generous: a swing the server refuses
+costs one refused request, while a swing the client hides costs the hunt.
+
+The animal model is generated (`tools/asset-gen`'s `animal()`: a barrel,
+a chest, a neck, a head, a muzzle, two pricked ears, a tail, four legs in
+diagonal pairs) from the atlas's own browns and tawny — no new material was
+invented, and the model is smaller than a horse on purpose: it is the first
+thing to hunt, not the first thing to ride.
+
+Rejected: **client-owned animals** (the client would then own the herd's
+positions, and two herds that drift apart are two games); **a herd that
+shrinks when hunted** (the lesson a shrinking herd teaches is scarcity as
+extinction; the real herds were hunted and came back, and the respawn at the
+spawn is the honest shape of that); **meat as a block drop** (breaking a
+block yields nothing yet — that is the crafting graph's unit, and a drop
+table without a crafting graph is a table nobody can use); **the animals
+needing survival meters** (an animal's needs are the wander's business, and
+a hunger curve on a deer is a curve nobody reads).
 
 **D1 — 2026-12-01 — The deliverable is a game, not an engine.**
 Kyle chose one great western survival crafting game over a reusable voxel
