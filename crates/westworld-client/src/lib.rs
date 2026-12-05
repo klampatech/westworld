@@ -7,8 +7,15 @@
 //! server session with one connected client, and the client cannot start
 //! without the server's answer.
 
+// The HUD is one `serde_json::json!` of some forty keys, which is past the
+// default macro recursion limit; the limit is a compiler guard against
+// runaway macros, not a style rule, and this is a fixed-size literal.
+#![recursion_limit = "256"]
+
 #[cfg(target_arch = "wasm32")]
 pub mod app;
+#[cfg(target_arch = "wasm32")]
+pub mod audio;
 pub mod game;
 #[cfg(target_arch = "wasm32")]
 pub mod input;
@@ -20,6 +27,7 @@ pub mod net;
 pub mod predict;
 pub mod ray;
 pub mod render;
+pub mod sound_plan;
 pub mod stream;
 pub mod world;
 

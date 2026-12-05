@@ -1763,6 +1763,52 @@ by **3,958 pixels**; each tab drew exactly one body and neither drew its
 own; and after the walker's tab closed the observer drew **0 players and 0
 entity triangles**. No console errors.
 
+**D53 — 2026-12-04 — Every sound is synthesised in Rust, and the client
+plays what the server serves.**
+
+The game makes noise, and nothing in this repo was downloaded or copied to
+make it: `tools/asset-gen`'s `sounds` command synthesises every WAV from
+noise, tone and envelope — twelve footsteps across the four material
+families (dirt, stone, wood, sand, three variants each so a footstep never
+repeats back to back), break and place per family, three hoofbeats, a
+whinny, a landing thud, a UI click, a revolver crack, and two **beds** —
+a wind that rises with the player's altitude and a town ambience that fades
+with distance from the street — each loop made **seamless** by cross-fading
+its tail into its head, so a bed loops without a click. The server serves
+`/sounds.json` and the WAVs, refusing any name the manifest does not carry;
+the client fetches, decodes through WebAudio and plays. What the client
+decides is only **when** — and every such decision is a pure function in
+`sound_plan.rs`, tested natively where the wasm-only audio graph cannot be:
+the footstep family is the **material of the block under the player's feet**
+(D24's rule applied to the ear — a boardwalk sounds like wood and the
+street like sand), the variant order is a permutation that never repeats,
+the stride is a **distance** in blocks so the beat rate follows the speed,
+and the wind and town gains are curves of altitude and distance.
+
+The proof records what the page actually **played** — which buffers
+decoded, how often each started, at what gain the beds run — rather than
+asserting that sound exists, because a headless browser has no ears:
+`tools/proofs/audio.sh` runs `audio.py` twice, once against a country with
+a town and once against `--no-town`, where the ambience must be silent
+(D38). A generation that clips, goes silent, carries a DC offset, or has a
+seam in a loop is refused by `asset-gen`'s own checks before it is written.
+
+Rejected: **sample libraries** (D4's rule reaches the ear: no copied audio,
+ever — and a downloaded footprint is a licence question this repo does not
+want); **a client-side synthesiser** (the client would then own the sound's
+shape, and the same WAV would have to exist twice); **per-block-type sounds
+on the client** (the material is the server's block table's `sound` field,
+not the client's guess).
+
+Verified: `cargo test --workspace` — **372 tests, 0 failures** (was 354);
+clippy `-D warnings` and `fmt --check` clean; `tools/build-wasm.sh` — a
+2,525,919-byte module. `tools/proofs/audio.sh`, exit 0 on both runs: all
+**29 sounds decoded**, footsteps all of the ground's family (4 of 4 sand
+steps on the street), break and place each earned one sound, mounting
+earned **one whinny** and riding **7 to 8 hoofbeats**, the wind bed running
+at 0.04 in the street and the town bed at 0.45 — and at `--no-town` the
+town gain is **0** while the wind is unchanged. No console errors.
+
 **D1 — 2026-12-01 — The deliverable is a game, not an engine.**
 Kyle chose one great western survival crafting game over a reusable voxel
 engine with a western as its proof. The proof *is* the game. Consequence: we

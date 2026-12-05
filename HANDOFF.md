@@ -5,6 +5,62 @@ where the build actually is.
 
 ---
 
+## 2026-12-04 — The game makes noise, and every sound is synthesised in Rust (D53)
+
+- **What landed.** Tier B's sound, end to end. `tools/asset-gen` gains a
+  `sounds` command that **synthesises** every WAV from noise, tone and
+  envelope — no downloaded or copied sample: twelve footsteps across the
+  four material families (dirt, stone, wood, sand — three variants each, in
+  a permutation order that never repeats a variant back to back), break and
+  place per family, three hoofbeats, a whinny, a landing thud, a UI click,
+  a revolver crack, and two **beds** — wind that rises with altitude, town
+  ambience that fades with distance from the street — each looped bed made
+  seamless by cross-fading its tail into its head. The server serves
+  `/sounds.json` and the WAVs, refusing any name the manifest does not
+  carry; the client fetches and decodes them through WebAudio
+  (`crates/westworld-client/src/audio.rs`) and counts every play for the
+  proof. What the client decides is only **when**, and every such decision
+  is a pure function in `sound_plan.rs`, tested natively (the wasm-only
+  audio graph cannot be tested under `cargo test`): the footstep is the
+  **material of the block under the player's feet** — the server's own
+  block table's `sound` field (D24's rule a fifth time), the stride is a
+  distance in blocks so the beat rate follows the speed, and the wind and
+  town gains are curves of altitude and distance. `land` fires on the
+  air-to-ground transition as loud as the fall was; `whinny` fires once per
+  mount, from the server's answer.
+- **What was verified, and how.** `cargo test --workspace` — **372 tests,
+  0 failures** (was 354; the 18 new ones are `sound_plan.rs`'s and the
+  block table's sound field); clippy `-D warnings` and `fmt --check` clean;
+  `cargo build --release` and `tools/build-wasm.sh` clean (a 2,525,919-byte
+  module). The generator is **deterministic**: regenerating reproduces all
+  29 files byte-identical, and `asset-gen`'s own checks refuse a sound
+  that clips, is silent, carries a DC offset, or has a seam in a loop.
+  `tools/proofs/audio.sh` + `audio.py` — exit 0 on **both** runs, no
+  console errors: all **29 sounds decoded** at 48 kHz; the street's
+  footsteps were **4 of 4 the ground's family** (sand — the proof looks the
+  block up in the server's table rather than trusting the client); break and
+  place each earned exactly one sound of the touched block's family; mounting
+  earned **one whinny** and galloping **7–8 hoofbeats**; the wind bed runs
+  at **0.04** in the street and the town bed at **0.45**; the UI click and
+  the revolver crack both play. The negative control (D38) is the same
+  script against `--no-town`, where the town gain is **0** and the wind is
+  unchanged — and where the country has **no horses at all** (they stand at
+  the town's rails), so the proof records that instead of failing.
+- **What is NOT verified.** No human has heard any of it: a headless
+  browser has no ears, and the proof is a record of what started, not of
+  what it sounded like. Whether the four families are *tellable apart by
+  a person* is untested; the spectral-centroid argument in `sound.rs` is the
+  generator's word for itself. The wind's rise with altitude was never
+  measured in a browser (the player stayed on the ground; the curve is a
+  native test). The town bed's distance fade was never measured walking
+  away from town. `land` fired once in the proof and its gain curve is a
+  number, not a measurement.
+- **Not done on purpose.** No positional audio (a mono bed and unpositioned
+  one-shots are enough for Phase 0; panner/Doppler is a later decision).
+  No volume slider in the UI (the client exports `set_volume` and the HUD
+  could bind it). No `.github/workflows/` — still Kyle's to wire. No commit
+  to `main`; this lands on `feature/phase-0`.
+
 ## 2026-12-04 — A second tab draws the first one's body (D52)
 
 - **What landed.** The § 8 architecture check's other half, and it is now
@@ -490,17 +546,19 @@ where the build actually is.
 
 ## THE ONE NEXT TASK
 
-**Tier B's sound: the game makes noise, and every sound is synthesised in
-Rust.** Nothing in this repo makes a sound yet. Concretely:
-`tools/asset-gen` gains a `sounds` command that **synthesises** WAVs —
-footsteps for dirt, stone, wood and sand, block break and place, a horse's
-whinny and hoofbeats, a UI click, a wind bed that rises with altitude, a
-town ambience, a revolver crack — with no downloaded or copied samples; the
-server serves them; the client plays them through WebAudio, choosing the
-footstep by the **material of the block under the player's feet** and the
-wind's gain by altitude. A proof records what the page actually played
-(which buffer, how many times, at what gain) rather than asserting that
-sound exists, because a headless browser has no ears.
+*The sound task landed 2026-12-04 — see the entry at the top of this
+file.* The remaining unticked boxes are the ones only a human can tick or
+that Kyle owns: **a human plays it** (walk/sprint/jump/mouse-look are all
+measured in a browser but the box stays unticked until someone holds a
+mouse), **concept art** (the direction is chosen, D31; judging renders is
+Kyle's), and **CI** (the loop proof exists — `tools/proofs/loop.sh` — but
+the pushing identity cannot write workflow files).
+
+Not chosen, and why: **positional audio** — a mono bed and unpositioned
+one-shots are enough for Phase 0 and a panner is a decision of its own.
+**More sound families** (water, glass, cloth) — the four the generator has
+cover the town's materials; the family map in `sound_plan.rs` is where they
+would land.
 
 ## THE ONE NEXT TASK (superseded: the remote players, D52)
 
@@ -567,8 +625,8 @@ edit log (D35) comes with it, so the holes survive a restart.
 ## CURRENT STATE
 
 **2026-12-04 — The server owns the world, the player, the horses, the
-townsman and the hour. The client draws the country and follows the
-server's answer for its own body.**
+townsman and the hour. The client draws the country, follows the server's
+answer for its own body, and makes noise — every sound synthesised in Rust.**
 
 The `westworld` clean-room rebuild has a workspace that builds, a server that
 serves, and a browser client that meshes and draws mesa country streamed from
@@ -578,7 +636,10 @@ hand-authored western town — a street, two rows of buildings fronting it,
 hitching rails, a water tower and a telegraph line — placed by the generator
 and not remembered by the edit log. Four horses stand at its rails and a
 townsman walks its street on a daily schedule, both owned by the server.
-See the entries above for what was measured.
+The game makes noise: every sound is synthesised in Rust by `asset-gen`,
+the server serves it, and the client plays it — the footstep chosen by the
+material under the player's feet. See the entries above for what was
+measured.
 
 The Phase 0 checklist in `docs/SPEC.md` § 8 has **six** boxes ticked — the
 world renders in a browser, the world is bigger than one chunk with the seam
@@ -589,8 +650,8 @@ the box stays unticked until a human has held a mouse), the concept-art box
 (`concept-art/` does not exist in this repo), and the full loop **in CI**
 (the loop runs headless via Playwright — `tools/proofs/loop.sh` — but there
 is no workflow to run it in, and that is Kyle's). The architecture check is
-**half** measured: the server owns the player, and a second tab does not yet
-draw the first one's body.
+**whole** except for the parts only a human can do: the server owns the
+player, and a second tab draws the first one's body (D52, 2026-12-04).
 
 **Nothing in this repo has been run by a human.** Every picture in
 `docs/proofs/` came from a headless Chromium under software rendering, and
@@ -603,7 +664,7 @@ every number from a script. That is what the proofs are worth and no more.
 | Canonical spec | `docs/SPEC.md` |
 | Phase | 0 — the proof |
 | Crates | `westworld-core`, `-world`, `-sim`, `-server`, `-client`, `tools/asset-gen` |
-| Tests | 341, all passing |
+| Tests | 372, all passing |
 | Dev server | `./target/release/westworld-server --port 8099` |
 | Proofs | `tools/proofs/*.sh` — each starts its own server on its own port |
 

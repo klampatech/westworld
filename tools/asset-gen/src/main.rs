@@ -4,6 +4,7 @@
 //! asset-gen build --out assets/textures     # regenerate the atlas + manifest
 //! asset-gen models --out assets/models      # regenerate the character models
 //! asset-gen check                           # run the art-direction rules
+//! asset-gen sounds --out assets/sounds      # synthesise every sound
 //! asset-gen render-terrain --out assets/preview/terrain.png
 //! asset-gen preview --out assets/preview/atlas.html
 //! ```
@@ -14,6 +15,7 @@ mod materials;
 mod model;
 mod noise;
 mod preview;
+mod sound;
 
 use std::path::{Path, PathBuf};
 
@@ -43,6 +45,34 @@ fn main() {
                 std::process::exit(1);
             }
         }
+        "sounds" => {
+            let out = out.unwrap_or_else(|| "assets/sounds".into());
+            match sound::write_all(&out) {
+                Ok(sounds) => {
+                    let bytes: usize = sounds.iter().map(|s| 44 + s.samples.len() * 2).sum();
+                    println!(
+                        "wrote {} sounds to {} ({bytes} bytes, {:.1} seconds of audio)",
+                        sounds.len(),
+                        out.display(),
+                        sounds.iter().map(|s| s.seconds()).sum::<f32>()
+                    );
+                    for s in &sounds {
+                        println!(
+                            "  {:<16} {:>6.2} s  peak {:.2}  rms {:.3}{}",
+                            s.name,
+                            s.seconds(),
+                            s.peak(),
+                            s.rms(),
+                            if s.looping { "  (loops)" } else { "" }
+                        );
+                    }
+                }
+                Err(why) => {
+                    eprintln!("the sounds are not fit to ship: {why}");
+                    std::process::exit(1);
+                }
+            }
+        }
         "render-terrain" => {
             let out = out.unwrap_or_else(|| "assets/preview/terrain.png".into());
             render(&out);
@@ -53,7 +83,7 @@ fn main() {
         }
         other => {
             eprintln!("unknown command {other}");
-            eprintln!("commands: build, models, check, render-terrain, preview");
+            eprintln!("commands: build, models, sounds, check, render-terrain, preview");
             std::process::exit(2);
         }
     }

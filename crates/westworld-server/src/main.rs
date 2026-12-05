@@ -26,6 +26,8 @@
 //! GET  /models/rider.json     the generated rider model
 //! GET  /models/townsman.json  the generated townsman model
 //! GET  /models/player.json    the generated standing player model
+//! GET  /sounds.json           the sound manifest
+//! GET  /sounds/<name>.wav     one synthesised sound
 //! ```
 //!
 //! **The server owns the edits** (D32): the client says what it wants and the
@@ -45,7 +47,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use axum::body::Bytes;
-use axum::extract::{Query, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -92,6 +94,8 @@ struct AppState {
     npc: Mutex<Option<Npc>>,
     /// Where the generated models are on disk.
     models: PathBuf,
+    /// Where the synthesised sounds are on disk.
+    sounds: PathBuf,
     /// How far the server lies about where a player is, in blocks. `?desync=3`
     /// publishes a position three blocks from the truth; the simulation is
     /// not touched, so the client's correction is what moves it.
@@ -235,6 +239,7 @@ async fn main() {
         clock: Mutex::new(clock),
         npc: Mutex::new(npc),
         models: root.join("assets/models"),
+        sounds: root.join("assets/sounds"),
         desync,
         web: root.join("assets/web"),
         textures: root.join("assets/textures"),
@@ -269,6 +274,8 @@ async fn main() {
         .route("/models/rider.json", get(model_rider))
         .route("/models/townsman.json", get(model_townsman))
         .route("/models/player.json", get(model_player))
+        .route("/sounds.json", get(sounds_json))
+        .route("/sounds/{name}", get(sound_file))
         .with_state(state.clone());
 
     // The server's own clock: sixty ticks a second, one input per tick, for
@@ -596,10 +603,25 @@ fn new_client_id(state: &AppState) -> String {
 /// Every horse the server owns, and who is riding it. A second client draws
 /// the first one's horse from this.
 async fn entities(State(state): State<Arc<AppState>>) -> Response {
-    // `horses`, then `clock`, then `npc`: the canonical lock order. This
+    // `world`, then `horses`, then `clock`, then `npc`: the canonical lock
+    // order. This
     // handler used to take `npc` before `clock`, which is the inversion
     // that deadlocked it against the ticker whenever a client polled while
     // the townsman was being ticked.
+    //
+    // Where the town is, so the client can turn the town's ambience up as
+    // the player walks into it. The client decides nothing about where a
+    // town stands (D24); `--no-town` publishes nothing at all, which is the
+    // same negative control the town's pictures use.
+    let town = {
+        let world = state.world.lock().expect("the world lock is not poisoned");
+        world.town().map(|_| {
+            serde_json::json!({
+                "x": (westworld_world::town::STREET_X0 + westworld_world::town::STREET_X1) as f32 / 2.0 + 0.5,
+                "z": (westworld_world::town::STREET_Z0 + westworld_world::town::STREET_Z1) as f32 / 2.0 + 0.5,
+            })
+        })
+    };
     let horses = state
         .horses
         .lock()
@@ -645,6 +667,7 @@ async fn entities(State(state): State<Arc<AppState>>) -> Response {
         serde_json::json!({
             "horses": list,
             "npcs": npcs,
+            "town": town,
             "clock": {
                 "hour": clock.hour(),
                 "label": clock.label(),
@@ -785,6 +808,41 @@ async fn model_player(State(state): State<Arc<AppState>>) -> Response {
         "application/json; charset=utf-8",
     )
     .await
+}
+
+/// The sound manifest: what every sound is called and what it is for. The
+/// client reads it rather than guessing names (D24).
+async fn sounds_json(State(state): State<Arc<AppState>>) -> Response {
+    file(
+        &state.sounds.join("sounds.json"),
+        "application/json; charset=utf-8",
+    )
+    .await
+}
+
+/// One synthesised sound. The name comes from the address and is checked
+/// against the manifest's own names before anything is read off disk: a path
+/// with a `..` in it, or a name that is not a sound, is refused rather than
+/// served.
+async fn sound_file(State(state): State<Arc<AppState>>, Path(name): Path<String>) -> Response {
+    let Ok(manifest) = std::fs::read_to_string(state.sounds.join("sounds.json")) else {
+        return refuse("the sound manifest is not on disk");
+    };
+    let Ok(manifest) = serde_json::from_str::<serde_json::Value>(&manifest) else {
+        return refuse("the sound manifest is not JSON");
+    };
+    let known = manifest
+        .get("sounds")
+        .and_then(|s| s.as_array())
+        .map(|list| {
+            list.iter()
+                .any(|s| s.get("file").and_then(|f| f.as_str()) == Some(name.as_str()))
+        })
+        .unwrap_or(false);
+    if !known {
+        return refuse(&format!("there is no sound called {name}"));
+    }
+    file(&state.sounds.join(&name), "audio/wav").await
 }
 
 /// Is this a client the server knows, and has it been heard from recently?
