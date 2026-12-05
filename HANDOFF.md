@@ -46,9 +46,11 @@ where the build actually is.
   climate proof's roof now goes through the economy (the floor under the
   body is broken, the ground's own item earned and placed over the head),
   and the loop, mouse and audio proofs' placements work because the hotbar
-  is the pack. The proof is wired into `.github/workflows/ci.yml`; **CI has
-  not yet run it** from this branch — the run that exercises the new step is
-  the review material for this PR.
+  is the pack. The proof is wired into `.github/workflows/ci.yml`, and
+  **CI ran green on this branch**: runs [47514677509](https://github.com/klampatech/westworld/actions/runs/47514677509)
+  (push) and [47514680513](https://github.com/klampatech/westworld/actions/runs/47514680513)
+  (PR) — every step including `proof — craft`, which answered "the drops
+  feed the graph, the graph spends the pack" in headless Chromium.
 - **A second agent is working in this tree, again.** Mid-session, `evo-bot-app`
   committed two commits (0f7dd4a, 5ebd3ac) containing an in-flight snapshot
   of this session's D60 work — including a `u64`/`u32` mismatch that only
