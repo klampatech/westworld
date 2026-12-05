@@ -176,16 +176,20 @@ window.__westworld = {
 };
 
 init().then(() => {
+  // The switches are applied before the client exists: the setters remember
+  // what the page asked for and the client reads it again as it boots, so
+  // there is no window in which the client talks to the server with the
+  // wrong switch (a fast machine answered the first /input before the page's
+  // poll tick could turn reconciliation off, and the negative control measured
+  // one correction that should never have been possible).
+  set_edits(editsOn);
+  set_reconcile(reconcileOn);
   start("view");
   requestAnimationFrame(tick);
-  // The switches are applied once the client exists: `start` boots
-  // asynchronously, so calling them immediately would set nothing at all.
   const poll = setInterval(() => {
     const state = window.__westworld.state();
     if (state.ready) {
       window.__westworld.ready = true;
-      set_edits(editsOn);
-      set_reconcile(reconcileOn);
       clearInterval(poll);
     }
   }, 100);
