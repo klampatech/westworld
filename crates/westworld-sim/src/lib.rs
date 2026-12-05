@@ -18,14 +18,17 @@
 pub mod ground;
 pub mod horse;
 pub mod player;
+pub mod survival;
 
 pub use ground::{ChunkGround, GroundRun};
 pub use horse::{
     centre_height, eye_height, HORSE_GALLOP_SPEED, HORSE_HEIGHT, HORSE_WALK_SPEED, RIDE_EYE_HEIGHT,
 };
 pub use player::{
-    forward_vector, PlayerInput, PlayerState, Sim, EYE_HEIGHT, PLAYER_HEIGHT, WALK_SPEED,
+    forward_vector, PlayerInput, PlayerState, Sim, EYE_HEIGHT, PLAYER_HEIGHT, SPRINT_SPEED,
+    WALK_SPEED,
 };
+pub use survival::Survival;
 
 /// How many blocks of ground one full stride of a walking person's gait
 /// covers. The gait is distance over stride (D47), so this is what makes a

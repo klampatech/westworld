@@ -21,6 +21,8 @@
 //! GET  /edits?since=&client=  what has changed since a revision
 //! POST /mount                 get on a horse; the server decides
 //! POST /dismount              get off it
+//! GET  /survival?client=      this client's hunger, thirst, stamina, deaths
+//! POST /drink                 drink; the server measures the water in reach
 //! GET  /entities              every horse, and who is riding it
 //! GET  /models/horse.json     the generated horse model
 //! GET  /models/rider.json     the generated rider model
@@ -100,6 +102,9 @@ struct AppState {
     /// publishes a position three blocks from the truth; the simulation is
     /// not touched, so the client's correction is what moves it.
     desync: f32,
+    /// Multiplies every survival drain. 0.0 is `--no-survival`: the stats
+    /// stay full forever, which is the negative control (D38).
+    survival_scale: f32,
     web: PathBuf,
     textures: PathBuf,
     client_dir: PathBuf,
@@ -163,6 +168,19 @@ async fn main() {
     let desync: f32 = flag(&args, "--desync")
         .and_then(|d| d.parse().ok())
         .unwrap_or(0.0);
+    // `--no-survival` takes the hunger, thirst and stamina away: the stats
+    // stay full forever, which is the negative control for every proof that
+    // measures them (D38). `--survival-scale` runs the curves faster or
+    // slower; a proof that wants to watch a body die of neglect does not
+    // want to wait twenty minutes for it.
+    let no_survival = args.iter().any(|a| a == "--no-survival");
+    let survival_scale = if no_survival {
+        0.0
+    } else {
+        flag(&args, "--survival-scale")
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(1.0)
+    };
     // `--no-horse` takes the horses away: the negative control for every
     // picture of a horse (D38). The same seed, the same camera, no horse.
     let horses_on = !args.iter().any(|a| a == "--no-horse");
@@ -243,6 +261,7 @@ async fn main() {
         desync,
         web: root.join("assets/web"),
         textures: root.join("assets/textures"),
+        survival_scale,
         // The dev server serves the **release** client by default: a debug
         // wasm is eight times the size and seven times the work, and the
         // mesher runs on the browser's main thread (D33).
@@ -270,6 +289,8 @@ async fn main() {
         .route("/entities", get(entities))
         .route("/mount", post(mount))
         .route("/dismount", post(dismount))
+        .route("/survival", get(survival))
+        .route("/drink", post(drink))
         .route("/models/horse.json", get(model_horse))
         .route("/models/rider.json", get(model_rider))
         .route("/models/townsman.json", get(model_townsman))
@@ -361,6 +382,15 @@ async fn main() {
     if let Some((x, z)) = spawn_override {
         println!("  spawn        {x},{z} (--spawn): every player starts on that column");
     }
+    println!("  survival     {}", {
+        if no_survival {
+            "off (--no-survival): the negative control".to_string()
+        } else if survival_scale != 1.0 {
+            format!("scale {survival_scale} (--survival-scale)")
+        } else {
+            "on: hunger, thirst and stamina run on the server's clock".to_string()
+        }
+    });
     println!(
         "  clock        {} now, a day is {:.0} real seconds",
         clock_label(&state),
@@ -461,7 +491,7 @@ async fn join(State(state): State<Arc<AppState>>) -> Response {
             None => world.spawn(),
         };
         let spawn = [spawn[0] as f32, spawn[1] as f32, spawn[2] as f32];
-        let mut session = Session::new(&mut world, spawn);
+        let mut session = Session::new(&mut world, spawn, state.survival_scale);
         // The server owns the player, so the position it publishes is one the
         // client can start from: the body is allowed to land on the ground
         // before it is announced. A client told to start in mid-air would
@@ -772,6 +802,106 @@ async fn dismount(State(state): State<Arc<AppState>>, body: Bytes) -> Response {
         serde_json::json!({ "mounted": serde_json::Value::Null, "position": spot }).to_string(),
     )
         .into_response()
+}
+
+/// This client's hunger, thirst, stamina and deaths. The server owns the
+/// numbers (D30's rule applied to a body's needs); the client draws them.
+async fn survival(State(state): State<Arc<AppState>>, Query(q): Query<SurvivalQuery>) -> Response {
+    if !touch_client(&state, &q.client) {
+        return refuse("a client that never joined has no body to feed");
+    }
+    let sessions = state
+        .sessions
+        .lock()
+        .expect("the sessions lock is not poisoned");
+    let Some(session) = sessions.get(&q.client) else {
+        return refuse("this client has no player");
+    };
+    let s = session.survival();
+    (
+        [(header::CONTENT_TYPE, "application/json")],
+        serde_json::json!({
+            "hunger": s.hunger,
+            "thirst": s.thirst,
+            "stamina": s.stamina,
+            "deaths": s.deaths,
+            "scale": state.survival_scale,
+        })
+        .to_string(),
+    )
+        .into_response()
+}
+
+#[derive(Deserialize)]
+struct SurvivalQuery {
+    #[serde(default)]
+    client: String,
+}
+
+/// Drink. **The server decides** (D32's rule, a fifth time): it measures the
+/// water in reach of where *it* says this player is — the same voxel lookup
+/// the world keeps — and refuses if there is none. A client cannot drink from
+/// a pond across the country by asking politely.
+async fn drink(State(state): State<Arc<AppState>>, body: Bytes) -> Response {
+    #[derive(Deserialize)]
+    struct DrinkRequest {
+        client: String,
+    }
+    let request: DrinkRequest = match serde_json::from_slice(&body) {
+        Ok(r) => r,
+        Err(e) => return refuse(&format!("the drink is not JSON: {e}")),
+    };
+    if !touch_client(&state, &request.client) {
+        return refuse("a client that never joined cannot drink");
+    }
+    // `sessions` before `world`: the canonical lock order.
+    let mut sessions = state
+        .sessions
+        .lock()
+        .expect("the sessions lock is not poisoned");
+    let Some(session) = sessions.get_mut(&request.client) else {
+        return refuse("this client has no player");
+    };
+    let reach = session.sim.state().position;
+    let mut world = state.world.lock().expect("the world lock is not poisoned");
+    if !water_within_reach(&mut world, reach) {
+        return refuse("there is no water within reach");
+    }
+    session.drink();
+    let s = session.survival();
+    (
+        [(header::CONTENT_TYPE, "application/json")],
+        serde_json::json!({ "thirst": s.thirst, "deaths": s.deaths }).to_string(),
+    )
+        .into_response()
+}
+
+/// How far from the body the server looks for water, in blocks: a little
+/// further than the hand's reach, so bending over a pond works and a pond a
+/// chunk away does not.
+const DRINK_REACH: f32 = 4.0;
+
+/// Is there a water block within [`DRINK_REACH`] of the body? The server's
+/// own block table is the authority on what water is (D24).
+fn water_within_reach(world: &mut World, position: [f32; 3]) -> bool {
+    let water = westworld_core::block_id("water");
+    let cx = position[0].floor() as i32;
+    let cz = position[2].floor() as i32;
+    let cy = position[1].floor() as i32;
+    let r = DRINK_REACH as i32;
+    for dz in -r..=r {
+        for dx in -r..=r {
+            for y in (cy - 1)..(cy + 2) {
+                if world.block_at(cx + dx, y, cz + dz) == water {
+                    // The body's own column included: a body standing in
+                    // water is the plainest case of all.
+                    let _ = (dx, dz);
+                    return true;
+                }
+            }
+        }
+    }
+    false
 }
 
 async fn model_horse(State(state): State<Arc<AppState>>) -> Response {

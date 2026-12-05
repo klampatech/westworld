@@ -96,6 +96,14 @@ struct App {
     last_players: f64,
     /// The last thing the server said when it refused a mount or a dismount.
     mount_refusal: String,
+    /// The last time the client asked the server for its own survival stats.
+    last_survival: f64,
+    /// This client's hunger, thirst, stamina and deaths, as the server
+    /// published them. The client computes nothing (D30's rule applied to a
+    /// body's needs): between polls the bars hold their last answer.
+    survival: Option<serde_json::Value>,
+    /// The last thing the server said when it refused a drink.
+    drink_refusal: String,
     /// The client's ears. `None` until the sounds have loaded: a client with
     /// no sound is a client that has not finished starting, not a client
     /// with a broken audio graph.
@@ -285,6 +293,9 @@ async fn boot(canvas: HtmlCanvasElement, _canvas_id: &str) -> Result<(), JsValue
         last_entities: 0.0,
         last_players: 0.0,
         mount_refusal: String::new(),
+        last_survival: 0.0,
+        survival: None,
+        drink_refusal: String::new(),
         audio: Some(audio),
         blocks,
         stride: 0.0,
@@ -582,6 +593,19 @@ fn frame(app: &Rc<RefCell<App>>, now: f64) {
             spawn_mount(&cell, body);
         }
     }
+    // `R` is the waterside: it asks the server to drink. The server decides
+    // (D32's rule a fifth time): it measures the water in reach of where *it*
+    // says this player is, and refuses if there is none.
+    if pressed.iter().any(|code| code == "KeyR") {
+        // The body is built from the borrow this frame already holds: a
+        // second synchronous borrow of the cell would trap the frame — the
+        // same rule the mount path follows by borrowing only inside its
+        // async task.
+        spawn_drink(
+            &cell,
+            serde_json::json!({ "client": app.client }).to_string(),
+        );
+    }
     if !app.hotbar.is_empty() {
         for code in &pressed {
             if let Some(digit) = code.strip_prefix("Digit") {
@@ -878,6 +902,32 @@ fn frame(app: &Rc<RefCell<App>>, now: f64) {
     }
     app.game.advance_players(dt);
 
+    // How is this body holding up? The server owns the meters (D30); the
+    // client draws them. Asked four times a second, like the players: the
+    // bars move in quarters of a second, which is finer than the curves run.
+    if now - app.last_survival > 250.0 {
+        app.last_survival = now;
+        let app_for_survival = APP.with(|slot| slot.borrow().clone());
+        // Client ids are hex and a dash ("c…-…"); they need no escaping in
+        // a query string. The id is read from the borrow this frame already
+        // holds: borrowing the cell again here would be a second borrow of
+        // a cell that is already mutably borrowed, and the frame would trap
+        // on every poll tick — the wasm "unreachable" page error.
+        let url = format!("/survival?client={}", app.client);
+        spawn_local(async move {
+            let Some(app) = app_for_survival else {
+                return;
+            };
+            let Ok(text) = fetch_text(&url).await else {
+                return;
+            };
+            let Ok(answer) = serde_json::from_str::<serde_json::Value>(&text) else {
+                return;
+            };
+            app.borrow_mut().survival = Some(answer);
+        });
+    }
+
     // The horses and their riders, posed for this frame. They are rebuilt
     // every frame because they are posed every frame (D47).
     let entities = app.game.entity_meshes();
@@ -954,6 +1004,22 @@ fn spawn_mount(cell: &Rc<RefCell<App>>, body: String) {
             Err(e) => {
                 app_for_mount.borrow_mut().mount_refusal =
                     format!("the mount did not reach the server: {e:?}")
+            }
+        }
+    });
+}
+
+/// Ask the server to drink. The server decides whether there is water in
+/// reach (D32's rule a fifth time); a refusal is shown, not swallowed.
+fn spawn_drink(cell: &Rc<RefCell<App>>, body: String) {
+    let app_for_drink = cell.clone();
+    spawn_local(async move {
+        match post_json("/drink", &body).await {
+            Ok(Ok(_bytes)) => app_for_drink.borrow_mut().drink_refusal.clear(),
+            Ok(Err(why)) => app_for_drink.borrow_mut().drink_refusal = why,
+            Err(e) => {
+                app_for_drink.borrow_mut().drink_refusal =
+                    format!("the drink did not reach the server: {e:?}")
             }
         }
     });
@@ -1202,6 +1268,8 @@ pub fn hud() -> String {
             "entities": render.entities,
             "entity_triangles": render.entity_triangles,
             "mount_refusal": app.mount_refusal,
+            "survival": app.survival,
+            "drink_refusal": app.drink_refusal,
             "npcs": app.game.npcs.len(),
             "players": app.game.players.len(),
             "audio": app.audio.as_ref().map(|a| a.stats()),

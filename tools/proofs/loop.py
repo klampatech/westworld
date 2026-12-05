@@ -274,7 +274,11 @@ def stage_loop(url, out, width, height):
             flight.append((time.time(), s["position"][1], s["grounded"]))
             if s["grounded"] and time.time() - started > 0.3:
                 break
-            time.sleep(0.05)
+            # The apex is a narrow window and the sample rate is what sees
+            # it: at 50 ms the peak can be missed by a whole jump's worth of
+            # sampling luck, and a proof that fails on a fast machine is not
+            # a proof. 20 ms is finer than the jump's own 0.35 s rise.
+            time.sleep(0.02)
         peak = max(y for _, y, _ in flight)
         airborne = [g for _, _, g in flight if not g]
         landed = flight[-1]

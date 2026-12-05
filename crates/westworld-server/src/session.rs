@@ -21,7 +21,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use westworld_core::{BlockId, CHUNK_W};
-use westworld_sim::{PlayerInput, PlayerState, Sim};
+use westworld_sim::{PlayerInput, PlayerState, Sim, Survival};
 use westworld_world::World;
 
 /// How many chunks around the player a session keeps ground for.
@@ -80,10 +80,17 @@ pub struct Session {
     /// The session's own copy of the ground, so an edit can rebuild it
     /// without asking the world for it twice.
     blocks: std::collections::HashMap<(i32, i32), Arc<Vec<BlockId>>>,
+    /// Hunger, thirst, stamina: the server owns them (D30's rule applied
+    /// to a body's needs). The client draws what they publish.
+    survival: Survival,
+    /// Where a dead body is put back: the spawn this session started at.
+    spawn: [f32; 3],
+    /// Multiplies every drain. 0.0 is the `--no-survival` control.
+    survival_scale: f32,
 }
 
 impl Session {
-    pub fn new(world: &mut World, spawn: [f32; 3]) -> Self {
+    pub fn new(world: &mut World, spawn: [f32; 3], survival_scale: f32) -> Self {
         let mut sim = Sim::new();
         sim.teleport(spawn);
         let mut session = Self {
@@ -95,6 +102,9 @@ impl Session {
             yaw: 0.0,
             ground: HashSet::new(),
             blocks: std::collections::HashMap::new(),
+            survival: Survival::new(),
+            spawn,
+            survival_scale,
         };
         session.refresh_ground(world);
         session.state = session.sim.state();
@@ -123,7 +133,7 @@ impl Session {
     /// Advance one tick: one input if there is one, and nothing at all if
     /// there is not — the body still falls.
     pub fn tick(&mut self, world: &mut World) {
-        let input = match self.queue.pop_front() {
+        let mut input = match self.queue.pop_front() {
             Some(message) => {
                 self.last_seq = Some(message.seq);
                 self.yaw = message.yaw;
@@ -134,8 +144,37 @@ impl Session {
                 ..Default::default()
             },
         };
+        // A body with no stamina in it walks, whatever the keys say: the
+        // sprint is gated here, on the server's own stats, so the client
+        // cannot out-sprint the body by predicting kindly.
+        if input.sprint && !self.survival.can_sprint() {
+            input.sprint = false;
+        }
         self.state = self.sim.step(&input);
         self.refresh_ground(world);
+        // The body's needs, on the server's clock. A death puts the body
+        // back at its spawn with the meters reset: that reset *is* the
+        // respawn, and the counter is the proof it happened.
+        let moving = input.forward.abs() > 0.01 || input.strafe.abs() > 0.01;
+        if self.survival.step(
+            westworld_sim::TICK,
+            input.sprint,
+            moving,
+            self.survival_scale,
+        ) {
+            self.sim.teleport(self.spawn);
+            self.state = self.sim.state();
+        }
+    }
+
+    /// This session's survival stats, as the server owns them.
+    pub fn survival(&self) -> &Survival {
+        &self.survival
+    }
+
+    /// Drink: the server has already checked there is water in reach.
+    pub fn drink(&mut self) {
+        self.survival.drink();
     }
 
     /// The horse this session rides, if any.
@@ -263,7 +302,7 @@ mod tests {
         let mut world = World::new(DEFAULT_SEED);
         let spawn = world.spawn();
         let spawn = [spawn[0] as f32, spawn[1] as f32, spawn[2] as f32];
-        (Session::new(&mut world, spawn), world)
+        (Session::new(&mut world, spawn, 1.0), world)
     }
 
     #[test]
@@ -332,7 +371,7 @@ mod tests {
     #[test]
     fn a_body_with_no_input_still_falls() {
         let mut world = World::new(DEFAULT_SEED);
-        let mut s = Session::new(&mut world, [8.5, 120.0, 8.5]);
+        let mut s = Session::new(&mut world, [8.5, 120.0, 8.5], 1.0);
         let before = s.state().position[1];
         for _ in 0..30 {
             s.tick(&mut world);
@@ -413,12 +452,143 @@ mod tests {
         assert!(!s.sim.mounted());
     }
 
+    fn session_at_scale(scale: f32) -> (Session, World) {
+        let mut world = World::new(DEFAULT_SEED);
+        let spawn = world.spawn();
+        let spawn = [spawn[0] as f32, spawn[1] as f32, spawn[2] as f32];
+        (Session::new(&mut world, spawn, scale), world)
+    }
+
+    #[test]
+    fn the_meters_run_on_the_server_and_the_control_runs_them_not_at_all() {
+        // The same body, two servers: one with the curves running, one with
+        // the --no-survival control. Identical inputs; only the stats differ.
+        let (mut hungry, mut world) = session_at_scale(100.0);
+        let (mut full, mut world2) = session_at_scale(0.0);
+        for _ in 0..600 {
+            // Ten seconds of server clock, ten seconds apart in the control's
+            // terms: the scale is what makes the difference measurable.
+            hungry.tick(&mut world);
+            full.tick(&mut world2);
+        }
+        assert!(
+            hungry.survival().thirst < full.survival().thirst,
+            "the control's thirst moved: {}",
+            full.survival().thirst
+        );
+        assert_eq!((full.survival().hunger, full.survival().thirst), (1.0, 1.0));
+    }
+
+    #[test]
+    fn sprinting_spends_stamina_and_a_body_with_no_stamina_walks() {
+        // Scale 10: the stamina bar empties in six tenths of a second of
+        // server clock, while thirst — three times sharper while sprinting —
+        // still has twenty seconds of sprinting in it. The body must not die
+        // in this test: a death teleports the body home, and the measurement
+        // below is a distance.
+        let (mut s, mut world) = session_at_scale(10.0);
+        for _ in 0..120 {
+            s.tick(&mut world);
+        }
+        // Ten seconds of sprinting at scale 10 is a hundred seconds of it —
+        // the bar is long gone.
+        let batch: Vec<InputMessage> = (1..=600)
+            .map(|seq| InputMessage {
+                seq,
+                forward: 1.0,
+                strafe: 0.0,
+                jump: false,
+                sprint: true,
+                yaw: 0.0,
+            })
+            .collect();
+        s.enqueue(&batch);
+        for _ in 0..600 {
+            s.tick(&mut world);
+        }
+        assert!(
+            !s.survival().can_sprint(),
+            "stamina is {} after ten seconds of sprinting",
+            s.survival().stamina
+        );
+        // And the gated sprint is measurably slower than the ungated one:
+        // the same second of `W` covers a walk, not a sprint.
+        let before = s.state().position;
+        let batch: Vec<InputMessage> = (601..=660)
+            .map(|seq| InputMessage {
+                seq,
+                forward: 1.0,
+                strafe: 0.0,
+                jump: false,
+                sprint: true,
+                yaw: 0.0,
+            })
+            .collect();
+        s.enqueue(&batch);
+        for _ in 0..60 {
+            s.tick(&mut world);
+        }
+        let moved = (s.state().position[2] - before[2]).abs();
+        assert!(
+            moved < westworld_sim::SPRINT_SPEED,
+            "the gated body sprinted {moved} blocks in a second"
+        );
+    }
+
+    #[test]
+    fn neglect_kills_on_the_server_clock_and_the_body_is_back_at_its_spawn() {
+        let mut world = World::new(DEFAULT_SEED);
+        let spawn = world.spawn();
+        let spawn = [spawn[0] as f32, spawn[1] as f32, spawn[2] as f32];
+        // A scale fast enough that the whole story — thirst empties, the
+        // grace runs out, the body dies — happens in a few seconds of test.
+        let mut s = Session::new(&mut world, spawn, 1000.0);
+        let mut died_at = None;
+        for i in 0..600 {
+            s.tick(&mut world);
+            if s.survival().deaths >= 1 && died_at.is_none() {
+                died_at = Some(i);
+                break;
+            }
+        }
+        assert!(died_at.is_some(), "the body never died of neglect");
+        // A death resets the meters — the respawn — and the body stands
+        // where it started.
+        assert_eq!(
+            (s.survival().hunger, s.survival().thirst),
+            (1.0, 1.0),
+            "the respawn did not feed the body"
+        );
+        let p = s.state().position;
+        assert!(
+            (p[0] - spawn[0]).abs() < 1.0 && (p[2] - spawn[2]).abs() < 1.0,
+            "the dead body is at {p:?}, not its spawn {spawn:?}"
+        );
+    }
+
+    #[test]
+    fn drinking_puts_the_thirst_back() {
+        let (mut s, mut world) = session_at_scale(1000.0);
+        for _ in 0..120 {
+            s.tick(&mut world);
+        }
+        let before = s.survival().thirst;
+        assert!(before < 1.0);
+        s.drink();
+        assert!(
+            s.survival().thirst > before,
+            "drinking did not help: {} -> {}",
+            before,
+            s.survival().thirst
+        );
+    }
+
     #[test]
     fn a_mounted_session_rides_faster_than_it_walks() {
         // The middle of the town's street: flat ground, so the difference
         // measured is the horse's speed and not the country's relief.
         let mut world = World::new(DEFAULT_SEED);
-        let mut s = Session::new(&mut world, [34.5, 65.0, 50.5]);
+        let mut s = Session::new(&mut world, [34.5, 65.0, 50.5], 1.0);
         for _ in 0..180 {
             s.tick(&mut world);
         }

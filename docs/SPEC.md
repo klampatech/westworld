@@ -948,6 +948,19 @@ animals to hunt.
 **Playtest acceptance:** a player can survive three in-game days by
 planning — and die by failing to.
 
+*Phase 1 progress, measured in `westworld` on 2026-12-05 (**D56**): the
+first unit has landed — hunger, thirst and stamina run on the server's own
+clock (`westworld-sim::survival`, tunable curves, no western content), the
+server gates the sprint on the body's stamina, water is drunk where the
+server's own block table says there is water, and a body left to itself dies
+of neglect, the death counted and the body respawned. Proved by
+`tools/proofs/survival.sh` against three servers — the `--no-survival`
+control (D38), the curves at a measurable scale, and a scale fast enough to
+watch the grave — with the HUD bars drawn from the server's numbers. Still
+unticked in this phase: food and the inventory, water sources and wells in
+the world itself, heat and dust, the crafting graph, day/night with real
+consequences, and the first animals to hunt.*
+
 ### Phase 2 — The western layer
 
 Cattle and ranching, trade posts and a working economy, revolvers and lever
@@ -1903,6 +1916,40 @@ the source text alone** (it would have proved the grep, not the browser);
 (the native `mesa` example links the generator on purpose as a development
 tool; the structural grep distinguishes the browser path from it, and a
 manifest-level removal would break the example for no architectural gain).
+
+**D56 — 2026-12-05 — The survival stats are a body's needs, owned by the
+server, and the curves live in the sim.**
+
+Phase 1's first unit: hunger, thirst and stamina. The model is
+`westworld_sim::survival` — pure, tunable constants, every one of them with
+a test that fails if the constant is changed to break the contract — and the
+server owns the numbers exactly as it owns the body (D30's rule applied to a
+body's needs): the session advances the meters on the sixty-hertz clock,
+gates the sprint on the stamina bar (a body with no stamina in it walks,
+whatever the keys say — the gate is on the server, so a client cannot
+out-sprint the body by predicting kindly), answers `POST /drink` by measuring
+the water in reach of where *it* says the player is, and counts deaths. A
+death resets the meters: that reset *is* the respawn, and `deaths` is the
+proof it happened. The client draws the meters — `GET /survival?client=`,
+four times a second — and computes nothing.
+
+The curves are Layer 1 on purpose: they know nothing about the west, and the
+boundary rule is why they live in `westworld-sim` beside the physics rather
+than in the server's town or clock. `--no-survival` is the D38 negative
+control — the meters stay full forever — and `--survival-scale` runs them
+faster or slower, which is how the proof watches a grave in seconds instead
+of minutes.
+
+Rejected: **the client predicting the meters** (the client would then own
+the curves, and two curves that drift apart are two needs; the meters move
+in quarters of a second, which is finer than the curves run); **health as a
+fourth meter** (Phase 1's scope is hunger, thirst, stamina — death is the
+absence of the others, and a health bar is a damage system's business);
+**persisting the meters in the world file** (the meters are a session fact,
+like the horse's position: the world file is a log of block edits, D35);
+**the townsman having needs** (he is the proof that the schedule pattern
+works, and a death-teleport in his day would break it — his session runs at
+scale 0).
 
 **D1 — 2026-12-01 — The deliverable is a game, not an engine.**
 Kyle chose one great western survival crafting game over a reusable voxel

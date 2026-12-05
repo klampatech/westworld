@@ -103,6 +103,14 @@ window.addEventListener("resize", fit);
 
 const fmt = (n, d = 2) => Number(n).toFixed(d);
 
+// The survival bars: ten blocks apiece, drawn from the server's own numbers.
+// The client computes nothing — these are what `/survival` answered.
+const bar = (v, n = 10) => {
+  if (v === null || v === undefined) return "—".repeat(n);
+  const filled = Math.max(0, Math.min(n, Math.round(v * n)));
+  return "▰".repeat(filled) + "▱".repeat(n - filled);
+};
+
 function paint(state) {
   if (!state.ready) {
     hudEl.textContent = "westworld\nwaiting for the server…";
@@ -119,7 +127,13 @@ function paint(state) {
     `chunks ${state.chunks} held  ${state.meshed} meshed  ${state.dirty} waiting  ${state.in_flight} in flight\n` +
     `tris  ${state.triangles}  rev ${state.revision}\n` +
     `time  ${state.clock ? state.clock.label : "--:--"}` +
-    `  ${state.npcs} ${state.npcs === 1 ? "townsman" : "townsmen"}\n` +
+    `  ${state.npcs} ${state.npcs === 1 ? "townsman" : "townsmen"}` +
+    (state.survival ? `  deaths ${state.survival.deaths}` : "") + "\n" +
+    (state.survival
+      ? `food  ${bar(state.survival.hunger)}\n` +
+        `water ${bar(state.survival.thirst)}\n` +
+        `wind  ${bar(state.survival.stamina)}\n`
+      : "") +
     `net   ${state.reconcile ? "reconciling" : "OFF"}  ${state.pending_inputs} in flight  ` +
     `acked ${state.acked ?? "-"}  err ${fmt(state.error, 3)}  fixes ${state.corrections}`;
   clickEl.classList.toggle("hidden", state.locked);

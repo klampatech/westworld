@@ -127,6 +127,9 @@ jobs:
       - name: proof — no-offline (the game cannot exist without its server)
         run: tools/proofs/no-offline.sh
 
+      - name: proof — survival (the meters run, the water answers, neglect kills)
+        run: tools/proofs/survival.sh
+
       - name: proof — foundation (the first frame, in a browser)
         run: |
           ./target/release/westworld-server --port 8099 \

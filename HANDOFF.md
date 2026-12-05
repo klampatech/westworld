@@ -5,6 +5,62 @@ where the build actually is.
 
 ---
 
+## 2026-12-05 — Phase 1's first unit: the body has needs now (D56)
+
+- **What landed.** Hunger, thirst and stamina — Phase 1's first unit. The
+  model is `westworld-sim::survival`: pure, tunable curves (hunger empties
+  in 20 idle minutes, thirst in 10, sprinting runs them three times as fast,
+  stamina is spent by sprinting in 6 s and recovered by resting in 8 s),
+  every constant with a test that fails if it is changed to break the
+  contract. The **server owns the meters** (D30's rule applied to a body's
+  needs): the session advances them on its 60 Hz clock, **gates the sprint**
+  on the stamina bar (a body with no stamina walks, whatever the keys say —
+  the gate is the server's, so a client cannot out-sprint the body by
+  predicting kindly), answers `POST /drink` by measuring the water in reach
+  of where *it* says the player is, and counts deaths; a death resets the
+  meters — that reset *is* the respawn. `GET /survival?client=` publishes
+  them; the client draws three bars (`food/water/wind`) and computes nothing.
+  New server flags: `--no-survival` (the D38 control: meters full forever)
+  and `--survival-scale` (the curves faster or slower). The townsman runs at
+  scale 0 on purpose: a death-teleport in his day would break his schedule.
+- **What was verified, and how.** `cargo test --workspace` — **385 tests,
+  0 failures** (was 372; the 13 new ones are `survival.rs`'s eight and the
+  server session's five); `cargo fmt --all -- --check` clean; `cargo clippy
+  --workspace --all-targets -- -D warnings` clean; `cargo build --release`
+  and `tools/build-wasm.sh` clean (2,529,915-byte module); `asset-gen check`
+  **109/0**. The new proof `tools/proofs/survival.sh` ran **4/4 green**: the
+  `--no-survival` control held its meters at 1.0 through two seconds of
+  sprinting; at scale 60 thirst ran 0.72→0.40 over three seconds and the
+  sprint gate held the bar under 0.5; a drink was refused away from water
+  ("there is no water within reach"), answered at a water block the proof
+  placed through the server's own `/edit` (thirst 0→0.93), and an unknown
+  client's drink answered 400; at scale 100 the body died of thirst and the
+  death was counted. **All twelve proofs ran green on this machine** (town,
+  horse, npc, mouse, players, audio, edits, predict, no-offline, survival,
+  foundation, loop). The loop proof's jump apex flaked once (0.82 against a
+  1.0 floor) after the new 250 ms survival poll shifted the frame timing;
+  its sampling went from 50 ms to 20 ms and has since run 4/4 green at
+  1.16–1.19. The proof has **not yet run in CI** from this branch — that run
+  is the review material.
+- **What is NOT verified.** No human has held the keys while hungry: the
+  bars are numbers in a JSON report and two pictures
+  (`docs/proofs/survival-{control,hud}.png`). **Nothing restores hunger
+  yet** — there is no food, no inventory and no animals, so the honest state
+  of the world is that every body dies of hunger eventually and the meters
+  are one-way until Phase 1's next unit. Water is drunk only where the world
+  generator happened to put water; there are no wells and no water sources a
+  player can make. The stamina gate was measured as "the bar stays low while
+  sprinting", not as a distance: the gated walk's speed is a native test
+  (`session.rs`), not a browser measurement. The death→respawn path has a
+  native test and a proof stage, and no human has died in it.
+- **Not done on purpose.** No food/inventory/animals yet (that is the next
+  unit, and the acceptance criterion "survive three in-game days by planning"
+  needs them); no heat/dust, no crafting graph, no day/night consequences —
+  each is its own unit. No commit to `main`; this lands on
+  `feat/phase-1-survival`.
+
+## 2026-12-05 — The last machine-checkable architecture box is ticked (D55)
+
 ## 2026-12-05 — The last machine-checkable architecture box is ticked (D55)
 
 - **What landed.** `tools/proofs/no-offline.sh` + `no-offline.py` — the
@@ -638,20 +694,15 @@ where the build actually is.
 
 ## THE ONE NEXT TASK
 
-*The no-offline-path proof landed 2026-12-05 — see the entry at the top of
-this file (D55).* Every machine-checkable box in `docs/SPEC.md` § 8 is now
-ticked, and the remaining unticked boxes are the ones only a human can tick
-or that Kyle owns: **a human plays it** (walk/sprint/jump/mouse-look are all
-measured in a browser, and now in CI on every push, but the box stays
-unticked until someone holds a mouse), and **concept art** — another session
-is mid-PR on that (#5); judging the renders is Kyle's, and that PR should
-not be merged before the working-tree collision above is sorted out. The
-first session after this one owns **Phase 1** (`docs/SPEC.md` § 8: survival —
-hunger/thirst/stamina, water, crafting and inventory, day/night with real
-consequences, the first animals to hunt), on the Layer 1 rule: a system that
-would feel at home in any generic survival game is Layer 1, and Phase 1's
-acceptance is *a player survives three in-game days by planning — and dies by
-failing to*.
+*Phase 1's first unit landed 2026-12-05 — the body has needs (D56, see the
+entry at the top of this file).* The next unit is **food, inventory and the
+first animals to hunt**: breaking a block or killing an animal puts something
+in a server-owned inventory, eating restores hunger from it, and the hunger
+curve finally has a way back — until it does, every body dies of hunger
+eventually and the meters are one-way. Then, in order: water sources and
+wells the player can make, heat and dust, the crafting graph, day/night with
+real consequences. The two Phase 0 boxes that only a human can tick stay
+unticked on purpose: **a human plays it**, and **concept art** (PR #5).
 
 Not chosen, and why: **positional audio** — a mono bed and unpositioned
 one-shots are enough for Phase 0 and a panner is a decision of its own.
@@ -724,9 +775,9 @@ edit log (D35) comes with it, so the holes survive a restart.
 
 ## CURRENT STATE
 
-**2026-12-04 — The server owns the world, the player, the horses, the
-townsman and the hour. The client draws the country, follows the server's
-answer for its own body, and makes noise — every sound synthesised in Rust.**
+**2026-12-05 — The server owns the world, the player, the horses, the
+townsman, the hour — and the player's hunger, thirst and stamina. Phase 1
+has begun: the body has needs (D56), and the first proof of them runs in CI.**
 
 The `westworld` clean-room rebuild has a workspace that builds, a server that
 serves, and a browser client that meshes and draws mesa country streamed from
@@ -762,9 +813,9 @@ every number from a script. That is what the proofs are worth and no more.
 | Repo | `github.com/klampatech/westworld` (public) |
 | Local path | `~/Development/westworld` |
 | Canonical spec | `docs/SPEC.md` |
-| Phase | 0 — the proof |
+| Phase | 0 — the proof (complete on the machine-checkable boxes); Phase 1 begun |
 | Crates | `westworld-core`, `-world`, `-sim`, `-server`, `-client`, `tools/asset-gen` |
-| Tests | 372, all passing |
+| Tests | 385, all passing |
 | Dev server | `./target/release/westworld-server --port 8099` |
 | Proofs | `tools/proofs/*.sh` — each starts its own server on its own port |
 
