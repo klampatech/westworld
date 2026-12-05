@@ -793,6 +793,10 @@ async fn entities(State(state): State<Arc<AppState>>) -> Response {
                 "label": clock.label(),
                 "day_length": clock.day_length(),
                 "night": clock.is_night(),
+                // The sky's own curve, read off the server's clock (D61):
+                // how much of the hour is light. The client draws it; it
+                // computes nothing.
+                "light": westworld_sim::daylight(clock.hour()),
             },
         })
         .to_string(),

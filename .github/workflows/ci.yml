@@ -142,6 +142,9 @@ jobs:
       - name: proof — craft (the drops feed the graph, the graph spends the pack)
         run: tools/proofs/craft.sh
 
+      - name: proof — daynight (the sky follows the server's hour)
+        run: tools/proofs/daynight.sh
+
       - name: proof — foundation (the first frame, in a browser)
         run: |
           ./target/release/westworld-server --port 8099 \

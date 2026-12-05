@@ -161,6 +161,7 @@ function paint(state) {
     `chunks ${state.chunks} held  ${state.meshed} meshed  ${state.dirty} waiting  ${state.in_flight} in flight\n` +
     `tris  ${state.triangles}  rev ${state.revision}\n` +
     `time  ${state.clock ? state.clock.label : "--:--"}` +
+    (state.clock ? `  light ${bar(state.clock.light)}` : "") +
     `  ${state.npcs} ${state.npcs === 1 ? "townsman" : "townsmen"}` +
     (state.survival ? `  deaths ${state.survival.deaths}` : "") + "\n" +
     (state.survival

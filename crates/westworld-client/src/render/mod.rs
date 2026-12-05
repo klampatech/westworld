@@ -29,16 +29,36 @@ pub struct Palette {
 
 impl Default for Palette {
     fn default() -> Self {
+        Self::at(1.0)
+    }
+}
+
+impl Palette {
+    /// The palette at a given share of light (D61). The sky and the shade
+    /// follow the server's hour: at full light they are the approved teal and
+    /// violet (D25), and as the light falls they sink toward a night sky and
+    /// a deep violet shade — the same violet, dimmer, because the night's
+    /// colour is the shade's colour, not its absence. The sun keeps its
+    /// warmth at every hour: a multiply cannot raise a channel, so the warmth
+    /// is carried by the sun colour itself.
+    pub fn at(light: f32) -> Self {
+        let light = light.clamp(0.0, 1.0);
+        // The night sky: the approved teal's own hue, held at a fifth of its
+        // brightness — a night that is still the same sky, not a void.
+        let sky_dim = 0.2 + 0.8 * light;
+        // The shade sinks toward black as the light falls, but never to it:
+        // the floor is the night's own violet.
+        let shade_dim = 0.25 + 0.75 * light;
         Self {
             sky: [
-                0x6f as f32 / 255.0,
-                0xa8 as f32 / 255.0,
-                0xa7 as f32 / 255.0,
+                0x6f as f32 / 255.0 * sky_dim,
+                0xa8 as f32 / 255.0 * sky_dim,
+                0xa7 as f32 / 255.0 * sky_dim,
             ],
             shade: [
-                0x4a as f32 / 255.0,
-                0x33 as f32 / 255.0,
-                0x57 as f32 / 255.0,
+                0x4a as f32 / 255.0 * shade_dim,
+                0x33 as f32 / 255.0 * shade_dim,
+                0x57 as f32 / 255.0 * shade_dim,
             ],
             // A warm, slightly over-bright sun: the multiply in the shader
             // cannot raise a channel, so the sun has to carry the warmth.
@@ -186,5 +206,44 @@ mod tests {
         assert_eq!((p.shade[0] * 255.0).round() as u32, 0x4a);
         assert_eq!((p.shade[1] * 255.0).round() as u32, 0x33);
         assert_eq!((p.shade[2] * 255.0).round() as u32, 0x57);
+    }
+
+    #[test]
+    fn the_night_palette_is_the_approved_one_dimmed() {
+        // D61: the night is the same sky and the same shade, dimmer — the
+        // night's colour is the shade's colour, not its absence. The sun
+        // keeps its warmth at every hour.
+        let day = Palette::at(1.0);
+        let night = Palette::at(westworld_sim::NIGHT_FLOOR);
+        assert!(night.sky[0] < day.sky[0]);
+        assert!(night.sky[1] < day.sky[1]);
+        assert!(night.sky[2] < day.sky[2]);
+        assert!(night.shade[0] < day.shade[0]);
+        assert!(night.shade[2] < day.shade[2]);
+        // Never black: the night's floor is above zero.
+        assert!(night.sky[0] > 0.0 && night.shade[0] > 0.0);
+        // The warmth is carried by the sun itself, at every hour.
+        assert_eq!(night.sun, day.sun);
+    }
+
+    #[test]
+    fn the_palette_follows_the_light_monotonically() {
+        // More light is never darker: the sky and the shade rise with it.
+        let mut prev_sky: Option<f32> = None;
+        let mut prev_shade: Option<f32> = None;
+        for i in 0..=20 {
+            let light = i as f32 / 20.0;
+            let p = Palette::at(light);
+            let sky = p.sky[1];
+            let shade = p.shade[0];
+            if let Some(prev) = prev_sky {
+                assert!(sky >= prev, "the sky fell as the light rose at {light}");
+            }
+            if let Some(prev) = prev_shade {
+                assert!(shade >= prev, "the shade fell as the light rose at {light}");
+            }
+            prev_sky = Some(sky);
+            prev_shade = Some(shade);
+        }
     }
 }

@@ -61,7 +61,6 @@ struct App {
     input: Rc<RefCell<Input>>,
     last: f64,
     accumulator: f32,
-    palette: Palette,
     ready: bool,
     /// The id the server gave this client when it joined. Every request
     /// carries it; a client the server has never seen cannot change the
@@ -121,6 +120,12 @@ struct App {
     /// The server's block table, kept for the ear as well as the eye: which
     /// footstep a block gets is the server's `sound` field (D24).
     blocks: Vec<BlockDef>,
+    /// The palette the last frame was drawn with. The sky follows the
+    /// server's hour (D61); the palette is rebuilt only when the light it
+    /// carries changes by a visible step, so the frame loop does not rebuild
+    /// it sixty times a second.
+    palette: Palette,
+    palette_light: f32,
     /// How far the body has travelled since the last footstep, in blocks.
     stride: f32,
     /// How many footsteps have been played, which picks the next variant.
@@ -262,6 +267,7 @@ async fn boot(canvas: HtmlCanvasElement, _canvas_id: &str) -> Result<(), JsValue
         last: performance.now(),
         accumulator: 0.0,
         palette: Palette::default(),
+        palette_light: 1.0,
         ready: true,
         client,
         revision: 0,
@@ -857,6 +863,7 @@ fn frame(app: &Rc<RefCell<App>>, now: f64) {
                         .unwrap_or("")
                         .to_string(),
                     night: c.get("night").and_then(|n| n.as_bool()).unwrap_or(false),
+                    light: c.get("light").and_then(|l| l.as_f64()).unwrap_or(1.0) as f32,
                 })
                 .unwrap_or_default();
             let town = answer
@@ -1013,6 +1020,13 @@ fn frame(app: &Rc<RefCell<App>>, now: f64) {
     let _ = canvas_size;
     let aspect = aspect_of(&app);
     let frame = app.game.frame_at(aspect, app.predictor.ease);
+    // The sky follows the server's hour (D61): the palette is rebuilt from
+    // the published light, and only when it changes by a visible step.
+    let light = app.game.clock.light;
+    if (light - app.palette_light).abs() >= 0.004 {
+        app.palette = Palette::at(light);
+        app.palette_light = light;
+    }
     let palette = app.palette;
     app.renderer.draw(&frame, &palette);
 }
@@ -1474,6 +1488,7 @@ pub fn hud() -> String {
                 "hour": app.game.clock.hour,
                 "label": app.game.clock.label,
                 "night": app.game.clock.night,
+                "light": app.game.clock.light,
             },
         })
         .to_string()

@@ -122,11 +122,25 @@ pub struct RemotePlayer {
 
 /// The world's clock, as the server published it. The client does not keep
 /// time: it is told (D30's rule, applied to the hour).
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct WorldClock {
     pub hour: f32,
     pub label: String,
     pub night: bool,
+    /// How much of the hour is light, as the server's own sky curve says
+    /// (D61). The client draws it; it computes nothing.
+    pub light: f32,
+}
+
+impl Default for WorldClock {
+    fn default() -> Self {
+        Self {
+            hour: 0.0,
+            label: String::new(),
+            night: false,
+            light: 1.0,
+        }
+    }
 }
 
 /// The client's game.

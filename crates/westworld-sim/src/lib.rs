@@ -18,6 +18,7 @@
 pub mod ground;
 pub mod horse;
 pub mod player;
+pub mod sky;
 pub mod survival;
 
 pub use ground::{ChunkGround, GroundRun};
@@ -28,6 +29,7 @@ pub use player::{
     forward_vector, PlayerInput, PlayerState, Sim, EYE_HEIGHT, PLAYER_HEIGHT, SPRINT_SPEED,
     WALK_SPEED,
 };
+pub use sky::{daylight, is_night, NIGHT_FLOOR};
 pub use survival::Survival;
 pub use survival::{HEAT_THIRST_MULTIPLIER, HEAT_THRESHOLD, HEAT_TIME_SECONDS};
 

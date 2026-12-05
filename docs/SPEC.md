@@ -1012,7 +1012,7 @@ animals to hunt.
 planning — and die by failing to.
 
 *Phase 1 progress, measured in `westworld` on 2026-12-05 (**D56**, **D57**,
-**D58**, **D59**): the first four units have landed. **D56:** hunger, thirst and
+**D58**, **D59**, **D60**, **D61**): the first six units have landed. **D56:** hunger, thirst and
 stamina run on the server's own clock (`westworld-sim::survival`, tunable
 curves, no western content), the server gates the sprint on the body's
 stamina, water is drunk where the server's own block table says there is
@@ -1036,8 +1036,17 @@ in full noon sun as the control. **D60:** the crafting graph and the block
 drops that feed it — breaking a block earns its item in the breaker's pack,
 placing spends one, and the graph is four recipes the server owns and runs
 against the pack. The client's hotbar **is the pack**: what a body can place
-is what it carries. Proved by `tools/proofs/craft.sh`. Still unticked in
-this phase: day/night with real consequences.*
+is what it carries. Proved by `tools/proofs/craft.sh`. **D61:** day and
+night with real consequences — the sky follows the server's hour: the teal
+and the violet sink toward a night sky and a deep violet shade as the clock
+carries the hour round, and rise again at noon. The curve is the sim's own
+(`westworld_sim::sky::daylight`), the same half-cosine the climate's
+exposure uses, so the sky and the thirst curve cannot disagree about what
+time it is. Proved by `tools/proofs/daynight.sh`: the midnight frame is
+measurably darker than the noon frame, and the turning day's light carries
+round. Phase 1's units are all landed; the phase's *playtest* acceptance —
+a player survives three in-game days by planning — is a human question and
+stays open.*
 
 ### Phase 2 — The western layer
 
@@ -1242,6 +1251,53 @@ client draws what the pack can feed and asks; the server runs the recipe and
 owns the answer — D30's rule, and the reason the craft bar's lighting is
 labelled display-only); **food recipes** (cooking would need fire, and fire
 is a unit of its own — the graph starts with what the land gives up raw).
+
+**D61 — 2026-12-05 — The sky follows the server's hour, and the night is
+the day's own palette dimmed.**
+
+Phase 1's sixth and last unit: day and night with real consequences. The
+consequence is a **picture**: the sky's teal and the shade's violet sink
+toward a night sky and a deep violet shade as the server's clock carries the
+hour round, and rise again at noon. The curve is the sim's own
+(`westworld_sim::sky::daylight`) — a half-cosine pinned to the clock, 0.0 at
+midnight and 1.0 at noon, the same shape the climate's exposure uses (D59) —
+so the sky and the thirst curve cannot disagree about what time it is. The
+server publishes the light with the clock (`/entities`' `clock.light`); the
+client's palette is rebuilt from it, and only when it changes by a visible
+step, so the frame loop does not rebuild it sixty times a second. The client
+decides nothing: D30's rule applied to the hour, one more time.
+
+The night is **not black**. The night's floor (`NIGHT_FLOOR = 0.18`) is the
+shade's own violet at a fifth of its brightness: the night's colour is the
+shade's colour, not its absence, and a sky that went fully black would be a
+different art direction than the one the atlas was painted for (D25). The
+sun keeps its warmth at every hour — a multiply cannot raise a channel, so
+the warmth is carried by the sun colour itself.
+
+The proof (`tools/proofs/daynight.sh`) measures the consequence as a
+picture: the midnight frame is darker than the noon frame (mean RGB 76.6 vs
+108.6 on the red channel), the published light is the floor at midnight and
+1.0 at noon, and on a turning day (a 60-real-second day) the light carries
+round and the frame darkens with it. The night flag is the clock's own
+reading (six to six), and the HUD draws a light bar beside the clock.
+
+Rejected: **a black night** (a sky with no light in it is a different game;
+the floor is the night's own violet, and the atlas was painted for a warm
+low sun, not a void); **the client computing the sky from its own clock** (the
+client does not keep time — D30's rule; two clients looking at the same
+street must be looking at the same hour, and the server's clock is the one
+the townsman's schedule and the climate's thirst curve already read);
+**a sun that moves across the sky** (the sun's position is a renderer's
+conversation — the mesher and the shader own light direction, and this unit
+is the palette's, not the geometry's); **stars and a moon** (the night's
+floor is the shade's violet dimmed; stars are a texture conversation, and
+the atlas is the pipeline's, not this unit's); **night consequences beyond
+the picture** (the heat curve already charges a body for the sky's exposure
+(D59); a cold night would be a fourth meter, and D56's death is "the absence
+of the others", not the weather); **a day/night renderer as a separate
+change** (D59 rejected it as its own piece of work; this is that piece, and
+it is the palette's — the shader's `u_sky` and the clear colour are the
+seam, and they were already there).
 
 **D35 — 2026-12-02 — The world is a file, not a memory.**
 The world is **generated**: the server makes a chunk when a client asks
@@ -2907,6 +2963,12 @@ came with it. The Phase 0 checklist was reset to unticked, because nothing in
 this repo is done. Every D-number still binds. The first task is the
 foundation: a workspace that builds, a server that serves, and a world that
 renders.
+
+**2026-12-05 — The sky follows the server's hour (D61).** Phase 1's sixth
+and last unit: day and night with real consequences. The sky's teal and the
+shade's violet sink toward a night sky and a deep violet shade as the clock
+carries the hour round; the curve is the sim's own half-cosine, the same
+shape the climate's exposure uses. Proved by `tools/proofs/daynight.sh`.
 
 **2026-12-05 — The economy is the pack (D60).** Phase 1's fifth unit:
 the crafting graph and the block drops that feed it. Breaking a block earns

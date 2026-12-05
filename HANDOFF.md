@@ -5,6 +5,59 @@ where the build actually is.
 
 ---
 
+## 2026-12-05 — Phase 1's sixth unit: the sky follows the hour (D61)
+
+- **What landed.** Day and night with real consequences — Phase 1's sixth
+  and last unit. The consequence is a **picture**: the sky's teal and the
+  shade's violet sink toward a night sky and a deep violet shade as the
+  server's clock carries the hour round, and rise again at noon. The curve
+  is the sim's own (`westworld_sim::sky::daylight`, `NIGHT_FLOOR = 0.18`):
+  a half-cosine pinned to the clock, 0.0 at midnight and 1.0 at noon — the
+  same shape the climate's exposure uses (D59), so the sky and the thirst
+  curve cannot disagree about what time it is. The server publishes the
+  light with the clock (`/entities`' `clock.light`); the client's palette is
+  rebuilt from it (`Palette::at(light)`), and only when it changes by a
+  visible step, so the frame loop does not rebuild it sixty times a second.
+  The night is **not black**: the floor is the shade's own violet at a fifth
+  of its brightness — the night's colour is the shade's colour, not its
+  absence (D25's palette, dimmed). The HUD draws a light bar beside the
+  clock. Four native tests in `sky.rs`, two in the palette's tests.
+- **What was verified, and how.** `cargo test --workspace` — **436 tests,
+  0 failures** (was 429); `cargo fmt --all -- --check` clean; `cargo clippy
+  --workspace --all-targets -- -D warnings` clean; `cargo build --release`
+  and `tools/build-wasm.sh` clean (2,551,365-byte module). The new proof
+  `tools/proofs/daynight.sh` ran **green twice**: midnight publishes light
+  **0.180** (the floor) and `night: true`; noon publishes **1.0** and
+  `night: false`; the midnight frame's mean RGB is **76.6 / 68.1 / 54.0**
+  against the noon frame's **108.6 / 107.5 / 94.9** — the consequence is a
+  picture, measured with Pillow; and on the turning day (a 60-real-second
+  day) the published light carries round (**0.891 → 0.823 → 0.222 → 0.454**)
+  and the frame darkens with it (darkest sample 78.3 / 69.8 / 55.9 against
+  brightest 104.0 / 101.8 / 88.9). **All seventeen proofs ran green on this
+  machine** (loop, town, horse, npc, mouse, players, audio, no-offline,
+  survival, hunt, well, climate, craft, daynight, foundation, edits,
+  predict). The proof is wired into `.github/workflows/ci.yml`; **CI has not
+  yet run it** from this branch — the run that exercises the new step is the
+  review material for this PR.
+- **What is NOT verified.** No human has watched the sky turn: the day/night
+  cycle is a proof's measurement (three screenshots and two means), not a
+  playtest, and whether the night's floor *feels* like a western night is a
+  human question. The sun does not move across the sky and there are no
+  stars or a moon — the unit is the palette's, not the geometry's (D61's
+  rejections). The palette follows the light in steps of 0.004 (the rebuild
+  threshold), so the sky changes in visible steps rather than continuously —
+  measured as "the frame darkens", not as a smooth fade. The night flag is
+  the clock's own crude reading (six to six); the sky's curve and the flag
+  are two readings of the same hour and can disagree at the edges (dusk):
+  the curve is smooth, the flag is a switch.
+- **Not done on purpose.** No shaped-grid crafting UI (D60's rejection
+  stands); no carried water or bucket (D58's); no stars, moon or a moving
+  sun (D61's rejections); no commit to `main`; this lands on
+  `feat/phase-1-survival`, stacked on the same PR as D56–D60 (#7). Phase 1's
+  units are all landed now; the phase's *playtest* acceptance — a player
+  survives three in-game days by planning — is a human question and stays
+  open.
+
 ## 2026-12-05 — Phase 1's fifth unit: the economy is the pack (D60)
 
 - **What landed.** The crafting graph and the block drops that feed it —
