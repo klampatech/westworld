@@ -41,9 +41,14 @@ where the build actually is.
   **0.0500/s**, **1.500×** the night's; and the `--no-survival` control in
   the same full noon sun held heat **0.000** and thirst **1.0** at scale
   **0**. Five pictures (`docs/proofs/climate-*.png`), **zero console
-  errors**. The proof is wired into `.github/workflows/ci.yml`; **CI has not
-  yet run it** from this branch — the run that exercises the new step is the
-  review material for this PR.
+  errors**. `asset-gen check` **109 checks, 0 failures**. **All fifteen
+  proofs ran green on this machine** (loop, town, horse, npc, mouse, players,
+  audio, no-offline, survival, hunt, well, **climate**, foundation, edits,
+  predict) — the loop proof exit 0 with its **11 pictures** and **0 FAIL
+  lines**, the foundation frame **16,304 triangles**. The proof is wired
+  into `.github/workflows/ci.yml`; **CI has not yet run it** from this
+  branch — the run that exercises the new step is the review material for
+  this PR.
 - **What is NOT verified.** No human has stood in the sun and gone indoors:
   the heat is a proof's measurement, not a playtest, and whether 90 seconds
   to warm and 2.5× on the thirst *feels* like a desert is a human question.
