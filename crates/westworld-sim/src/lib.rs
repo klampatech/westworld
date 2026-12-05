@@ -29,6 +29,7 @@ pub use player::{
     WALK_SPEED,
 };
 pub use survival::Survival;
+pub use survival::{HEAT_THIRST_MULTIPLIER, HEAT_THRESHOLD, HEAT_TIME_SECONDS};
 
 /// How many blocks of ground one full stride of a walking person's gait
 /// covers. The gait is distance over stride (D47), so this is what makes a

@@ -337,7 +337,7 @@ impl Npc {
             yaw: input.yaw,
         }]);
         let before = position;
-        self.session.tick(world);
+        self.session.tick(world, 0.0, 1.0);
         let after = self.position();
         let moved = ((after[0] - before[0]).powi(2) + (after[2] - before[2]).powi(2)).sqrt();
         self.distance += moved;

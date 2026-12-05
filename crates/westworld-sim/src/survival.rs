@@ -1,4 +1,4 @@
-//! Hunger, thirst, stamina — the Layer 1 survival stats.
+//! Hunger, thirst, stamina, heat — the Layer 1 survival stats.
 //!
 //! These are the curves of any generic survival game, deliberately
 //! unwesternized: they know nothing about the west, and the boundary rule
@@ -12,6 +12,12 @@
 //! - hunger and thirst run from full (1.0) to empty (0.0) on their own
 //!   curves; exertion drains them faster;
 //! - stamina is spent by sprinting and recovered by resting;
+//! - **heat is the body's core temperature** (D59): it is pulled toward the
+//!   sky's exposure on its own curve — the sun raises it, shade and the
+//!   night give it back — and a body above [`HEAT_THRESHOLD`] runs its
+//!   thirst [`HEAT_THIRST_MULTIPLIER`] times as fast. Heat never kills on
+//!   its own: it is a pressure on thirst, and death stays "the absence of
+//!   the others" (D56);
 //! - **a body with an empty meter starves**: hunger or thirst at 0.0 for
 //!   [`STARVE_GRACE`] consecutive seconds is a death, and a death resets
 //!   the meters — that is the respawn — and counts;
@@ -38,6 +44,20 @@ pub const REST_STAMINA_SECONDS: f32 = 8.0;
 pub const STARVE_GRACE: f32 = 30.0;
 /// What one drink of water restores, as a fraction of the thirst bar.
 pub const DRINK_AMOUNT: f32 = 0.5;
+/// Seconds the body's core temperature takes to cover two thirds of the way
+/// from where it is to the sky's exposure (D59). The sun raises heat, shade
+/// and the night give it back; the curve is exponential toward the exposure,
+/// so a body in full sun settles near 1.0 and a body in shade settles near
+/// 0.0, and the crossing of [`HEAT_THRESHOLD`] is the moment the west starts
+/// charging the body for water.
+pub const HEAT_TIME_SECONDS: f32 = 90.0;
+/// The core temperature above which the body runs its thirst faster (D59).
+/// Heat is a pressure on thirst, not a fourth death: a body above this line
+/// drinks itself dry sooner, and death stays "the absence of the others"
+/// (D56).
+pub const HEAT_THRESHOLD: f32 = 0.6;
+/// How much faster thirst runs while the body is above the line (D59).
+pub const HEAT_THIRST_MULTIPLIER: f32 = 2.5;
 
 /// One body's survival stats. Pure data with pure-ish methods: the server
 /// feeds them the body's exertion and the elapsed time, and they answer with
@@ -49,6 +69,10 @@ pub struct Survival {
     pub thirst: f32,
     /// Sprinting spends it; resting recovers it.
     pub stamina: f32,
+    /// The body's core temperature (D59): 0.0 is cool, 1.0 is the sky's
+    /// own exposure. The sun raises it; shade and the night give it back.
+    /// A body above [`HEAT_THRESHOLD`] runs its thirst faster.
+    pub heat: f32,
     /// Seconds the hunger or the thirst meter has been at 0.0.
     starved: f32,
     /// How many times this body has died of neglect.
@@ -68,6 +92,7 @@ impl Survival {
             hunger: 1.0,
             thirst: 1.0,
             stamina: 1.0,
+            heat: 0.0,
             starved: 0.0,
             deaths: 0,
         }
@@ -75,10 +100,21 @@ impl Survival {
 
     /// Advance the stats by `dt` seconds. `scale` multiplies every drain —
     /// the server's `--survival-scale` — and 0.0 changes nothing.
+    /// `exposure` is the sky's hold on this body, 0.0 to 1.0 (D59): the
+    /// server computes it from the clock, the shade over the body's head and
+    /// the weather, and the body's core temperature is pulled toward it.
     ///
     /// Returns `true` on the tick the body died of neglect. A death resets
     /// the meters: that reset **is** the respawn, and `deaths` counts them.
-    pub fn step(&mut self, dt: f32, sprinting: bool, moving: bool, scale: f32) -> bool {
+    pub fn step(
+        &mut self,
+        dt: f32,
+        sprinting: bool,
+        moving: bool,
+        scale: f32,
+        exposure: f32,
+        weather_thirst: f32,
+    ) -> bool {
         if scale <= 0.0 {
             return false;
         }
@@ -91,8 +127,24 @@ impl Survival {
         } else {
             1.0
         };
+        // Heat: the core temperature is pulled toward the sky's exposure on
+        // its own curve (D59). The sun raises it, shade and the night give
+        // it back, and a body above the line runs its thirst faster.
+        let exposure = exposure.clamp(0.0, 1.0);
+        self.heat += (exposure - self.heat) * (dt * scale / HEAT_TIME_SECONDS);
+        self.heat = self.heat.clamp(0.0, 1.0);
+        let heat_thirst = if self.heat > HEAT_THRESHOLD {
+            HEAT_THIRST_MULTIPLIER
+        } else {
+            1.0
+        };
         self.hunger = drain(self.hunger, dt * scale * exertion / HUNGER_SECONDS);
-        self.thirst = drain(self.thirst, dt * scale * exertion / THIRST_SECONDS);
+        // The weather's own pressure on thirst (D59): a dust storm's dry air
+        // runs the meter faster, and heat's pressure multiplies with it.
+        self.thirst = drain(
+            self.thirst,
+            dt * scale * exertion * heat_thirst * weather_thirst / THIRST_SECONDS,
+        );
 
         // Stamina: sprinting spends it, anything else recovers it.
         if sprinting {
@@ -129,6 +181,9 @@ impl Survival {
         self.hunger = 1.0;
         self.thirst = 1.0;
         self.stamina = 1.0;
+        // The respawn cools the body: a body that has just died of the sun
+        // is not still burning (D59).
+        self.heat = 0.0;
         self.starved = 0.0;
     }
 
@@ -148,13 +203,24 @@ mod tests {
     use super::*;
 
     fn step_for(s: &mut Survival, seconds: f32, sprinting: bool, moving: bool, scale: f32) -> bool {
+        step_with_exposure(s, seconds, sprinting, moving, scale, 0.0)
+    }
+
+    fn step_with_exposure(
+        s: &mut Survival,
+        seconds: f32,
+        sprinting: bool,
+        moving: bool,
+        scale: f32,
+        exposure: f32,
+    ) -> bool {
         // One hundredth of a second at a time: the curves are linear in dt,
         // so the total is the same however it is chopped, and this is how
         // the server feeds them.
         let mut died = false;
         let ticks = (seconds * 100.0).round() as usize;
         for _ in 0..ticks {
-            if s.step(0.01, sprinting, moving, scale) {
+            if s.step(0.01, sprinting, moving, scale, exposure, 1.0) {
                 died = true;
             }
         }
@@ -165,7 +231,72 @@ mod tests {
     fn a_new_body_is_full() {
         let s = Survival::new();
         assert_eq!((s.hunger, s.thirst, s.stamina), (1.0, 1.0, 1.0));
+        assert_eq!(s.heat, 0.0, "a new body is cool");
         assert_eq!(s.deaths, 0);
+    }
+
+    #[test]
+    fn the_sun_raises_the_core_and_the_shade_gives_it_back() {
+        // D59: heat is pulled toward the sky's exposure on its own curve.
+        let mut sun = Survival::new();
+        step_with_exposure(&mut sun, HEAT_TIME_SECONDS * 3.0, false, false, 1.0, 1.0);
+        assert!(
+            sun.heat > 0.9,
+            "full sun for three time constants left heat at {}",
+            sun.heat
+        );
+        // The shade gives it back: the same body, now in full shade, cools
+        // on the same curve.
+        step_with_exposure(&mut sun, HEAT_TIME_SECONDS * 3.0, false, false, 1.0, 0.0);
+        assert!(
+            sun.heat < 0.1,
+            "the shade did not cool the body: {}",
+            sun.heat
+        );
+    }
+
+    #[test]
+    fn a_hot_body_runs_its_thirst_faster() {
+        // D59: heat is a pressure on thirst, not a fourth death. Two bodies,
+        // identical in every way but the sky: the one in full sun above the
+        // threshold runs its thirst faster, and neither dies of heat itself.
+        let mut hot = Survival::new();
+        let mut cool = Survival::new();
+        // Three time constants of full sun: the core temperature has covered
+        // most of the way to the sky's own exposure, and the body is above
+        // the line the thirst pressure is measured against.
+        step_with_exposure(&mut hot, HEAT_TIME_SECONDS * 3.0, false, false, 1.0, 1.0);
+        step_with_exposure(&mut cool, HEAT_TIME_SECONDS * 3.0, false, false, 1.0, 0.0);
+        assert!(
+            hot.heat > HEAT_THRESHOLD,
+            "the sun did not heat the body: {}",
+            hot.heat
+        );
+        assert_eq!(cool.heat, 0.0);
+        // Run both for half the thirst curve: the hot body's thirst is
+        // measurably lower — the sun is charging it for water, and the
+        // charge is the whole of the pressure.
+        step_with_exposure(&mut hot, THIRST_SECONDS / 16.0, false, false, 1.0, 1.0);
+        step_with_exposure(&mut cool, THIRST_SECONDS / 16.0, false, false, 1.0, 0.0);
+        assert!(
+            hot.thirst < cool.thirst,
+            "the hot body's thirst was not faster: {} vs {}",
+            hot.thirst,
+            cool.thirst
+        );
+        // …and heat alone never kills: the hot body's death count is driven
+        // by thirst, the same way the cool body's would be.
+        assert_eq!(hot.deaths, 0, "heat killed on its own");
+    }
+
+    #[test]
+    fn the_control_keeps_the_body_cool_forever() {
+        // D38: --no-survival. The heat curve is a drain curve, and the
+        // control changes nothing at all.
+        let mut s = Survival::new();
+        step_with_exposure(&mut s, 100_000.0, true, true, 0.0, 1.0);
+        assert_eq!(s.heat, 0.0);
+        assert_eq!((s.hunger, s.thirst, s.stamina), (1.0, 1.0, 1.0));
     }
 
     #[test]
@@ -193,7 +324,7 @@ mod tests {
         let half = HUNGER_SECONDS / 2.0;
         // Idle for half the hunger curve, drinking as thirst runs down.
         for _ in 0..(half * 100.0) as usize {
-            s.step(0.01, false, false, 1.0);
+            s.step(0.01, false, false, 1.0, 0.0, 1.0);
             if s.thirst <= 0.0 {
                 s.drink();
             }
@@ -206,7 +337,7 @@ mod tests {
         assert_eq!(s.deaths, 0, "a watered body died");
         // And the rest of the curve empties it.
         for _ in 0..(half * 100.0) as usize + 10 {
-            s.step(0.01, false, false, 1.0);
+            s.step(0.01, false, false, 1.0, 0.0, 1.0);
             if s.thirst <= 0.0 {
                 s.drink();
             }

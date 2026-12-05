@@ -133,6 +133,7 @@ function paint(state) {
       ? `food  ${bar(state.survival.hunger)}\n` +
         `water ${bar(state.survival.thirst)}\n` +
         `wind  ${bar(state.survival.stamina)}\n` +
+        `heat  ${bar(state.survival.heat)}${state.survival.storm ? "  DUST STORM" : ""}\n` +
         `pack  ${state.survival.pack && state.survival.pack.length ? state.survival.pack.map(p => p.name + " \u00d7" + p.count).join(", ") : "empty"}` +
         `  ${state.animals} animals` +
         (state.nearest_animal ? `  nearest ${fmt(state.nearest_animal.distance, 1)}` : "") + "\n"

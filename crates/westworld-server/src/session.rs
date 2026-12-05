@@ -20,7 +20,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use westworld_core::{items, BlockId, CHUNK_W};
+use westworld_core::{is_solid, items, BlockId, CHUNK_W};
 use westworld_sim::{PlayerInput, PlayerState, Sim, Survival};
 use westworld_world::World;
 
@@ -89,6 +89,10 @@ pub struct Session {
     spawn: [f32; 3],
     /// Multiplies every drain. 0.0 is the `--no-survival` control.
     survival_scale: f32,
+    /// The weather's pressure on thirst (D59): 1.0 in fair weather, the
+    /// storm's [`crate::climate::STORM_THIRST_MULTIPLIER`] while the dust
+    /// blows. The server owns it; the client draws it.
+    weather_thirst: f32,
     /// What this body carries. The server owns the pack (D30): the client
     /// asks and is told, and decides nothing.
     inventory: Inventory,
@@ -110,6 +114,7 @@ impl Session {
             survival: Survival::new(),
             spawn,
             survival_scale,
+            weather_thirst: 1.0,
             inventory: Inventory::new(),
         };
         session.refresh_ground(world);
@@ -138,7 +143,7 @@ impl Session {
 
     /// Advance one tick: one input if there is one, and nothing at all if
     /// there is not — the body still falls.
-    pub fn tick(&mut self, world: &mut World) {
+    pub fn tick(&mut self, world: &mut World, sun: f32, storm: f32) {
         let mut input = match self.queue.pop_front() {
             Some(message) => {
                 self.last_seq = Some(message.seq);
@@ -165,15 +170,63 @@ impl Session {
         // back at its spawn with the meters reset: that reset *is* the
         // respawn, and the counter is the proof it happened.
         let moving = input.forward.abs() > 0.01 || input.strafe.abs() > 0.01;
+        // The sky's hold on this body (D59): the sun raises the core
+        // temperature, shade and the night give it back. The server owns the
+        // number — the clock's hour, the shade over the head, the weather —
+        // and the client draws it.
+        let exposure = self.sky_exposure(world, sun, storm);
         if self.survival.step(
             westworld_sim::TICK,
             input.sprint,
             moving,
             self.survival_scale,
+            exposure,
+            self.weather_thirst,
         ) {
             self.sim.teleport(self.spawn);
             self.state = self.sim.state();
         }
+    }
+
+    /// The weather's pressure on thirst (D59): 1.0 in fair weather, the
+    /// storm's multiplier while the dust blows. The server owns it.
+    pub fn set_weather_thirst(&mut self, weather_thirst: f32) {
+        self.weather_thirst = weather_thirst;
+    }
+
+    /// The sky's hold on this body, 0.0 to 1.0 (D59): the sun's share of
+    /// the hour, times the shade over the body's head, times the weather.
+    /// The server owns all three — the clock, the world's own blocks, the
+    /// storm schedule — and the client computes nothing.
+    ///
+    /// `sun` is the sun's share of the hour: 0.0 at night, rising to 1.0 at
+    /// noon and back. `storm` is the dust storm's share: 0.0 in fair
+    /// weather, [`crate::climate::STORM_EXPOSURE`] while the storm blows.
+    /// Shade is measured here, from the world's own blocks: a solid block
+    /// over the head is shade, and open sky is not.
+    pub fn sky_exposure(&self, world: &mut World, sun: f32, storm: f32) -> f32 {
+        let shade = if self.shaded(world) {
+            crate::climate::SHADE_EXPOSURE
+        } else {
+            1.0
+        };
+        (sun * shade * storm).clamp(0.0, 1.0)
+    }
+
+    /// Is there a solid block over this body's head? The world's own block
+    /// table is the authority on what is solid (D24): a roof shades, an
+    /// overhang shades, open sky does not.
+    fn shaded(&self, world: &mut World) -> bool {
+        let p = self.sim.state().position;
+        let x = p[0].floor() as i32;
+        let z = p[2].floor() as i32;
+        let head = p[1] as i32 + 2;
+        for y in head..head + 4 {
+            if is_solid(world.block_at(x, y, z)) {
+                return true;
+            }
+        }
+        false
     }
 
     /// This session's survival stats, as the server owns them.
@@ -345,7 +398,7 @@ mod tests {
     fn a_new_session_stands_on_the_ground() {
         let (mut s, mut world) = session();
         for _ in 0..180 {
-            s.tick(&mut world);
+            s.tick(&mut world, 0.0, 1.0);
         }
         assert!(s.state().grounded, "the player never landed");
     }
@@ -354,12 +407,12 @@ mod tests {
     fn an_input_moves_the_player_and_is_published_with_its_number() {
         let (mut s, mut world) = session();
         for _ in 0..120 {
-            s.tick(&mut world);
+            s.tick(&mut world, 0.0, 1.0);
         }
         let before = s.state().position;
         s.enqueue(&[input(1, 1.0)]);
         for _ in 0..60 {
-            s.tick(&mut world);
+            s.tick(&mut world, 0.0, 1.0);
         }
         let after = s.state().position;
         assert!(after[2] < before[2], "the player did not walk forward");
@@ -371,16 +424,16 @@ mod tests {
         // A retried request must not move the player twice.
         let (mut s, mut world) = session();
         for _ in 0..120 {
-            s.tick(&mut world);
+            s.tick(&mut world, 0.0, 1.0);
         }
         s.enqueue(&[input(1, 1.0)]);
-        s.tick(&mut world);
+        s.tick(&mut world, 0.0, 1.0);
         let after_one = s.state().position;
         // The same input arrives again, as a retry would.
         s.enqueue(&[input(1, 1.0)]);
         assert_eq!(s.queue_len(), 0, "the retry was queued again");
         for _ in 0..10 {
-            s.tick(&mut world);
+            s.tick(&mut world, 0.0, 1.0);
         }
         let after_retry = s.state().position;
         // The body still falls under gravity, but it does not walk again.
@@ -398,7 +451,7 @@ mod tests {
         s.enqueue(&[input(3, 1.0), input(1, 1.0), input(2, 1.0)]);
         let mut seen = Vec::new();
         for _ in 0..3 {
-            s.tick(&mut world);
+            s.tick(&mut world, 0.0, 1.0);
             seen.push(s.last_seq().unwrap());
         }
         assert_eq!(seen, vec![1, 2, 3]);
@@ -410,7 +463,7 @@ mod tests {
         let mut s = Session::new(&mut world, [8.5, 120.0, 8.5], 1.0);
         let before = s.state().position[1];
         for _ in 0..30 {
-            s.tick(&mut world);
+            s.tick(&mut world, 0.0, 1.0);
         }
         assert!(s.state().position[1] < before, "the body floated");
     }
@@ -421,13 +474,13 @@ mod tests {
         // simulates: the proof that the client's correction is what moves it.
         let (mut s, mut world) = session();
         for _ in 0..120 {
-            s.tick(&mut world);
+            s.tick(&mut world, 0.0, 1.0);
         }
         let truth = s.state().position;
         let lie = s.published(3.0).position;
         assert!((lie[0] - truth[0] - 3.0).abs() < 1e-6);
         // And the simulation is unchanged.
-        s.tick(&mut world);
+        s.tick(&mut world, 0.0, 1.0);
         assert!((s.state().position[0] - truth[0]).abs() < 0.01);
     }
 
@@ -435,7 +488,7 @@ mod tests {
     fn an_edit_rebuilds_the_ground_under_the_player() {
         let (mut s, mut world) = session();
         for _ in 0..180 {
-            s.tick(&mut world);
+            s.tick(&mut world, 0.0, 1.0);
         }
         let p = s.state().position;
         let cx = (p[0] / 16.0).floor() as i32;
@@ -448,7 +501,7 @@ mod tests {
         s.on_edit(&mut world, cx, cz);
         assert_eq!(s.sim.collider_count(), before);
         for _ in 0..60 {
-            s.tick(&mut world);
+            s.tick(&mut world, 0.0, 1.0);
         }
         assert!(
             s.state().position[1] < p[1] - 0.5,
@@ -460,7 +513,7 @@ mod tests {
     fn the_ground_follows_the_player_and_drops_what_is_far_away() {
         let (mut s, mut world) = session();
         for _ in 0..60 {
-            s.tick(&mut world);
+            s.tick(&mut world, 0.0, 1.0);
         }
         let before = s.ground.len();
         assert!(before > 0, "no ground was loaded at all");
@@ -477,7 +530,7 @@ mod tests {
     fn a_session_can_mount_and_dismount_and_says_which() {
         let (mut s, mut world) = session();
         for _ in 0..180 {
-            s.tick(&mut world);
+            s.tick(&mut world, 0.0, 1.0);
         }
         assert_eq!(s.published(0.0).mounted, None);
         s.set_mounted(Some(0));
@@ -504,8 +557,8 @@ mod tests {
         for _ in 0..600 {
             // Ten seconds of server clock, ten seconds apart in the control's
             // terms: the scale is what makes the difference measurable.
-            hungry.tick(&mut world);
-            full.tick(&mut world2);
+            hungry.tick(&mut world, 0.0, 1.0);
+            full.tick(&mut world2, 0.0, 1.0);
         }
         assert!(
             hungry.survival().thirst < full.survival().thirst,
@@ -524,7 +577,7 @@ mod tests {
         // below is a distance.
         let (mut s, mut world) = session_at_scale(10.0);
         for _ in 0..120 {
-            s.tick(&mut world);
+            s.tick(&mut world, 0.0, 1.0);
         }
         // Ten seconds of sprinting at scale 10 is a hundred seconds of it —
         // the bar is long gone.
@@ -540,7 +593,7 @@ mod tests {
             .collect();
         s.enqueue(&batch);
         for _ in 0..600 {
-            s.tick(&mut world);
+            s.tick(&mut world, 0.0, 1.0);
         }
         assert!(
             !s.survival().can_sprint(),
@@ -562,7 +615,7 @@ mod tests {
             .collect();
         s.enqueue(&batch);
         for _ in 0..60 {
-            s.tick(&mut world);
+            s.tick(&mut world, 0.0, 1.0);
         }
         let moved = (s.state().position[2] - before[2]).abs();
         assert!(
@@ -581,7 +634,7 @@ mod tests {
         let mut s = Session::new(&mut world, spawn, 1000.0);
         let mut died_at = None;
         for i in 0..600 {
-            s.tick(&mut world);
+            s.tick(&mut world, 0.0, 1.0);
             if s.survival().deaths >= 1 && died_at.is_none() {
                 died_at = Some(i);
                 break;
@@ -606,7 +659,7 @@ mod tests {
     fn drinking_puts_the_thirst_back() {
         let (mut s, mut world) = session_at_scale(1000.0);
         for _ in 0..120 {
-            s.tick(&mut world);
+            s.tick(&mut world, 0.0, 1.0);
         }
         let before = s.survival().thirst;
         assert!(before < 1.0);
@@ -626,18 +679,18 @@ mod tests {
         let mut world = World::new(DEFAULT_SEED);
         let mut s = Session::new(&mut world, [34.5, 65.0, 50.5], 1.0);
         for _ in 0..180 {
-            s.tick(&mut world);
+            s.tick(&mut world, 0.0, 1.0);
         }
         s.set_mounted(Some(0));
         for _ in 0..120 {
-            s.tick(&mut world);
+            s.tick(&mut world, 0.0, 1.0);
         }
         let before = s.state().position;
         // One input a tick, as a client sends them.
         let batch: Vec<InputMessage> = (1..=60).map(|seq| input(seq, 1.0)).collect();
         s.enqueue(&batch);
         for _ in 0..60 {
-            s.tick(&mut world);
+            s.tick(&mut world, 0.0, 1.0);
         }
         let after = s.state().position;
         let moved = (after[2] - before[2]).abs();
@@ -645,5 +698,131 @@ mod tests {
             moved > 4.5,
             "the mounted session moved {moved} blocks in a second, which is a walk"
         );
+    }
+
+    /// Clear the four cells over a body's head, so "open sky" is a fact the
+    /// test establishes rather than a property of wherever the spawn
+    /// happened to be.
+    fn open_the_sky(world: &mut World, s: &Session) {
+        let p = s.state().position;
+        let (x, z) = (p[0].floor() as i32, p[2].floor() as i32);
+        let head = p[1] as i32 + 2;
+        for y in head..head + 4 {
+            world.apply_edit(x, y, z, 0);
+        }
+    }
+
+    /// Roof the head with a plank: a solid block over the head is shade, and
+    /// the world's own block table is what says a plank is solid (D24).
+    fn roof_the_head(world: &mut World, s: &Session) {
+        let p = s.state().position;
+        let (x, z) = (p[0].floor() as i32, p[2].floor() as i32);
+        let head = p[1] as i32 + 2;
+        world.apply_edit(x, head + 1, z, 12);
+    }
+
+    #[test]
+    fn the_open_sky_heats_a_body_and_a_roof_shades_it() {
+        // D59: the sun's hold on a body is measured from the world's own
+        // blocks. Two bodies, the same sun, the same weather; one stands in
+        // the open and one under a roof.
+        let (mut open, mut open_world) = session_at_scale(100.0);
+        let (mut shaded, mut shaded_world) = session_at_scale(100.0);
+        for _ in 0..120 {
+            open.tick(&mut open_world, 0.0, 1.0);
+            shaded.tick(&mut shaded_world, 0.0, 1.0);
+        }
+        open_the_sky(&mut open_world, &open);
+        roof_the_head(&mut shaded_world, &shaded);
+        // Noon, fair weather: the sun's share is 1.0.
+        for _ in 0..300 {
+            open.tick(&mut open_world, 1.0, 1.0);
+            shaded.tick(&mut shaded_world, 1.0, 1.0);
+        }
+        assert!(
+            open.survival().heat > westworld_sim::HEAT_THRESHOLD,
+            "five seconds of noon in the open left heat at {}",
+            open.survival().heat
+        );
+        assert!(
+            shaded.survival().heat < open.survival().heat / 2.0,
+            "the roof did not shade the body: {} against {}",
+            shaded.survival().heat,
+            open.survival().heat
+        );
+        // And the shade is not nothing: it is the reflected light the body
+        // still feels, so a shaded body in the noon sun is warmer than a
+        // body at night.
+        assert!(
+            shaded.survival().heat > 0.0,
+            "shade was measured as no sun at all"
+        );
+    }
+
+    #[test]
+    fn the_storm_takes_the_sun_away() {
+        // D59: dust blocks the sun. The same body, the same hour, fair
+        // weather against the storm's share of the exposure.
+        let (mut fair, mut fair_world) = session_at_scale(100.0);
+        let (mut storming, mut storming_world) = session_at_scale(100.0);
+        for _ in 0..120 {
+            fair.tick(&mut fair_world, 0.0, 1.0);
+            storming.tick(&mut storming_world, 0.0, 1.0);
+        }
+        open_the_sky(&mut fair_world, &fair);
+        open_the_sky(&mut storming_world, &storming);
+        for _ in 0..300 {
+            fair.tick(&mut fair_world, 1.0, 1.0);
+            storming.tick(&mut storming_world, 1.0, crate::climate::STORM_EXPOSURE);
+        }
+        assert!(
+            storming.survival().heat < fair.survival().heat,
+            "the storm did not block the sun: {} against {}",
+            storming.survival().heat,
+            fair.survival().heat
+        );
+    }
+
+    #[test]
+    fn the_weathers_pressure_on_thirst_is_the_servers() {
+        // D59: the storm's dry air runs a body's thirst faster, and the
+        // server is what sets it. Two identical bodies, both at night so
+        // that heat's own pressure is off both of them; only the weather
+        // differs.
+        let (mut fair, mut fair_world) = session_at_scale(100.0);
+        let (mut storming, mut storming_world) = session_at_scale(100.0);
+        for _ in 0..120 {
+            fair.tick(&mut fair_world, 0.0, 1.0);
+            storming.tick(&mut storming_world, 0.0, 1.0);
+        }
+        storming.set_weather_thirst(crate::climate::STORM_THIRST_MULTIPLIER);
+        for _ in 0..120 {
+            fair.tick(&mut fair_world, 0.0, 1.0);
+            storming.tick(&mut storming_world, 0.0, 1.0);
+        }
+        assert_eq!(fair.survival().heat, 0.0, "the night heated a body");
+        assert_eq!(storming.survival().heat, 0.0, "the night heated a body");
+        assert!(
+            storming.survival().thirst < fair.survival().thirst,
+            "the storm's dry air did not dry the body: {} against {}",
+            storming.survival().thirst,
+            fair.survival().thirst
+        );
+    }
+
+    #[test]
+    fn the_no_survival_control_keeps_a_body_cool_in_full_sun() {
+        // D38: --no-survival is the control for every proof that measures
+        // these stats, and heat is one of them. Noon, open sky, scale 0.
+        let (mut s, mut world) = session_at_scale(0.0);
+        for _ in 0..120 {
+            s.tick(&mut world, 0.0, 1.0);
+        }
+        open_the_sky(&mut world, &s);
+        for _ in 0..600 {
+            s.tick(&mut world, 1.0, 1.0);
+        }
+        assert_eq!(s.survival().heat, 0.0, "the control's body was heated");
+        assert_eq!(s.survival().thirst, 1.0, "the control's body was dried");
     }
 }

@@ -42,6 +42,7 @@
 //! reported as a hole.
 
 mod animals;
+mod climate;
 mod clock;
 mod horses;
 mod inventory;
@@ -65,6 +66,7 @@ use westworld_core::{block_def, block_table_json, EditRecord, CHUNK_H, CHUNK_W};
 use westworld_world::World;
 
 use animals::Herd;
+use climate::Climate;
 use clock::Clock;
 use horses::Horses;
 use npc::Npc;
@@ -344,8 +346,22 @@ async fn main() {
                 .lock()
                 .expect("the sessions lock is not poisoned");
             let mut world = ticker.world.lock().expect("the world lock is not poisoned");
+            // The west's climate, read off the clock (D59): the sun's share
+            // of the hour, the storm's share of the day. The server owns
+            // both, and every body in the country feels the same sky.
+            let climate = Climate::new(
+                ticker
+                    .clock
+                    .lock()
+                    .expect("the clock lock is not poisoned")
+                    .hour(),
+            );
+            let sun = climate.sun();
+            let storm = climate.storm_exposure();
+            let weather_thirst = climate.thirst_multiplier();
             for session in sessions.values_mut() {
-                session.tick(&mut world);
+                session.set_weather_thirst(weather_thirst);
+                session.tick(&mut world, sun, storm);
             }
             // A ridden horse goes where its rider is: the horse *is* the
             // rider's body, published for everybody else to draw.
@@ -416,9 +432,18 @@ async fn main() {
         } else if survival_scale != 1.0 {
             format!("scale {survival_scale} (--survival-scale)")
         } else {
-            "on: hunger, thirst and stamina run on the server's clock".to_string()
+            "on: hunger, thirst, stamina and heat run on the server's clock".to_string()
         }
     });
+    println!(
+        "  climate      sun {:.2} of the hour, dust storm {}",
+        Climate::new(start_hour).sun(),
+        if Climate::new(start_hour).storming() {
+            "blowing"
+        } else {
+            "not blowing"
+        }
+    );
     println!(
         "  clock        {} now, a day is {:.0} real seconds",
         clock_label(&state),
@@ -536,7 +561,10 @@ async fn join(State(state): State<Arc<AppState>>) -> Response {
         // spend its first second being corrected for a fall the server had
         // already finished (D30).
         for _ in 0..SETTLE_TICKS {
-            session.tick(&mut world);
+            // The settle ticks run the body's needs with the sky the server
+            // owns: a body that settles into the ground should not also
+            // settle into a thirst curve it never felt (D59).
+            session.tick(&mut world, 0.0, 1.0);
         }
         let position = session.published(0.0).position;
         sessions.insert(id.clone(), session);
@@ -874,15 +902,29 @@ async fn survival(State(state): State<Arc<AppState>>, Query(q): Query<SurvivalQu
     };
     let s = session.survival();
     let pack = session.inventory().published();
+    // The west's climate, read off the clock (D59): the sun's share of the
+    // hour, whether the dust storm is blowing, and the thirst multiplier the
+    // weather pays. The server owns all of it; the client draws it.
+    let climate = Climate::new(
+        state
+            .clock
+            .lock()
+            .expect("the clock lock is not poisoned")
+            .hour(),
+    );
     (
         [(header::CONTENT_TYPE, "application/json")],
         serde_json::json!({
             "hunger": s.hunger,
             "thirst": s.thirst,
             "stamina": s.stamina,
+            "heat": s.heat,
             "deaths": s.deaths,
             "scale": state.survival_scale,
             "pack": pack,
+            "sun": climate.sun(),
+            "storm": climate.storming(),
+            "thirst_multiplier": climate.thirst_multiplier(),
         })
         .to_string(),
     )

@@ -210,7 +210,7 @@ impl Animal {
             sprint: false,
             yaw: self.yaw,
         }]);
-        self.session.tick(world);
+        self.session.tick(world, 0.0, 1.0);
         let p = self.position();
         let moved = [
             p[0] - self.last[0],
