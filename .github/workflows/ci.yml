@@ -1,0 +1,143 @@
+# CI — the repo's own proofs, run on every push and every pull request.
+#
+# This is the CI half of Phase 0's "the full loop runs headless in CI" box:
+# the same commands a session runs locally, in the same order, with the same
+# tools — rustfmt, clippy (-D warnings), the workspace tests, the release
+# server, the wasm client, asset-gen's art-direction checks, and every
+# browser proof under tools/proofs/ in a headless Chromium (Playwright).
+#
+# The proof pictures this produces are uploaded as an artifact so a human
+# can review what the game drew, even though nobody watched it run.
+#
+# Pinned on purpose:
+#   * the Rust toolchain comes from rust-toolchain.toml (1.95.0) — nothing
+#     here picks a toolchain of its own;
+#   * wasm-bindgen-cli is pinned to the same version as the wasm-bindgen
+#     crate in Cargo.lock, read from the lockfile at run time so the two
+#     can never drift apart silently;
+#   * playwright is pinned to the version the proofs were developed against.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: ["**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  PLAYWRIGHT_VERSION: "1.60.0"
+
+jobs:
+  ci:
+    name: build, test, prove
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Cache cargo registry and build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ci-cargo-${{ runner.os }}-${{ hashFiles('**/Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: ci-cargo-${{ runner.os }}-
+
+      - name: Install wasm-bindgen-cli (pinned to the Cargo.lock version)
+        run: |
+          wb_version=$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock \
+            | sed -n 's/^version = "\(.*\)"$/\1/p' | head -1)
+          test -n "$wb_version" || { echo "wasm-bindgen not found in Cargo.lock" >&2; exit 1; }
+          echo "wasm-bindgen-cli $wb_version"
+          mkdir -p "$HOME/.local/bin"
+          curl -fsSL \
+            "https://github.com/rustwasm/wasm-bindgen/releases/download/${wb_version}/wasm-bindgen-${wb_version}-x86_64-unknown-linux-musl.tar.gz" \
+            | tar -xz -C "$HOME/.local/bin" --strip-components=1 \
+              "wasm-bindgen-${wb_version}-x86_64-unknown-linux-musl/wasm-bindgen"
+          "$HOME/.local/bin/wasm-bindgen" --version
+
+      - name: rustfmt
+        run: cargo fmt --all -- --check
+
+      - name: clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: tests
+        run: cargo test --workspace
+
+      - name: release server
+        run: cargo build --release
+
+      - name: wasm client
+        run: tools/build-wasm.sh
+
+      - name: asset-gen art-direction checks
+        run: cargo run --release -p asset-gen -- check
+
+      - name: Install Playwright Chromium
+        run: |
+          python3 -m pip install "playwright==${PLAYWRIGHT_VERSION}"
+          python3 -m playwright install --with-deps chromium
+
+      # Every proof starts its own server on its own port and refuses to run
+      # against one it did not start, so they run sequentially and cannot
+      # answer for each other. Each is its own step so a failure names itself.
+      - name: proof — town (four cameras, each with its --no-town control)
+        run: tools/proofs/town.sh
+
+      - name: proof — horse (walk to the rail, mount, gallop, dismount)
+        run: tools/proofs/horse.sh
+
+      - name: proof — npc (the townsman keeps his schedule)
+        run: tools/proofs/npc.sh
+
+      - name: proof — mouse (lock, look, break, place)
+        run: tools/proofs/mouse.sh
+
+      - name: proof — players (a second tab draws the first one's body)
+        run: tools/proofs/players.sh
+
+      - name: proof — audio (every sound decodes and plays)
+        run: tools/proofs/audio.sh
+
+      - name: proof — edits (break, place, survive a restart)
+        run: python3 tools/proofs/edits.py
+
+      - name: proof — predict (reconciliation against a lying server)
+        run: python3 tools/proofs/predict.py
+
+      - name: proof — foundation (the first frame, in a browser)
+        run: |
+          ./target/release/westworld-server --port 8099 \
+            >/tmp/westworld-8099.log 2>&1 &
+          server_pid=$!
+          for _ in $(seq 1 100); do
+            curl -fsS http://localhost:8099/players >/dev/null 2>&1 && break
+            kill -0 "$server_pid" 2>/dev/null || { cat /tmp/westworld-8099.log >&2; exit 1; }
+            sleep 0.1
+          done
+          python3 tools/proofs/foundation.py --url http://localhost:8099 \
+            --out docs/proofs/foundation-mesa.png
+          kill "$server_pid" 2>/dev/null || true
+
+      - name: Upload the proof pictures
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: proof-pictures
+          path: docs/proofs/*.png
+          if-no-files-found: error
