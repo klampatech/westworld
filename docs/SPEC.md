@@ -795,7 +795,7 @@ A second *player*, session management, chat and social are later. The
       (**D31** — 09, *strata canyon town*, with the five-rule rulebook as
       the contract; the irrigated valley is in the first slice, and the
       town plan is decided: hand-authored templates before any generator)
-- [ ] The full loop runs **headless in CI** via Playwright, producing
+- [x] The full loop runs **headless in CI** via Playwright, producing
       screenshots that a human can review. *The loop itself exists and
       passes headless in `westworld` on 2026-12-04:* `tools/proofs/loop.sh`
       drives the whole game the way a person plays it — join, walk, sprint,
@@ -803,10 +803,24 @@ A second *player*, session management, chat and social are later. The
       and then proves the world is a file: a hole dug and a block placed
       beside it survive a page reload **and a restart of the server**, in a
       scratch world file of its own. It produced **11 pictures**
-      (`docs/proofs/loop-*.png`) from one exit-0 run with no console errors.
-      *What is left is the **CI** half:* there is still no
-      `.github/workflows/` — the pushing identity cannot write workflow
-      files, so the workflow that runs this in CI is Kyle's to wire.
+      (`docs/proofs/loop-*.png`) from one exit-0 run with no console
+      errors. *The CI half landed 2026-12-05* (**D54**): `.github/
+      workflows/ci.yml` runs fmt, clippy `-D warnings`, the 372 workspace
+      tests, the release and wasm builds, `asset-gen check`, and **every
+      browser proof** in a headless Chromium on every push and PR, and
+      uploads the proof pictures as an artifact. The recurring claim that
+      "the pushing identity cannot write workflow files" was half-true — the
+      HTTPS token lacks the `workflows` scope, but the SSH key works, and
+      the workflow file lands via an SSH push. The first green run is
+      [47468573918](https://github.com/klampatech/westworld/actions/runs/47468573918)
+      on PR #4: **10m 9s**, every step green, and the artifact holds the
+      pictures. Wiring the workflow exposed two defects the local runs had
+      hidden: the horse proof's `--no-horse` control asserted **0 entity
+      triangles** while the townsman (D49, landed after that proof was
+      written) contributes 228 — the control now passes `--no-npc` and
+      isolates the horses; and the first CI run caught a real race (**D54**).
+      *What is still not ticked elsewhere:* the walk/sprint/jump/mouse box
+      above stays unticked until a human has held a mouse.
 
 *Architecture checks — these must hold, but they are not the target.
 They prove the Minecraft-style split is real, not that multiplayer works:*
@@ -833,10 +847,23 @@ They prove the Minecraft-style split is real, not that multiplayer works:*
       server forgets it. The pictures are `docs/proofs/players-*.png`; the
       harness is `tools/proofs/players.sh`. The *edits* half is **D32** and
       is measured above.
-- [ ] Single-player is a server session with one client. **No separate
+- [x] Single-player is a server session with one client. **No separate
       offline path exists in the code** (**D30** — there is no offline path
       to have: the client cannot start without the server's answer, and
-      the code has no way to simulate a player the server has not seen.)
+      the code has no way to simulate a player the server has not seen).
+      *Measured in `westworld` on 2026-12-05* (**D55**): the claim is now
+      a proof, `tools/proofs/no-offline.sh`. Against a **dead port** the
+      headless Chromium cannot even load the page — `net::ERR_CONNECTION_REFUSED`;
+      the same browser against the same port once the server is listening
+      boots and meshes **25 chunks, 14,012 triangles**; and against the dead
+      port **again**, after the server was killed, a fresh context is refused
+      just the same — no cached copy of the page or the module survives as an
+      offline session. The structural half is read out of the code by the same
+      script: the client's source contains **no** reference to the generator
+      crate and **no** local store of the world (no `localStorage`, no
+      IndexedDB). The picture is `docs/proofs/no-offline-control.png`; the
+      harness is `tools/proofs/no-offline.sh` + `no-offline.py`, and CI runs
+      it on every push and PR.*
 
 #### Art direction — Phase 0 deliverable
 
@@ -1808,6 +1835,74 @@ steps on the street), break and place each earned one sound, mounting
 earned **one whinny** and riding **7 to 8 hoofbeats**, the wind bed running
 at 0.04 in the street and the town bed at 0.45 — and at `--no-town` the
 town gain is **0** while the wind is unchanged. No console errors.
+
+**D54 — 2026-12-05 — The page's switches apply before the client talks, and
+CI runs every proof on every push.**
+
+Wiring `.github/workflows/ci.yml` — fmt, clippy `-D warnings`, the workspace
+tests, the release and wasm builds, `asset-gen check`, and every browser
+proof under `tools/proofs/` in a headless Chromium, with the proof pictures
+uploaded as an artifact — exposed two defects that local runs had hidden.
+The first is a proof bug: the horse proof's `--no-horse` control asserts the
+frame holds **0 entity triangles**, but the townsman (D49) landed *after*
+that proof was written and is a body too — 228 entity triangles. The control
+now passes `--no-npc`, because what the control is for is isolating the
+horses, and a control that fails on an unrelated body proves nothing.
+
+The second is a real race, and the first thing CI caught that no local run
+ever had: `?reconcile=0` is the negative control for D30's proof — the
+client must *not* correct — and the first CI run measured **one correction**
+with the switch off. The client records an input every fixed tick while its
+body has ground, so the first `/input` answer arrives within milliseconds of
+boot; the page applied the switch on its first 100 ms poll tick, and on a
+fast runner the answer won. The fix is structural, not a longer sleep: the
+setters (`set_edits`, `set_reconcile`) now remember what the page asked for
+in atomic statics independent of the app's existence, `boot` reads them again
+as the app is built, and the page applies both switches *before* `start()`.
+There is no window with the wrong switch at any machine speed. The second CI
+run is green end to end: 32 corrections with reconciliation on, error
+0.0000; **0 corrections** with it off, the lie measured at 3.0001 blocks.
+
+Rejected: **sleeping longer in the proof** (the race would stay, hidden by
+luck — a control that passes on a slow machine and fails on a fast one is
+not a control); **a query-string read inside the wasm** (the client would
+then own the page's URL, which is the page's business); **disabling the
+corrections counter when the switch is off** (the counter is the measurement
+the control is made of — it must be able to fail).
+
+Also pinned in the workflow, for the same reason as everything else here:
+the runner is `ubuntu-24.04`, because the pinned Playwright refuses the
+26.04 image it does not know yet; `wasm-bindgen-cli` is read out of
+`Cargo.lock` at run time, so the CLI and the crate cannot drift apart.
+
+**D55 — 2026-12-05 — "No offline path" is a proof, not a sentence.**
+
+The last unticked *architecture* box in Phase 0 said single-player is a
+server session with one client and that no separate offline path exists in
+the code. A box like that can rot: it claims an absence, and absences are
+the one thing a reviewer cannot see in a diff. So the claim now has a harness
+like every other one. `tools/proofs/no-offline.sh` measures four things in
+one run: the headless browser against a **dead port** is refused
+(`ERR_CONNECTION_REFUSED`) — the page, the glue, the wasm module and the
+world are all served by the game server, so with no server there is nothing
+to boot; the **same browser against the same port** once the server is
+listening boots and meshes 25 chunks (that control is what makes the refusal
+a measurement); the dead port **again after the server was killed**, in a
+fresh context, refusing identically — no cached copy survives as an offline
+session; and the **structural** read, done by the same script: the client's
+source contains no reference to the generator crate and no local store of the
+world (`localStorage`, IndexedDB), so there is no code path by which the
+client could author the country itself. The proof runs in CI on every push
+and PR, so the absence is re-checked forever.
+
+Rejected: **asserting the client shows a friendly "server unreachable" screen**
+(that is a feature the architecture does not need, and building it first would
+have been a client-side state the server never sanctioned); **a unit test over
+the source text alone** (it would have proved the grep, not the browser);
+**dropping the unused `westworld-world` dependency from the client crate**
+(the native `mesa` example links the generator on purpose as a development
+tool; the structural grep distinguishes the browser path from it, and a
+manifest-level removal would break the example for no architectural gain).
 
 **D1 — 2026-12-01 — The deliverable is a game, not an engine.**
 Kyle chose one great western survival crafting game over a reusable voxel

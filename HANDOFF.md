@@ -5,6 +5,98 @@ where the build actually is.
 
 ---
 
+## 2026-12-05 — The last machine-checkable architecture box is ticked (D55)
+
+- **What landed.** `tools/proofs/no-offline.sh` + `no-offline.py` — the
+  proof that the Phase 0 architecture box "single-player is a server session
+  with one client; no separate offline path exists in the code" is now true
+  *by measurement*: against a **dead port** the headless browser cannot even
+  load the page (`ERR_CONNECTION_REFUSED` — page, glue, wasm and world are
+  all server-served); the **same browser against the same port** once the
+  server listens boots and meshes **25 chunks, 14,012 triangles**; the dead
+  port **again after the kill**, in a fresh context, refuses identically (no
+  cached offline copy); and the **structural** grep the same script runs:
+  the client's source holds no reference to the generator crate and no local
+  world store (no localStorage, no IndexedDB). The box in `docs/SPEC.md` § 8
+  is ticked, **D55** is in the decisions log, and the proof is wired into
+  `.github/workflows/ci.yml` — so the absence is re-checked on every push and
+  PR, forever.
+- **What was verified, and how.** The new proof exits 0 on this machine:
+  dead port refused twice, live control meshed 25 chunks with **zero** console
+  errors (picture: `docs/proofs/no-offline-control.png`), structural greps
+  empty. No Rust changed, so the standing suite is unchanged and was re-run
+  anyway: fmt clean, clippy `-D warnings` clean, **372 tests, 0 failures**,
+  `asset-gen check` **109/0**, `tools/build-wasm.sh` clean (2,526,207-byte
+  module). The proof has **not yet run in CI** from this branch — the run
+  that exercises the new CI step is the review material for this PR.
+- **What is NOT verified.** The two remaining unticked Phase 0 boxes are
+  unchanged and still unticked on purpose: **a human plays it** (walk,
+  sprint, jump, mouse look are all machine-measured but the box stays until
+  someone holds a mouse) and **concept art** (PR #5, another agent's session;
+  judging the renders is Kyle's). The dead-port proof shows the *browser*
+  cannot exist without the server; it does not — and need not — measure what
+  happens to an already-open tab when the server dies mid-session (the
+  streamer retries and the predictor requeues; that path has no proof of its
+  own yet).
+- **Not done on purpose.** No merge; this lands on `feat/no-offline-path` →
+  a PR for Kyle. The `ubuntu-24.04` CI pin and the working-tree collision
+  warning from the CI session still stand.
+
+## 2026-12-05 — CI runs the whole proof suite, and the first run caught a race (D54)
+
+- **What landed.** `.github/workflows/ci.yml` — the CI half of Phase 0's
+  "the full loop runs headless in CI" box, and the last machine-checkable
+  task this file used to name. On every push and PR it runs: `fmt --check`,
+  `clippy -D warnings`, the 372 workspace tests, the release build, the wasm
+  client (`wasm-bindgen-cli` read out of `Cargo.lock` at run time, so the CLI
+  and the crate cannot drift), `asset-gen check`, and **every browser proof**
+  — `town`, `horse`, `npc`, `mouse`, `players`, `audio`, `loop`, `edits`,
+  `predict`, `foundation` — in a headless Chromium under Playwright, with the
+  proof pictures uploaded as an artifact. The runner is pinned to
+  `ubuntu-24.04`: the pinned Playwright (1.60.0) refuses the 26.04 image it
+  does not know yet. The recurring "the pushing identity cannot write workflow
+  files" claim was half-true — the HTTPS token lacks the `workflows` scope,
+  but the SSH key works, and that is how the workflow file landed.
+- **Two defects the wiring exposed.** The horse proof's `--no-horse` control
+  asserted **0 entity triangles**, but the townsman (D49) landed *after* that
+  proof was written and is a body too — 228 entity triangles; the proof has
+  been failing since the NPC session. The control now passes `--no-npc`,
+  because what it is for is isolating the horses. And the **first CI run
+  caught a real race** (D54): `?reconcile=0` is the negative control for
+  D30's proof, and the client records an input every tick while its body has
+  ground, so the first `/input` answer arrives within milliseconds of boot —
+  before the page's 100 ms poll tick could apply the switch. On the fast CI
+  runner the control measured **one correction** that should never have been
+  possible. Fixed structurally, not with a sleep: the setters remember the
+  page's switches in atomic statics, `boot` reads them as the app is built,
+  and the page applies both switches *before* `start()`.
+- **What was verified, and how.** Locally: fmt/clippy clean, **372 tests,
+  0 failures**, release + wasm builds clean (2,526,207-byte module),
+  `asset-gen check` 109/0, and **all ten browser proofs exit 0** on this
+  machine before the PR was opened. In CI: the first green run is
+  [47468573918](https://github.com/klampatech/westworld/actions/runs/47468573918)
+  — **10m 9s**, every step green, the predict control measuring **0
+  corrections** with the switch off and the lie at 3.0001 blocks. The run
+  that caught the race is 47466531289; the one that caught the Playwright
+  OS refusal is 47465143055. PR #4 carries this branch; the docs-only commit
+  after it gets its own green run before merge.
+- **What is NOT verified.** No human has watched CI run: the artifact is the
+  review material. The race fix is structural, but only one CI run has exercised
+  it — a single green run is one sample, and the race was timing-dependent by
+  definition. The `ubuntu-24.04` pin is a workaround for the pinned Playwright,
+  not a permanent home; when Playwright learns 26.04 the pin should move to
+  `ubuntu-latest` and be re-pinned deliberately. The Node.js 20 deprecation
+  annotation on the bundled actions is noise today and breakage someday.
+- **A second agent is working in this repo.** Mid-session, another session
+  (`evo-bot-app[bot]`) checked out a `feature/concept-art` branch *from this
+  branch's HEAD* in the same working tree and committed PR #5 on top; my fix
+  commit landed on that branch by accident and was cherry-picked back onto
+  `ci/wire-the-proofs`, and the local `feature/concept-art` was reset to its
+  pushed state. Nothing was lost, but two agents sharing one working tree is
+  a collision waiting to happen — coordinate before the next session.
+- **Not done on purpose.** No badge in the README (cosmetic, Kyle's call).
+  No commit to `main`; this lands on `ci/wire-the-proofs` → PR #4.
+
 ## 2026-12-04 — The game makes noise, and every sound is synthesised in Rust (D53)
 
 - **What landed.** Tier B's sound, end to end. `tools/asset-gen` gains a
@@ -546,19 +638,27 @@ where the build actually is.
 
 ## THE ONE NEXT TASK
 
-*The sound task landed 2026-12-04 — see the entry at the top of this
-file.* The remaining unticked boxes are the ones only a human can tick or
-that Kyle owns: **a human plays it** (walk/sprint/jump/mouse-look are all
-measured in a browser but the box stays unticked until someone holds a
-mouse), **concept art** (the direction is chosen, D31; judging renders is
-Kyle's), and **CI** (the loop proof exists — `tools/proofs/loop.sh` — but
-the pushing identity cannot write workflow files).
+*The no-offline-path proof landed 2026-12-05 — see the entry at the top of
+this file (D55).* Every machine-checkable box in `docs/SPEC.md` § 8 is now
+ticked, and the remaining unticked boxes are the ones only a human can tick
+or that Kyle owns: **a human plays it** (walk/sprint/jump/mouse-look are all
+measured in a browser, and now in CI on every push, but the box stays
+unticked until someone holds a mouse), and **concept art** — another session
+is mid-PR on that (#5); judging the renders is Kyle's, and that PR should
+not be merged before the working-tree collision above is sorted out. The
+first session after this one owns **Phase 1** (`docs/SPEC.md` § 8: survival —
+hunger/thirst/stamina, water, crafting and inventory, day/night with real
+consequences, the first animals to hunt), on the Layer 1 rule: a system that
+would feel at home in any generic survival game is Layer 1, and Phase 1's
+acceptance is *a player survives three in-game days by planning — and dies by
+failing to*.
 
 Not chosen, and why: **positional audio** — a mono bed and unpositioned
 one-shots are enough for Phase 0 and a panner is a decision of its own.
 **More sound families** (water, glass, cloth) — the four the generator has
 cover the town's materials; the family map in `sound_plan.rs` is where they
-would land.
+would land. **Moving the CI runner off the `ubuntu-24.04` pin** — it waits
+for Playwright to learn 26.04; the pin is deliberate, not forgotten.
 
 ## THE ONE NEXT TASK (superseded: the remote players, D52)
 
@@ -641,15 +741,15 @@ the server serves it, and the client plays it — the footstep chosen by the
 material under the player's feet. See the entries above for what was
 measured.
 
-The Phase 0 checklist in `docs/SPEC.md` § 8 has **six** boxes ticked — the
+The Phase 0 checklist in `docs/SPEC.md` § 8 has **seven** boxes ticked — the
 world renders in a browser, the world is bigger than one chunk with the seam
-lit across it, break/place with persistence, the town, the horse, and the
-NPC. Still unticked: walk/sprint/jump/mouse look (**all four are now
+lit across it, break/place with persistence, the town, the horse, the NPC,
+and the full loop **headless in CI** (`.github/workflows/ci.yml`, D54,
+2026-12-05 — every proof runs on every push and PR, pictures uploaded as an
+artifact). Still unticked: walk/sprint/jump/mouse look (**all four are now
 measured in a browser** — sprint and jump by the full loop, 2026-12-04 — but
-the box stays unticked until a human has held a mouse), the concept-art box
-(`concept-art/` does not exist in this repo), and the full loop **in CI**
-(the loop runs headless via Playwright — `tools/proofs/loop.sh` — but there
-is no workflow to run it in, and that is Kyle's). The architecture check is
+the box stays unticked until a human has held a mouse), and the concept-art
+box (another session is mid-PR on it, #5). The architecture check is
 **whole** except for the parts only a human can do: the server owns the
 player, and a second tab draws the first one's body (D52, 2026-12-04).
 

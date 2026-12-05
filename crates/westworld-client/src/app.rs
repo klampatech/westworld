@@ -7,6 +7,7 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::atomic::AtomicBool;
 
 use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
@@ -39,6 +40,20 @@ type FrameLoop = Rc<RefCell<Option<Closure<dyn FnMut(f64)>>>>;
 thread_local! {
     static APP: RefCell<Option<Rc<RefCell<App>>>> = const { RefCell::new(None) };
 }
+
+/// What the page asked for, remembered independently of the app's existence.
+///
+/// `?edit=0` and `?reconcile=0` are applied by the page, and the page can
+/// only apply them once the client exists — but the client starts talking to
+/// the server the moment it boots, and on a fast machine the first `/input`
+/// answer arrives before the page has run a single poll tick. A correction
+/// that slipped in before the switch landed is a correction the negative
+/// control cannot have (D30's proof measured exactly that in CI: one
+/// correction with `?reconcile=0`). So the setters record the wanted value
+/// here as well, and `boot` reads it again when the app is built: the switch
+/// applies whether the page sets it before or after `start`.
+static EDITS_WANTED: AtomicBool = AtomicBool::new(true);
+static RECONCILE_WANTED: AtomicBool = AtomicBool::new(true);
 
 struct App {
     game: Game,
@@ -255,12 +270,16 @@ async fn boot(canvas: HtmlCanvasElement, _canvas_id: &str) -> Result<(), JsValue
         client,
         revision: 0,
         last_poll: 0.0,
-        edits_enabled: true,
+        edits_enabled: EDITS_WANTED.load(std::sync::atomic::Ordering::Relaxed),
         hotbar,
         selected: 0,
         target: None,
         last_refusal: String::new(),
-        predictor: Predictor::new(),
+        predictor: {
+            let mut predictor = Predictor::new();
+            predictor.reconcile = RECONCILE_WANTED.load(std::sync::atomic::Ordering::Relaxed);
+            predictor
+        },
         input_in_flight: false,
         input_batches: 0,
         last_entities: 0.0,
@@ -1037,6 +1056,7 @@ pub fn select_slot(slot: usize) {
 /// proof capture cannot change the world it measures (D38).
 #[wasm_bindgen]
 pub fn set_edits(enabled: bool) {
+    EDITS_WANTED.store(enabled, std::sync::atomic::Ordering::Relaxed);
     APP.with(|slot| {
         if let Some(app) = slot.borrow().clone() {
             app.borrow_mut().edits_enabled = enabled;
@@ -1049,6 +1069,7 @@ pub fn set_edits(enabled: bool) {
 /// what moves the body when the server's answer disagrees (D30).
 #[wasm_bindgen]
 pub fn set_reconcile(enabled: bool) {
+    RECONCILE_WANTED.store(enabled, std::sync::atomic::Ordering::Relaxed);
     APP.with(|slot| {
         if let Some(app) = slot.borrow().clone() {
             app.borrow_mut().predictor.reconcile = enabled;
