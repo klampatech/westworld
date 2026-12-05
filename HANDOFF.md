@@ -5,6 +5,53 @@ where the build actually is.
 
 ---
 
+## 2026-12-04 — A second tab draws the first one's body (D52)
+
+- **What landed.** The § 8 architecture check's other half, and it is now
+  **ticked**. `/players` publishes each player's heading and the horse it
+  rides as well as its position; the client polls it four times a second,
+  drops its own id, and draws every other body through the same
+  model-and-atlas path the horses and the townsman use (D30's rule a fourth
+  time). The model is **generated**: `tools/asset-gen` derives
+  `assets/models/player.json` — the townsman's standing skeleton in the
+  rider's clothes — because the rider is a seated figure rooted at the
+  saddle and the server publishes a player's feet. A mounted player is
+  drawn once, as the horse's rider; a body that has gone is not drawn
+  (D43). The drawn position chases the publication carried forward by its
+  velocity **for as long as the publication is old** — the first version
+  extrapolated unconditionally and drew a stopped body half a block past
+  where the server said it stood, which a native test now forbids.
+- **What was verified, and how.** `cargo test --workspace` — **354 tests, 0
+  failures** (was 341); clippy `-D warnings` and `fmt --check` clean;
+  `cargo build --release` and `tools/build-wasm.sh` clean (a 2,455,865-byte
+  module). In a headless Chromium at 1280x720 against a server started
+  `--no-world --spawn 34,27 --no-horse --no-npc` — no horse and no townsman,
+  so the only body the frame can hold is the other player's: the walker held
+  `W` for 2.5 s and stood **8.49 blocks** down the street; the observer's
+  frame went from **0 entity triangles** to **228** (19 parts x 6 quads x 2
+  triangles) and the two pictures from the same camera differ by **3,958
+  pixels**; each tab drew exactly one body and **neither drew its own**;
+  closing the walker's tab took the body away (**0 players, 0 entity
+  triangles**). No console errors. Pictures:
+  `docs/proofs/players-with-a-second-tab.png` and
+  `docs/proofs/players-one-tab.png`; harness: `tools/proofs/players.sh` +
+  `players.py`.
+- **What is NOT verified.** No human has seen two tabs side by side: the
+  proof is two pictures and a triangle count. The **ease was never seen
+  moving** — the walker had stopped before the picture was taken, so the
+  0.35-block tracking bound is a native test and not a browser
+  measurement. **Interpolation across a chunk boundary and at long range
+  is untested**: the walker stayed in one chunk 8 blocks away. A remote
+  player **mounting or dismounting** while the observer watches would
+  flicker between the two paths for up to a poll interval; that path has a
+  native test and no browser run. The player's **own name** is not drawn
+  and there is no chat — multiplayer features are later (Phase 0 says so).
+- **Not done on purpose.** No interpolation buffer of past publications (the
+  ease is enough at four publications a second and is one less thing to
+  get wrong); no client-side simulation of other players — that is the
+  offline path D13 forbids. No commit to `main`; this lands on
+  `feature/phase-0`.
+
 ## 2026-12-04 — The full loop runs headless, and sprint and jump are proved in a browser
 
 - **What landed.** `tools/proofs/loop.sh` + `loop.py` — **one** script that
@@ -442,6 +489,20 @@ where the build actually is.
   (it is gitignored). Delete it for a pristine country.
 
 ## THE ONE NEXT TASK
+
+**Tier B's sound: the game makes noise, and every sound is synthesised in
+Rust.** Nothing in this repo makes a sound yet. Concretely:
+`tools/asset-gen` gains a `sounds` command that **synthesises** WAVs —
+footsteps for dirt, stone, wood and sand, block break and place, a horse's
+whinny and hoofbeats, a UI click, a wind bed that rises with altitude, a
+town ambience, a revolver crack — with no downloaded or copied samples; the
+server serves them; the client plays them through WebAudio, choosing the
+footstep by the **material of the block under the player's feet** and the
+wind's gain by altitude. A proof records what the page actually played
+(which buffer, how many times, at what gain) rather than asserting that
+sound exists, because a headless browser has no ears.
+
+## THE ONE NEXT TASK (superseded: the remote players, D52)
 
 **The architecture check's other half: a second browser tab draws the first
 one's body.**

@@ -24,6 +24,8 @@
 //! GET  /entities              every horse, and who is riding it
 //! GET  /models/horse.json     the generated horse model
 //! GET  /models/rider.json     the generated rider model
+//! GET  /models/townsman.json  the generated townsman model
+//! GET  /models/player.json    the generated standing player model
 //! ```
 //!
 //! **The server owns the edits** (D32): the client says what it wants and the
@@ -266,6 +268,7 @@ async fn main() {
         .route("/models/horse.json", get(model_horse))
         .route("/models/rider.json", get(model_rider))
         .route("/models/townsman.json", get(model_townsman))
+        .route("/models/player.json", get(model_player))
         .with_state(state.clone());
 
     // The server's own clock: sixty ticks a second, one input per tick, for
@@ -563,6 +566,11 @@ async fn players(State(state): State<Arc<AppState>>) -> Response {
                 "position": published.position,
                 "velocity": published.velocity,
                 "grounded": published.grounded,
+                // The heading and the horse: a body drawn without them is a
+                // statue that always faces north, and a rider drawn twice —
+                // once here and once on the horse — is two men on one horse.
+                "yaw": session.yaw(),
+                "mounted": published.mounted,
             })
         })
         .collect();
@@ -762,6 +770,18 @@ async fn model_rider(State(state): State<Arc<AppState>>) -> Response {
 async fn model_townsman(State(state): State<Arc<AppState>>) -> Response {
     file(
         &state.models.join("townsman.json"),
+        "application/json; charset=utf-8",
+    )
+    .await
+}
+
+/// The standing player: what a second client draws the first one's body
+/// with. It is the rider's clothes on the townsman's standing skeleton
+/// (`tools/asset-gen`), so a second player in the street is not mistaken for
+/// the townsman.
+async fn model_player(State(state): State<Arc<AppState>>) -> Response {
+    file(
+        &state.models.join("player.json"),
         "application/json; charset=utf-8",
     )
     .await

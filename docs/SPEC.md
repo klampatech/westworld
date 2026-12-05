@@ -588,6 +588,20 @@ or by a test, so it cannot silently rot:
   control's **9,362 to 9,884**, at **30 to 46 fps** under *software*
   rendering. The pictures are `docs/proofs/town-*.png`.
 
+- **A second tab draws the first one's body** (**D52**, 2026-12-04). Two
+  tabs on one server: each is told by `/players` where the other is and
+  draws it with the generated `player.json` — the townsman's standing
+  skeleton in the rider's clothes — through the same model-and-atlas path
+  as the horses and the townsman. Measured in a headless Chromium at
+  1280x720 against `--no-horse --no-npc`, so the only body the frame can
+  hold is the other player's: the observer's frame goes from **0 entity
+  triangles** to **228** (19 parts x 6 quads x 2 triangles) and the two
+  pictures from the same camera differ by **3,958 pixels**. Each tab draws
+  the other and neither draws itself; closing the walker's tab takes the
+  body away (**0 players, 0 entity triangles**, D43). The drawn body tracks
+  the server's within **0.35 blocks** while walking — a native test holds
+  it. The pictures are `docs/proofs/players-*.png`.
+
 - **A horse can be ridden, and the proof is a server with the horses taken
   away** (**D47**, 2026-12-04). The horse is an entity the server owns: it
   publishes **four horses** at the town's hitching rails (**1,056 entity
@@ -797,7 +811,7 @@ A second *player*, session management, chat and social are later. The
 *Architecture checks — these must hold, but they are not the target.
 They prove the Minecraft-style split is real, not that multiplayer works:*
 
-- [ ] The client holds no authoritative state: a second browser tab sees the
+- [x] The client holds no authoritative state: a second browser tab sees the
       same world and the same edits. *Half of it is measured in `westworld`
       on 2026-12-03:* **the server owns the player** (**D30**) — a server
       started with `--desync 3` publishes a position three blocks east of
@@ -806,10 +820,19 @@ They prove the Minecraft-style split is real, not that multiplayer works:*
       error of **0.0000** after **34 corrections** over **573 inputs in 35
       batches**; the same lie against `?reconcile=0` leaves the client where
       its own simulation put it (**0 corrections**, error still measured at
-      **2.9983**), which is the negative control. *Not done:* a second tab
-      **drawing the first one's body** — `/players` publishes every player
-      and the client does not draw them yet, so this box stays unticked.
-      The *edits* half is **D32** and is measured above.
+      **2.9983**), which is the negative control. *The other half is measured
+      in `westworld` on 2026-12-04* (**D52**): a second tab **draws the first
+      one's body**. Two tabs on one server, each told by `/players` where the
+      other one is: the observer's frame goes from **0 entity triangles** to
+      **228** — exactly the 19 parts of the generated player model, six quads
+      and two triangles each — and the two pictures from the same camera
+      differ by **3,958 pixels**, all of them the man in the street. Each tab
+      draws the other and neither draws itself: the walker's own tab sees
+      exactly one player and it is not itself. Closing the walker's tab makes
+      the body go away (D43): **0 players, 0 entity triangles** after the
+      server forgets it. The pictures are `docs/proofs/players-*.png`; the
+      harness is `tools/proofs/players.sh`. The *edits* half is **D32** and
+      is measured above.
 - [ ] Single-player is a server session with one client. **No separate
       offline path exists in the code** (**D30** — there is no offline path
       to have: the client cannot start without the server's answer, and
@@ -1695,6 +1718,50 @@ Verified: `cargo test --workspace` — 341 tests, 0 failures; clippy
 froze it before — after which `/entities` and `/join` answered instantly,
 and a human placed and broke blocks in a browser through the tailnet URL
 without the server stopping.
+
+**D52 — 2026-12-04 — A remote player is a body the server publishes, drawn
+with a generated standing model and eased between publications.**
+
+`/players` now publishes each player's heading and the horse it rides as
+well as its position, and the client draws every **other** player's body
+through the same model-and-atlas path the horses and the townsman use — D30's
+rule a fourth time: the client decides neither where a remote body is nor
+where it is going. Three things make it read as a person rather than a
+statue:
+
+- **The model is generated and it is not the townsman's.** The rider is the
+  player's own body but a *seated* figure whose root is the saddle, and the
+  server publishes a player's feet; so `tools/asset-gen` derives a
+  `player.json` — the townsman's standing skeleton in the rider's clothes —
+  rather than shipping a second hand-written skeleton that could drift from
+  the first.
+- **A mounted player is drawn once.** A body on a horse is the horse's
+  rider, which `/entities` already publishes; drawing it from `/players` as
+  well would put two men on one horse.
+- **The drawn body chases the published one.** The server publishes four
+  times a second and the client draws sixty times a second, so the drawn
+  position is eased onto the publication **carried forward by its velocity
+  for as long as the publication is old**, with the age capped at a second.
+  The first version extrapolated the velocity unconditionally and drew a
+  body that had stopped half a block past where the server said it stood —
+  which a native test now forbids.
+
+Rejected: **drawing remote bodies only when a publication arrives** (a body
+that moves in four steps a second is a slideshow, and the whole point of the
+ease is that it does not); **a client-side ghost** that simulates other
+players (that is the offline path D13 forbids, wearing a hat); **snapping to
+the publication** (a visible jump every quarter of a second is worse than a
+small steady lag).
+
+Verified: `cargo test --workspace` — **354 tests, 0 failures**; clippy
+`-D warnings` and `fmt --check` clean; `tools/build-wasm.sh` — a 2,455,865-
+byte module. In a headless Chromium at 1280x720 against a server started
+`--no-world --spawn 34,27 --no-horse --no-npc`: the walker covered **8.49
+blocks** down the street from the observer; the observer's frame went from
+**0** to **228 entity triangles** and the same camera's two pictures differ
+by **3,958 pixels**; each tab drew exactly one body and neither drew its
+own; and after the walker's tab closed the observer drew **0 players and 0
+entity triangles**. No console errors.
 
 **D1 — 2026-12-01 — The deliverable is a game, not an engine.**
 Kyle chose one great western survival crafting game over a reusable voxel

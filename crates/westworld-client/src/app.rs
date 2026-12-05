@@ -18,7 +18,7 @@ use westworld_core::model::Model;
 use westworld_core::Chunk;
 use westworld_sim::{PlayerInput, TICK};
 
-use crate::game::{Game, HorseEntity, NpcEntity, WorldClock};
+use crate::game::{Game, HorseEntity, NpcEntity, RemotePlayer, WorldClock};
 use crate::input::{attach, Input};
 use crate::net::{fetch_bytes, fetch_text, post_json};
 use crate::predict::{Answer, Predictor};
@@ -73,6 +73,8 @@ struct App {
     input_batches: usize,
     /// The last time the client asked the server what the horses were doing.
     last_entities: f64,
+    /// The last time the client asked the server where the other players are.
+    last_players: f64,
     /// The last thing the server said when it refused a mount or a dismount.
     mount_refusal: String,
 }
@@ -197,10 +199,13 @@ async fn boot(canvas: HtmlCanvasElement, _canvas_id: &str) -> Result<(), JsValue
     let townsman_model: Model =
         serde_json::from_str(&fetch_text("/models/townsman.json").await?)
             .map_err(|e| JsValue::from_str(&format!("the townsman model is not JSON: {e}")))?;
+    let player_model: Model = serde_json::from_str(&fetch_text("/models/player.json").await?)
+        .map_err(|e| JsValue::from_str(&format!("the player model is not JSON: {e}")))?;
 
     let mut game = Game::new(manifest);
     game.set_models(horse_model, rider_model);
     game.set_townsman(townsman_model);
+    game.set_player_model(player_model);
     game.client = client.clone();
     game.teleport(spawn);
 
@@ -227,6 +232,7 @@ async fn boot(canvas: HtmlCanvasElement, _canvas_id: &str) -> Result<(), JsValue
         input_in_flight: false,
         input_batches: 0,
         last_entities: 0.0,
+        last_players: 0.0,
         mount_refusal: String::new(),
     }));
     APP.with(|slot| *slot.borrow_mut() = Some(app.clone()));
@@ -678,6 +684,59 @@ fn frame(app: &Rc<RefCell<App>>, now: f64) {
         });
     }
 
+    // Where are the other players? They are bodies the server owns (D30), so
+    // this is a question and not a decision. It is asked four times a second,
+    // like the horses; the drawn bodies are carried between the answers by
+    // their published velocity, so a body does not move in steps a person
+    // can see.
+    if now - app.last_players > 250.0 {
+        app.last_players = now;
+        let app_for_players = APP.with(|slot| slot.borrow().clone());
+        spawn_local(async move {
+            let Some(app) = app_for_players else {
+                return;
+            };
+            let Ok(text) = fetch_text("/players").await else {
+                return;
+            };
+            let Ok(answer) = serde_json::from_str::<serde_json::Value>(&text) else {
+                return;
+            };
+            let list = answer
+                .get("players")
+                .and_then(|p| p.as_array())
+                .cloned()
+                .unwrap_or_default();
+            let vec3 = |v: Option<&serde_json::Value>| {
+                v.and_then(|v| v.as_array()).map(|a| {
+                    [
+                        a.first().and_then(|x| x.as_f64()).unwrap_or(0.0) as f32,
+                        a.get(1).and_then(|x| x.as_f64()).unwrap_or(0.0) as f32,
+                        a.get(2).and_then(|x| x.as_f64()).unwrap_or(0.0) as f32,
+                    ]
+                })
+            };
+            let players: Vec<RemotePlayer> = list
+                .iter()
+                .filter_map(|p| {
+                    let position = vec3(p.get("position"))?;
+                    Some(RemotePlayer {
+                        client: p.get("client")?.as_str()?.to_string(),
+                        position,
+                        velocity: vec3(p.get("velocity")).unwrap_or([0.0; 3]),
+                        yaw: p.get("yaw").and_then(|y| y.as_f64()).unwrap_or(0.0) as f32,
+                        mounted: p.get("mounted").and_then(|m| m.as_u64()).map(|m| m as u32),
+                        drawn: position,
+                        age: 0.0,
+                        distance: 0.0,
+                    })
+                })
+                .collect();
+            app.borrow_mut().game.set_players(players);
+        });
+    }
+    app.game.advance_players(dt);
+
     // The horses and their riders, posed for this frame. They are rebuilt
     // every frame because they are posed every frame (D47).
     let entities = app.game.entity_meshes();
@@ -972,6 +1031,7 @@ pub fn hud() -> String {
             "entity_triangles": render.entity_triangles,
             "mount_refusal": app.mount_refusal,
             "npcs": app.game.npcs.len(),
+            "players": app.game.players.len(),
             "clock": {
                 "hour": app.game.clock.hour,
                 "label": app.game.clock.label,
@@ -1067,6 +1127,37 @@ pub fn npcs() -> String {
                         "stop": n.stop,
                         "walking": n.walking,
                         "hour": n.hour,
+                    })
+                })
+                .collect(),
+        )
+        .to_string()
+    })
+}
+
+/// Every **other** player the client has been told about, for the proofs.
+/// `drawn` is where this client is drawing the body this frame, which is
+/// what a picture shows; `position` is what the server last published.
+#[wasm_bindgen]
+pub fn players() -> String {
+    APP.with(|slot| {
+        let Some(app) = slot.borrow().clone() else {
+            return "[]".to_string();
+        };
+        let app = app.borrow();
+        serde_json::Value::Array(
+            app.game
+                .players
+                .iter()
+                .map(|p| {
+                    serde_json::json!({
+                        "client": p.client,
+                        "position": p.position,
+                        "drawn": p.drawn,
+                        "velocity": p.velocity,
+                        "yaw": p.yaw,
+                        "mounted": p.mounted,
+                        "distance": p.distance,
                     })
                 })
                 .collect(),

@@ -69,6 +69,36 @@ pub struct NpcEntity {
     pub hour: f32,
 }
 
+/// One **other** player, as the server published it (`GET /players`).
+///
+/// A remote player is a body the server owns and publishes, exactly as a
+/// horse and the townsman are (D30's rule a fourth time): this client
+/// decides neither where it is nor where it is going.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RemotePlayer {
+    pub client: String,
+    /// The feet, as published.
+    pub position: [f32; 3],
+    pub velocity: [f32; 3],
+    pub yaw: f32,
+    /// The horse it rides, if any. A mounted player is drawn as the horse's
+    /// rider, so this list must not draw it a second time.
+    pub mounted: Option<u32>,
+    /// Where the client draws the body this frame. The server publishes four
+    /// times a second; a body drawn only when a publication arrives moves in
+    /// steps a person can see, so the drawn position chases the published
+    /// one **carried forward by the published velocity for as long as the
+    /// publication is old** (`age`).
+    pub drawn: [f32; 3],
+    /// How long ago the server published this body, in seconds. It is what
+    /// the velocity is extrapolated over, and it is reset by a new
+    /// publication — so a body that has stopped is drawn where the server
+    /// says it is, and not half a block past it.
+    pub age: f32,
+    /// How far it has walked, which is what its gait is made of (D47).
+    pub distance: f32,
+}
+
 /// The world's clock, as the server published it. The client does not keep
 /// time: it is told (D30's rule, applied to the hour).
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -100,10 +130,15 @@ pub struct Game {
     pub rider_model: Option<Model>,
     /// The generated townsman, fetched from the server (D18, D24).
     pub townsman_model: Option<Model>,
+    /// The generated standing player, fetched from the server (D18, D24).
+    /// This is what a second tab draws the first one's body with.
+    pub player_model: Option<Model>,
     /// Every horse the server owns, as last published.
     pub entities: Vec<HorseEntity>,
     /// Every NPC the server owns, as last published.
     pub npcs: Vec<NpcEntity>,
+    /// Every **other** player the server owns, as last published.
+    pub players: Vec<RemotePlayer>,
     /// The time of day, as the server last published it.
     pub clock: WorldClock,
     /// This client's id, so it knows which rider is itself.
@@ -129,8 +164,10 @@ impl Game {
             horse_model: None,
             rider_model: None,
             townsman_model: None,
+            player_model: None,
             entities: Vec::new(),
             npcs: Vec::new(),
+            players: Vec::new(),
             clock: WorldClock::default(),
             client: String::new(),
             mounted: None,
@@ -146,6 +183,58 @@ impl Game {
     /// The generated townsman arrived from the server.
     pub fn set_townsman(&mut self, model: Model) {
         self.townsman_model = Some(model);
+    }
+
+    /// The generated standing player arrived from the server.
+    pub fn set_player_model(&mut self, model: Model) {
+        self.player_model = Some(model);
+    }
+
+    /// The other players the server published. This client's own body is
+    /// dropped here and nowhere else: the camera is inside that body, and a
+    /// head drawn around the camera is a wall across the view.
+    pub fn set_players(&mut self, published: Vec<RemotePlayer>) {
+        let own = self.client.clone();
+        let previous = std::mem::take(&mut self.players);
+        self.players = published
+            .into_iter()
+            .filter(|p| p.client != own)
+            .map(|mut p| {
+                if let Some(old) = previous.iter().find(|o| o.client == p.client) {
+                    // A body the client was already drawing keeps its drawn
+                    // position and its gait, so a new publication is not a
+                    // teleport and a walk is not a march on the spot.
+                    p.drawn = old.drawn;
+                    p.distance = old.distance;
+                }
+                p
+            })
+            .collect();
+    }
+
+    /// Carry the other players' bodies from one frame to the next. They are
+    /// published four times a second and drawn sixty times a second, so the
+    /// drawn position is carried by the published velocity and then eased
+    /// toward the published position — the same idea as the camera's ease
+    /// when the server corrects this client's own body (D30).
+    pub fn advance_players(&mut self, dt: f32) {
+        // Twenty a second: fast enough that a walking body's drawn position
+        // lags the published one by about a seventh of a block (a slower ease
+        // leaves it a stride behind), slow enough that a correction is not a
+        // visible jump.
+        let k = 1.0 - (-dt * 20.0).exp();
+        for p in &mut self.players {
+            // A publication that stops arriving must not carry a body off
+            // into the distance: the extrapolation is capped at a second,
+            // which is four missed polls.
+            p.age = (p.age + dt).min(1.0);
+            for axis in 0..3 {
+                let target = p.position[axis] + p.velocity[axis] * p.age;
+                p.drawn[axis] += (target - p.drawn[axis]) * k;
+            }
+            let speed = (p.velocity[0] * p.velocity[0] + p.velocity[2] * p.velocity[2]).sqrt();
+            p.distance += speed * dt;
+        }
     }
 
     /// The NPCs and the clock the server published.
@@ -245,6 +334,33 @@ impl Game {
                     position: npc.position,
                     yaw: npc.yaw,
                     gait: npc.distance / NPC_STRIDE,
+                    stride: (speed / WALK_SPEED).clamp(0.0, 1.0),
+                };
+                out.push(mesh_model(
+                    model,
+                    &pose,
+                    &self.atlas,
+                    &self.store,
+                    &self.sun,
+                ));
+            }
+        }
+
+        // The other players. A body on foot is drawn here; a body on a horse
+        // is drawn as that horse's rider above, because one man on one horse
+        // drawn twice is two men on one horse.
+        if let Some(model) = &self.player_model {
+            for player in &self.players {
+                if player.mounted.is_some() {
+                    continue;
+                }
+                let speed = (player.velocity[0] * player.velocity[0]
+                    + player.velocity[2] * player.velocity[2])
+                    .sqrt();
+                let pose = Pose {
+                    position: player.drawn,
+                    yaw: player.yaw,
+                    gait: player.distance / NPC_STRIDE,
                     stride: (speed / WALK_SPEED).clamp(0.0, 1.0),
                 };
                 out.push(mesh_model(
@@ -765,5 +881,207 @@ mod tests {
         assert!(game.sim.mounted());
         game.set_mounted(None);
         assert!(!game.sim.mounted());
+    }
+
+    fn player_model() -> Model {
+        serde_json::from_str(include_str!("../../../assets/models/player.json"))
+            .expect("the player model parses")
+    }
+
+    fn remote(client: &str, position: [f32; 3], mounted: Option<u32>) -> RemotePlayer {
+        RemotePlayer {
+            client: client.to_string(),
+            position,
+            velocity: [0.0; 3],
+            yaw: 0.0,
+            mounted,
+            drawn: position,
+            age: 0.0,
+            distance: 0.0,
+        }
+    }
+
+    #[test]
+    fn a_client_with_no_player_model_draws_no_other_players() {
+        let mut game = Game::new(manifest());
+        game.on_chunk(ground_chunk(0, 0, 40));
+        game.set_players(vec![remote("them", [8.5, 41.0, 8.5], None)]);
+        assert!(
+            game.entity_meshes().is_empty(),
+            "a player was drawn from a model the client never fetched"
+        );
+    }
+
+    #[test]
+    fn every_other_player_the_server_owns_is_drawn() {
+        let mut game = Game::new(manifest());
+        game.on_chunk(ground_chunk(0, 0, 40));
+        game.set_player_model(player_model());
+        game.set_players(vec![
+            remote("them", [8.5, 41.0, 8.5], None),
+            remote("and-them", [12.5, 41.0, 8.5], None),
+        ]);
+        let meshes = game.entity_meshes();
+        assert_eq!(meshes.len(), 2, "one mesh per other player");
+        assert_eq!(meshes[0].quads(), player_model().parts.len() * 6);
+    }
+
+    #[test]
+    fn this_clients_own_body_is_not_drawn() {
+        let mut game = Game::new(manifest());
+        game.on_chunk(ground_chunk(0, 0, 40));
+        game.set_player_model(player_model());
+        game.client = "me".to_string();
+        game.set_players(vec![
+            remote("me", [8.5, 41.0, 8.5], None),
+            remote("them", [12.5, 41.0, 8.5], None),
+        ]);
+        assert_eq!(game.players.len(), 1, "the client kept its own body");
+        assert_eq!(game.players[0].client, "them");
+        assert_eq!(
+            game.entity_meshes().len(),
+            1,
+            "the camera is inside this client's own head"
+        );
+    }
+
+    #[test]
+    fn a_mounted_player_is_drawn_once_as_the_horses_rider() {
+        let mut game = Game::new(manifest());
+        game.on_chunk(ground_chunk(0, 0, 40));
+        let (horse_model, rider_model) = models();
+        game.set_models(horse_model, rider_model);
+        game.set_player_model(player_model());
+        game.set_entities(vec![horse(0, [8.5, 41.0, 8.5], Some("them"))]);
+        game.set_players(vec![remote("them", [8.5, 41.0, 8.5], Some(0))]);
+        let meshes = game.entity_meshes();
+        assert_eq!(
+            meshes.len(),
+            2,
+            "the horse and its rider, and not a second rider: {}",
+            meshes.len()
+        );
+    }
+
+    #[test]
+    fn a_player_who_has_gone_is_not_drawn() {
+        let mut game = Game::new(manifest());
+        game.on_chunk(ground_chunk(0, 0, 40));
+        game.set_player_model(player_model());
+        game.set_players(vec![remote("them", [8.5, 41.0, 8.5], None)]);
+        assert_eq!(game.entity_meshes().len(), 1);
+        // The server forgot the client (D43): the next publication has
+        // nobody in it.
+        game.set_players(Vec::new());
+        assert!(
+            game.entity_meshes().is_empty(),
+            "a body the server no longer owns is still being drawn"
+        );
+    }
+
+    #[test]
+    fn a_new_publication_does_not_teleport_a_body_or_reset_its_gait() {
+        let mut game = Game::new(manifest());
+        game.on_chunk(ground_chunk(0, 0, 40));
+        game.set_players(vec![remote("them", [8.5, 41.0, 8.5], None)]);
+        game.advance_players(1.0 / 60.0);
+        let walked = game.players[0].distance;
+        let mut moved = remote("them", [9.5, 41.0, 8.5], None);
+        moved.velocity = [3.4, 0.0, 0.0];
+        game.set_players(vec![moved]);
+        assert_eq!(
+            game.players[0].drawn,
+            [8.5, 41.0, 8.5],
+            "the body jumped to the new publication"
+        );
+        assert_eq!(game.players[0].distance, walked);
+        // A body that has stopped is drawn where the server says it is: the
+        // velocity is extrapolated over the *age* of the publication, so a
+        // body whose publication stops moving does not run on past it.
+        let mut still = remote("them", [9.5, 41.0, 8.5], None);
+        still.velocity = [3.4, 0.0, 0.0];
+        game.set_players(vec![still]);
+        // One poll interval with the body still walking, then it stops.
+        for _ in 0..15 {
+            game.advance_players(1.0 / 60.0);
+        }
+        game.set_players(vec![remote("them", [9.9, 41.0, 8.5], None)]);
+        for _ in 0..240 {
+            game.advance_players(1.0 / 60.0);
+        }
+        let drawn = game.players[0].drawn;
+        assert!(
+            (drawn[0] - 9.9).abs() < 0.05,
+            "the body did not settle on the published position: {drawn:?}"
+        );
+        assert!(
+            game.players[0].distance > walked,
+            "the gait did not advance"
+        );
+    }
+
+    #[test]
+    fn a_walking_body_is_drawn_close_to_where_the_server_has_it() {
+        // The real case: the server publishes four times a second and the
+        // client draws sixty times a second. The drawn body must track where
+        // the server's body *is* — the publication carried forward by its
+        // velocity — and not sit a stride behind it. Measuring against the
+        // stale publication instead would be measuring the extrapolation,
+        // which is the point of the thing.
+        let mut game = Game::new(manifest());
+        game.on_chunk(ground_chunk(0, 0, 40));
+        let mut x = 8.5;
+        let mut worst = 0.0f32;
+        game.set_players(vec![remote("them", [x, 41.0, 8.5], None)]);
+        for _ in 0..16 {
+            // The publication, then the quarter of a second of walking at
+            // 3.4 blocks a second it describes.
+            let mut published = remote("them", [x, 41.0, 8.5], None);
+            published.velocity = [3.4, 0.0, 0.0];
+            game.set_players(vec![published]);
+            for _ in 0..15 {
+                game.advance_players(1.0 / 60.0);
+                let p = &game.players[0];
+                let truth = p.position[0] + p.velocity[0] * p.age;
+                worst = worst.max((p.drawn[0] - truth).abs());
+            }
+            x += 3.4 * 0.25;
+        }
+        assert!(
+            worst < 0.35,
+            "the drawn body strayed {worst} blocks from the server's body"
+        );
+        assert!(
+            game.players[0].distance > 13.0,
+            "the gait did not follow the walk: {}",
+            game.players[0].distance
+        );
+    }
+
+    #[test]
+    fn a_remote_body_is_drawn_where_the_server_says_it_is() {
+        // The mesh is the proof: the geometry of a body the server published
+        // at a place must be at that place, not at the origin.
+        let mut game = Game::new(manifest());
+        game.on_chunk(ground_chunk(0, 0, 40));
+        game.set_player_model(player_model());
+        game.set_players(vec![remote("them", [8.5, 41.0, 8.5], None)]);
+        let mesh = game.entity_meshes().remove(0);
+        let mut low = [f32::INFINITY; 3];
+        let mut high = [f32::NEG_INFINITY; 3];
+        for vertex in mesh.vertices.chunks(crate::mesh::VERTEX_FLOATS) {
+            for axis in 0..3 {
+                low[axis] = low[axis].min(vertex[axis]);
+                high[axis] = high[axis].max(vertex[axis]);
+            }
+        }
+        assert!(
+            low[0] > 8.0 && high[0] < 9.0,
+            "the body is not at x=8.5: {low:?}..{high:?}"
+        );
+        assert!(
+            low[1] > 40.9 && low[1] < 41.2,
+            "the boots are not on the published feet: {low:?}"
+        );
     }
 }
