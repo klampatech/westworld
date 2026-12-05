@@ -5,6 +5,43 @@ where the build actually is.
 
 ---
 
+## 2026-12-05 — The last machine-checkable architecture box is ticked (D55)
+
+- **What landed.** `tools/proofs/no-offline.sh` + `no-offline.py` — the
+  proof that the Phase 0 architecture box "single-player is a server session
+  with one client; no separate offline path exists in the code" is now true
+  *by measurement*: against a **dead port** the headless browser cannot even
+  load the page (`ERR_CONNECTION_REFUSED` — page, glue, wasm and world are
+  all server-served); the **same browser against the same port** once the
+  server listens boots and meshes **25 chunks, 14,012 triangles**; the dead
+  port **again after the kill**, in a fresh context, refuses identically (no
+  cached offline copy); and the **structural** grep the same script runs:
+  the client's source holds no reference to the generator crate and no local
+  world store (no localStorage, no IndexedDB). The box in `docs/SPEC.md` § 8
+  is ticked, **D55** is in the decisions log, and the proof is wired into
+  `.github/workflows/ci.yml` — so the absence is re-checked on every push and
+  PR, forever.
+- **What was verified, and how.** The new proof exits 0 on this machine:
+  dead port refused twice, live control meshed 25 chunks with **zero** console
+  errors (picture: `docs/proofs/no-offline-control.png`), structural greps
+  empty. No Rust changed, so the standing suite is unchanged and was re-run
+  anyway: fmt clean, clippy `-D warnings` clean, **372 tests, 0 failures**,
+  `asset-gen check` **109/0**, `tools/build-wasm.sh` clean (2,526,207-byte
+  module). The proof has **not yet run in CI** from this branch — the run
+  that exercises the new CI step is the review material for this PR.
+- **What is NOT verified.** The two remaining unticked Phase 0 boxes are
+  unchanged and still unticked on purpose: **a human plays it** (walk,
+  sprint, jump, mouse look are all machine-measured but the box stays until
+  someone holds a mouse) and **concept art** (PR #5, another agent's session;
+  judging the renders is Kyle's). The dead-port proof shows the *browser*
+  cannot exist without the server; it does not — and need not — measure what
+  happens to an already-open tab when the server dies mid-session (the
+  streamer retries and the predictor requeues; that path has no proof of its
+  own yet).
+- **Not done on purpose.** No merge; this lands on `feat/no-offline-path` →
+  a PR for Kyle. The `ubuntu-24.04` CI pin and the working-tree collision
+  warning from the CI session still stand.
+
 ## 2026-12-05 — CI runs the whole proof suite, and the first run caught a race (D54)
 
 - **What landed.** `.github/workflows/ci.yml` — the CI half of Phase 0's
@@ -601,14 +638,20 @@ where the build actually is.
 
 ## THE ONE NEXT TASK
 
-*CI landed 2026-12-05 — see the entry at the top of this file.* The CI box
-in `docs/SPEC.md` § 8 is ticked on a green run, and the remaining unticked
-boxes are the ones only a human can tick or that Kyle owns: **a human plays
-it** (walk/sprint/jump/mouse-look are all measured in a browser, and now in
-CI on every push, but the box stays unticked until someone holds a mouse),
-and **concept art** — another session is mid-PR on that (#5); judging the
-renders is Kyle's, and that PR should not be merged before the working-tree
-collision above is sorted out.
+*The no-offline-path proof landed 2026-12-05 — see the entry at the top of
+this file (D55).* Every machine-checkable box in `docs/SPEC.md` § 8 is now
+ticked, and the remaining unticked boxes are the ones only a human can tick
+or that Kyle owns: **a human plays it** (walk/sprint/jump/mouse-look are all
+measured in a browser, and now in CI on every push, but the box stays
+unticked until someone holds a mouse), and **concept art** — another session
+is mid-PR on that (#5); judging the renders is Kyle's, and that PR should
+not be merged before the working-tree collision above is sorted out. The
+first session after this one owns **Phase 1** (`docs/SPEC.md` § 8: survival —
+hunger/thirst/stamina, water, crafting and inventory, day/night with real
+consequences, the first animals to hunt), on the Layer 1 rule: a system that
+would feel at home in any generic survival game is Layer 1, and Phase 1's
+acceptance is *a player survives three in-game days by planning — and dies by
+failing to*.
 
 Not chosen, and why: **positional audio** — a mono bed and unpositioned
 one-shots are enough for Phase 0 and a panner is a decision of its own.

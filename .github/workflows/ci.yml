@@ -124,6 +124,9 @@ jobs:
       - name: proof — predict (reconciliation against a lying server)
         run: python3 tools/proofs/predict.py
 
+      - name: proof — no-offline (the game cannot exist without its server)
+        run: tools/proofs/no-offline.sh
+
       - name: proof — foundation (the first frame, in a browser)
         run: |
           ./target/release/westworld-server --port 8099 \
