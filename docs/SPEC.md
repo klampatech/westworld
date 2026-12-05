@@ -44,10 +44,11 @@
 >   Re-open one only through a new numbered decision, never by ignoring it.
 > - **The crate namespace was renamed** `western-*` to `westworld-*` to match the
 >   repository. Nothing else was renamed.
-> - The concept-art renders and the proof screenshots referenced by
->   `docs/ART-DIRECTION.md` and section 7 live in `klampatech/western`. They are
->   **evidence, not deliverables** — no pixel of them ships here. Rebuild the
->   assets from the rulebook.
+> - The concept-art renders live in `concept-art/` here, carried across from
+>   `klampatech/western` on 2026-12-05. They are still **evidence, not
+>   deliverables** — no pixel of them ships here; rebuild the assets from the
+>   rulebook. The proof screenshots referenced by section 7 still live in
+>   `klampatech/western`.
 
 ---
 
@@ -790,11 +791,14 @@ A second *player*, session management, chat and social are later. The
       `tools/proofs/npc.sh`. *Not done:* the sky does not follow the clock
       (D50), and one townsman is not a population — he is the proof that the
       pattern works.
-- [ ] Concept art exists for the art direction and **one direction is
+- [x] Concept art exists for the art direction and **one direction is
       chosen** (§ 6 — this is a Phase 0 deliverable, not a Phase 3 one)
       (**D31** — 09, *strata canyon town*, with the five-rule rulebook as
       the contract; the irrigated valley is in the first slice, and the
-      town plan is decided: hand-authored templates before any generator)
+      town plan is decided: hand-authored templates before any generator.
+      *The renders live in `concept-art/` here — 15 exploration renders,
+      the review sheets, every prompt verbatim and the measured palette,
+      carried across from `klampatech/western` on 2026-12-05*)
 - [ ] The full loop runs **headless in CI** via Playwright, producing
       screenshots that a human can review. *The loop itself exists and
       passes headless in `westworld` on 2026-12-04:* `tools/proofs/loop.sh`
