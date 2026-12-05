@@ -45,6 +45,16 @@
     background: rgba(27,20,16,.72); border: 1px solid rgba(232,220,200,.22);
     border-radius: 3px; pointer-events: none; }
   #note.hidden { display: none; }
+  /* The craft bar: the recipes the body's pack can run (D60). Display only —
+     the server owns the pack and the graph, and a click is a request. */
+  #craftbar { position: fixed; right: 16px; bottom: 16px; display: flex;
+    flex-direction: column; gap: 6px; align-items: flex-end; }
+  .recipe { min-width: 78px; padding: 6px 8px; background: rgba(27,20,16,.72);
+    border: 1px solid rgba(232,220,200,.22); border-radius: 3px; cursor: pointer;
+    text-align: center; }
+  .recipe .key { color: #c9a27a; font-size: 11px; }
+  .recipe.craftable { border-color: var(--rust); background: rgba(181,80,43,.28); }
+  .recipe:not(.craftable) { opacity: .45; }
 </style>
 </head>
 <body>
@@ -53,16 +63,18 @@
 <div id="hud">westworld</div>
 <div id="click">click to look around · WASD walk · shift sprint · space jump · E ride</div>
 <div id="hotbar"></div>
+<div id="craftbar"></div>
 <div id="note" class="hidden"></div>
 <div id="status">loading the country…</div>
 <script type="module">
-import init, { start, hud, set_look, teleport, set_sensitivity, hotbar, select_slot, set_edits, set_reconcile, edit_at_crosshair, block_at, eye, mount_nearest, dismount, horses, npcs, players, ui_click, play_sound, set_volume } from "/client.js";
+import init, { start, hud, set_look, teleport, set_sensitivity, hotbar, select_slot, set_edits, set_reconcile, edit_at_crosshair, block_at, eye, mount_nearest, dismount, horses, animals, npcs, players, ui_click, play_sound, set_volume, crafts, craft } from "/client.js";
 
 const canvas = document.getElementById("view");
 const hudEl = document.getElementById("hud");
 const statusEl = document.getElementById("status");
 const clickEl = document.getElementById("click");
 const hotbarEl = document.getElementById("hotbar");
+const craftbarEl = document.getElementById("craftbar");
 const noteEl = document.getElementById("note");
 
 // Diagnostics live in the address: `?edit=0` turns the edits off so a proof
@@ -93,6 +105,28 @@ function paintHotbar() {
   }
 }
 
+let craftbarKey = "";
+function paintCraftbar() {
+  let recipes;
+  try {
+    recipes = JSON.parse(crafts());
+  } catch (e) {
+    return;
+  }
+  const key = JSON.stringify(recipes);
+  if (key === craftbarKey) return;
+  craftbarKey = key;
+  craftbarEl.innerHTML = "";
+  for (const r of recipes) {
+    const el = document.createElement("div");
+    el.className = "recipe" + (r.craftable ? " craftable" : "");
+    const cost = (r.inputs || []).map(e => e[0] + "\u00d7" + e[1]).join(" + ") || "—";
+    el.innerHTML = `<div class="key">${r.craftable ? "craftable" : "needs " + cost}</div><div>${String(r.name).replace(/_/g, " ")}</div>`;
+    el.addEventListener("click", () => { ui_click(); craft(r.id); });
+    craftbarEl.appendChild(el);
+  }
+}
+
 function fit() {
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   canvas.width = Math.max(1, Math.floor(window.innerWidth * dpr));
@@ -102,6 +136,14 @@ fit();
 window.addEventListener("resize", fit);
 
 const fmt = (n, d = 2) => Number(n).toFixed(d);
+
+// The survival bars: ten blocks apiece, drawn from the server's own numbers.
+// The client computes nothing — these are what `/survival` answered.
+const bar = (v, n = 10) => {
+  if (v === null || v === undefined) return "—".repeat(n);
+  const filled = Math.max(0, Math.min(n, Math.round(v * n)));
+  return "▰".repeat(filled) + "▱".repeat(n - filled);
+};
 
 function paint(state) {
   if (!state.ready) {
@@ -119,7 +161,18 @@ function paint(state) {
     `chunks ${state.chunks} held  ${state.meshed} meshed  ${state.dirty} waiting  ${state.in_flight} in flight\n` +
     `tris  ${state.triangles}  rev ${state.revision}\n` +
     `time  ${state.clock ? state.clock.label : "--:--"}` +
-    `  ${state.npcs} ${state.npcs === 1 ? "townsman" : "townsmen"}\n` +
+    (state.clock ? `  light ${bar(state.clock.light)}` : "") +
+    `  ${state.npcs} ${state.npcs === 1 ? "townsman" : "townsmen"}` +
+    (state.survival ? `  deaths ${state.survival.deaths}` : "") + "\n" +
+    (state.survival
+      ? `food  ${bar(state.survival.hunger)}\n` +
+        `water ${bar(state.survival.thirst)}\n` +
+        `wind  ${bar(state.survival.stamina)}\n` +
+        `heat  ${bar(state.survival.heat)}${state.survival.storm ? "  DUST STORM" : ""}\n` +
+        `pack  ${state.survival.pack && state.survival.pack.length ? state.survival.pack.map(p => p.name + " \u00d7" + p.count).join(", ") : "empty"}` +
+        `  ${state.animals} animals` +
+        (state.nearest_animal ? `  nearest ${fmt(state.nearest_animal.distance, 1)}` : "") + "\n"
+      : "") +
     `net   ${state.reconcile ? "reconciling" : "OFF"}  ${state.pending_inputs} in flight  ` +
     `acked ${state.acked ?? "-"}  err ${fmt(state.error, 3)}  fixes ${state.corrections}`;
   clickEl.classList.toggle("hidden", state.locked);
@@ -132,8 +185,12 @@ function tick() {
     const state = JSON.parse(hud());
     paint(state);
     paintHotbar();
+    paintCraftbar();
     if (state.refusal) {
       noteEl.textContent = "the server refused: " + state.refusal;
+      noteEl.classList.remove("hidden");
+    } else if (state.craft_refusal) {
+      noteEl.textContent = "the server refused: " + state.craft_refusal;
       noteEl.classList.remove("hidden");
     } else if (!state.edits) {
       noteEl.textContent = "edits are off (?edit=0)";
@@ -154,11 +211,14 @@ window.__westworld = {
   set_sensitivity,
   select_slot,
   edit_at_crosshair,
+  crafts,
+  craft,
   block_at,
   eye,
   mount_nearest,
   dismount,
   horses,
+  animals,
   npcs,
   players,
   ui_click,
@@ -176,16 +236,20 @@ window.__westworld = {
 };
 
 init().then(() => {
+  // The switches are applied before the client exists: the setters remember
+  // what the page asked for and the client reads it again as it boots, so
+  // there is no window in which the client talks to the server with the
+  // wrong switch (a fast machine answered the first /input before the page's
+  // poll tick could turn reconciliation off, and the negative control measured
+  // one correction that should never have been possible).
+  set_edits(editsOn);
+  set_reconcile(reconcileOn);
   start("view");
   requestAnimationFrame(tick);
-  // The switches are applied once the client exists: `start` boots
-  // asynchronously, so calling them immediately would set nothing at all.
   const poll = setInterval(() => {
     const state = window.__westworld.state();
     if (state.ready) {
       window.__westworld.ready = true;
-      set_edits(editsOn);
-      set_reconcile(reconcileOn);
       clearInterval(poll);
     }
   }, 100);

@@ -31,7 +31,7 @@ pub mod sound_plan;
 pub mod stream;
 pub mod world;
 
-pub use game::Game;
+pub use game::{AnimalEntity, Game};
 pub use mesh::{mesh_chunk, Mesh, Sun, VERTEX_BYTES, VERTEX_FLOATS};
 pub use model_mesh::{mesh_model, seat, Pose};
 pub use ray::{ray_cast, Hit};

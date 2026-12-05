@@ -18,18 +18,18 @@ where the build actually is.
   the rulebook cites. Now it can, and the rulebook's file manifest names
   all of it.
 - **How it was verified.** The tree was checked out in a **separate
-  worktree** — the live `feat/phase-1-survival` tree was never touched —
-  and the twenty-nine files staged with `git checkout
-  origin/feature/concept-art -- concept-art/`, so byte-identity with the
-  source branch is git's guarantee, not a copy's. Measured: `file` reports
-  **1280×720** for each of the fifteen renders, **1318×3418** for
-  `_contact-sheet.png`, and the bytes are **baseline JPEG** despite the
+  worktree** — the live `feat/phase-1-survival` tree, with its uncommitted
+  work, was never touched — and the twenty-nine files staged with `git
+  checkout origin/feature/concept-art -- concept-art/`, so byte-identity
+  with the source branch is git's guarantee, not a copy's. Measured: `file`
+  reports **1280×720** for each of the fifteen renders and **1318×3418**
+  for `_contact-sheet.png`, and the bytes are **baseline JPEG** despite the
   `.png` extension (left alone on purpose — `generate*.sh` writes
   `"$OUT/$id.png"` and `sheet.py` globs `concepts/*.png`). A credential
   scan over every non-binary file in the directory (`sk-`, `ghp_`, `ghs_`,
   `AKIA`, PEM headers, `api_key=` assignments) found **nothing**. The
   spec's inventory sentence is corrected in place and marked **D62**.
-- **What this does not do.** It does not make the renders shippable art.
+- **What this does not do.** It does **not** make the renders shippable art.
   They are exploration renders; the shipped textures are rebuilt from the
   rulebook by `tools/asset-gen`, and **no pixel of a PNG ships** — the
   honesty note in `docs/ART-DIRECTION.md` still stands.
@@ -37,8 +37,467 @@ where the build actually is.
   next to the current atlas and state, **rule by rule**, which of the five
   art-direction rules the shipped textures still break — then fix the worst
   one. A rule that cannot be checked against the render it came from is not
-  a rule yet. (This is the art pipeline's own next step; the phase-1 work
-  on `feat/phase-1-survival` continues in parallel.)
+  a rule yet. The reference is now a file in the tree, so this needs no
+  branch, no fetch and no network.
+
+## 2026-12-05 — Phase 1's sixth unit: the sky follows the hour (D61)
+
+- **What landed.** Day and night with real consequences — Phase 1's sixth
+  and last unit. The consequence is a **picture**: the sky's teal and the
+  shade's violet sink toward a night sky and a deep violet shade as the
+  server's clock carries the hour round, and rise again at noon. The curve
+  is the sim's own (`westworld_sim::sky::daylight`, `NIGHT_FLOOR = 0.18`):
+  a half-cosine pinned to the clock, 0.0 at midnight and 1.0 at noon — the
+  same shape the climate's exposure uses (D59), so the sky and the thirst
+  curve cannot disagree about what time it is. The server publishes the
+  light with the clock (`/entities`' `clock.light`); the client's palette is
+  rebuilt from it (`Palette::at(light)`), and only when it changes by a
+  visible step, so the frame loop does not rebuild it sixty times a second.
+  The night is **not black**: the floor is the shade's own violet at a fifth
+  of its brightness — the night's colour is the shade's colour, not its
+  absence (D25's palette, dimmed). The HUD draws a light bar beside the
+  clock. Four native tests in `sky.rs`, two in the palette's tests.
+- **What was verified, and how.** `cargo test --workspace` — **436 tests,
+  0 failures** (was 429); `cargo fmt --all -- --check` clean; `cargo clippy
+  --workspace --all-targets -- -D warnings` clean; `cargo build --release`
+  and `tools/build-wasm.sh` clean (2,551,365-byte module). The new proof
+  `tools/proofs/daynight.sh` ran **green twice**: midnight publishes light
+  **0.180** (the floor) and `night: true`; noon publishes **1.0** and
+  `night: false`; the midnight frame's mean RGB is **76.6 / 68.1 / 54.0**
+  against the noon frame's **108.6 / 107.5 / 94.9** — the consequence is a
+  picture, measured with Pillow; and on the turning day (a 60-real-second
+  day) the published light carries round (**0.891 → 0.823 → 0.222 → 0.454**)
+  and the frame darkens with it (darkest sample 78.3 / 69.8 / 55.9 against
+  brightest 104.0 / 101.8 / 88.9). **All seventeen proofs ran green on this
+  machine** (loop, town, horse, npc, mouse, players, audio, no-offline,
+  survival, hunt, well, climate, craft, daynight, foundation, edits,
+  predict). The proof is wired into `.github/workflows/ci.yml`, and
+  **CI ran green on this branch**: runs [47519176182](https://github.com/klampatech/westworld/actions/runs/47519176182)
+  (push) and [47519180354](https://github.com/klampatech/westworld/actions/runs/47519180354)
+  (PR) — every step including `proof — daynight`, which answered "the sky
+  follows the server's hour" in headless Chromium.
+- **What is NOT verified.** No human has watched the sky turn: the day/night
+  cycle is a proof's measurement (three screenshots and two means), not a
+  playtest, and whether the night's floor *feels* like a western night is a
+  human question. The sun does not move across the sky and there are no
+  stars or a moon — the unit is the palette's, not the geometry's (D61's
+  rejections). The palette follows the light in steps of 0.004 (the rebuild
+  threshold), so the sky changes in visible steps rather than continuously —
+  measured as "the frame darkens", not as a smooth fade. The night flag is
+  the clock's own crude reading (six to six); the sky's curve and the flag
+  are two readings of the same hour and can disagree at the edges (dusk):
+  the curve is smooth, the flag is a switch.
+- **Not done on purpose.** No shaped-grid crafting UI (D60's rejection
+  stands); no carried water or bucket (D58's); no stars, moon or a moving
+  sun (D61's rejections); no commit to `main`; this lands on
+  `feat/phase-1-survival`, stacked on the same PR as D56–D60 (#7). Phase 1's
+  units are all landed now; the phase's *playtest* acceptance — a player
+  survives three in-game days by planning — is a human question and stays
+  open.
+
+## 2026-12-05 — Phase 1's fifth unit: the economy is the pack (D60)
+
+- **What landed.** The crafting graph and the block drops that feed it —
+  Phase 1's fifth unit. The pack stops being a trophy shelf and becomes an
+  economy: **breaking a block earns its item** in the breaker's pack (the
+  drop *is* the block's id — the item registry's lookup, not a translation
+  table), **placing spends one**, and placing what the pack does not hold is
+  refused with the reason. The check happens before anything is written, so a
+  refused edit leaves the world untouched, and the economy is committed only
+  once the edit itself has succeeded. **Water is exempt** — the registry's own
+  rule (water is a place, not a thing) made load-bearing; the survival proof's
+  water placement needed no change. The graph is four Layer 1 recipes the
+  server owns (`westworld_core::crafting`): `saw_planks` (a log, two planks),
+  `smelt_glass` (two sands, one glass), `press_adobe` (sand and hardpan),
+  `frame_lamp` (glass and tin) — a multiset question ("does the pack hold the
+  inputs"), not a shaped grid, because the pack is a set of counts and a grid
+  nobody renders would be a lie the server tells. `POST /craft` and
+  `GET /crafts` are the server's; **the client's hotbar is the pack** — its
+  slots are rebuilt from the server's own `/survival` answer, and the craft
+  bar on the page lights what the pack can feed (display only; the server is
+  what answers). Nine native tests in `crafting.rs`, one in `inventory.rs`.
+- **What was verified, and how.** `cargo test --workspace` — **429 tests,
+  0 failures** (was 419); `cargo fmt --all -- --check` clean; `cargo clippy
+  --workspace --all-targets -- -D warnings` clean; `cargo build --release`
+  and `tools/build-wasm.sh` clean (2,550,895-byte module); `asset-gen check`
+  **109/0**. The new proof `tools/proofs/craft.sh` ran **green twice**:
+  the scan found the land's own eight sands, eight juniper logs and the
+  hardpan patch (the proof walks the body out to it — the hardpan is tens of
+  blocks from the spawn, outside the client's hold radius); four breaks earned
+  three families and the hotbar showed exactly three slots; the spend filled
+  the holes the proof dug, the unheld place was refused ("you are not
+  carrying a desert_sand"), the water exemption placed at no cost; the graph
+  ran `smelt_glass`, `press_adobe` and `saw_planks`, and refused the recipe
+  the pack could not feed, the recipe that does not exist, and the client
+  that never joined; the crafted glass went back into the world and the
+  second glass was refused by the economy. **All sixteen proofs ran green on
+  this machine** (loop, town, horse, npc, mouse, players, audio, no-offline,
+  survival, hunt, well, climate, craft, foundation, edits, predict) — the
+  climate proof's roof now goes through the economy (the floor under the
+  body is broken, the ground's own item earned and placed over the head),
+  and the loop, mouse and audio proofs' placements work because the hotbar
+  is the pack. The proof is wired into `.github/workflows/ci.yml`, and
+  **CI ran green on this branch**: runs [47514677509](https://github.com/klampatech/westworld/actions/runs/47514677509)
+  (push) and [47514680513](https://github.com/klampatech/westworld/actions/runs/47514680513)
+  (PR) — every step including `proof — craft`, which answered "the drops
+  feed the graph, the graph spends the pack" in headless Chromium.
+- **A second agent is working in this tree, again.** Mid-session, `evo-bot-app`
+  committed two commits (0f7dd4a, 5ebd3ac) containing an in-flight snapshot
+  of this session's D60 work — including a `u64`/`u32` mismatch that only
+  failed the wasm build — and pushed them. The session's final state (the
+  fix, the fmt pass, the proof and the docs) is the next commit on the same
+  branch. Two agents sharing one working tree is a collision waiting to
+  happen; commit early, and expect the tree to move under you.
+- **What is NOT verified.** No human has broken a block and placed it back:
+  the economy is a proof's measurement. The pack does **not** persist across
+  restarts — a body's pack is a session fact, like the body itself (D30); the
+  world file is a log of block edits (D35), and what a body carries dies with
+  the body. The craft bar's cost labels show item **ids**, not names (the
+  page could map them through the block table; it is cosmetic). `frame_lamp`
+  is proved only as a refusal — no proof holds tin, because no tin is near
+  the spawn; the recipe is in the graph and the server runs it when the pack
+  can feed it. The hotbar rebuilds when the pack changes, so a proof that
+  places and breaks quickly can see the selected slot clamp — measured, not
+  felt. The stack cap (64) has a native test and no browser proof.
+- **Not done on purpose.** No day/night consequences (the last Phase 1 unit);
+  no shaped-grid crafting UI (the pack is a multiset; a grid is its own
+  conversation); no carried water or bucket (the D58 rejection stands); no
+  commit to `main`; this lands on `feat/phase-1-survival`, stacked on the same
+  PR as D56–D59 (#7).
+
+## 2026-12-05 — Phase 1's fourth unit: the sun, the roof and the dust (D59)
+
+- **What landed.** Heat and dust — Phase 1's fourth unit, finished from the
+  interrupted session that left `climate.rs`, the heat curve and the server
+  wiring in the tree. A body's **core temperature** is pulled toward the
+  sky's exposure on its own curve (`westworld_sim::survival`,
+  `HEAT_TIME_SECONDS = 90`), and a body above `HEAT_THRESHOLD = 0.6` runs
+  its thirst `HEAT_THIRST_MULTIPLIER = 2.5` times as fast. The **exposure is
+  the server's**: the sun's share of the hour (a half-cosine pinned to the
+  clock — 0.0 at night, 1.0 at noon), times the **shade** measured from the
+  world's own blocks (`is_solid` over the four cells above the head; a roof
+  shades to `SHADE_EXPOSURE = 0.15`, open sky does not), times the **dust
+  storm's** share (`STORM_EXPOSURE = 0.2`, `STORM_THIRST_MULTIPLIER = 1.5`,
+  scheduled 15:00–16:00 the way the townsman's day is). `/survival` now
+  publishes `heat`, `sun`, `storm` and `thirst_multiplier`; the HUD draws a
+  heat bar and a `DUST STORM` flag and computes nothing. **Heat never
+  kills** — death stays "the absence of the others" (D56). Four native
+  server tests were added for the claims that had none: open sky heats and
+  a roof shades, the storm takes the sun away, the weather's pressure on
+  thirst is the server's, and the `--no-survival` control stays cool in
+  full sun.
+- **What was verified, and how.** `cargo test --workspace` — **419 tests,
+  0 failures** (was 415); `cargo fmt --all -- --check` clean; `cargo clippy
+  --workspace --all-targets -- -D warnings` clean; `cargo build --release`
+  and `tools/build-wasm.sh` clean (2,539,837-byte module). The new proof
+  `tools/proofs/climate.sh` ran **green, twice, on one coherent run**: at
+  **midnight** sun **0.0**, heat **0.000**, thirst **0.0333/s**; at **noon
+  in the open** sun **1.0**, heat through the threshold at **0.607**, thirst
+  **0.0833/s** — **2.500×** the night's, the multiplier measured end to end;
+  under a **plank placed through the server's own `/edit`** the heat fell to
+  **0.292** and kept falling toward the shade's own 0.15; at **15:30** the
+  storm flag was set with multiplier **1.5**, the sun cut to **0.608 × 0.2**,
+  heat **0.093** (under the threshold — dust blocks the sun) and thirst
+  **0.0500/s**, **1.500×** the night's; and the `--no-survival` control in
+  the same full noon sun held heat **0.000** and thirst **1.0** at scale
+  **0**. Five pictures (`docs/proofs/climate-*.png`), **zero console
+  errors**. `asset-gen check` **109 checks, 0 failures**. **All fifteen
+  proofs ran green on this machine** (loop, town, horse, npc, mouse, players,
+  audio, no-offline, survival, hunt, well, **climate**, foundation, edits,
+  predict) — the loop proof exit 0 with its **11 pictures** and **0 FAIL
+  lines**, the foundation frame **16,304 triangles**. The proof is wired
+  into `.github/workflows/ci.yml`, and **CI ran green on this branch**: run
+  [47509141474](https://github.com/klampatech/westworld/actions/runs/47509141474)
+  (**9m 56s**) ran every step including `proof — climate`, and the final
+  commit's run [47510359888](https://github.com/klampatech/westworld/actions/runs/47510359888)
+  is green too.
+- **What is NOT verified.** No human has stood in the sun and gone indoors:
+  the heat is a proof's measurement, not a playtest, and whether 90 seconds
+  to warm and 2.5× on the thirst *feels* like a desert is a human question.
+  The dust storm is **a number, not a picture** — nothing in the frame
+  changes when it blows except the HUD flag, and the sky does not follow the
+  hour. The storm is one fixed afternoon hour every day: it is a schedule,
+  not weather. Shade is a **column over the head**: a body standing just
+  inside a doorway with the roof a block behind it reads as shaded, and a
+  body under an overhang two blocks out reads as in the open. The heat curve
+  is multiplied by `--survival-scale` like every other drain, so a proof's
+  numbers are not a player's.
+- **A second agent is working in this tree.** Mid-session, a long-running
+  interactive `pi` session (pid 1509332, cwd this repo, alive since
+  2026-12-04 19:46) **reverted `crates/westworld-server/src/session.rs` to
+  HEAD**, destroying both the interrupted session's `session.rs` work and
+  four tests this session had just added and run green. The work was
+  restored from this session's own record and **committed immediately** —
+  commit early in this repo, because the tree is shared. It also ran
+  `tools/proofs/climate.py` concurrently, which is why that proof's
+  `--base-port` and the `climate.sh` first argument exist. **Coordinate
+  before the next session**: two agents sharing one working tree is a
+  collision waiting to happen.
+- **Not done on purpose.** No crafting graph or block drops (the next
+  unit); no day/night consequences, no sky that follows the clock, no
+  visible dust — each is its own unit. No commit to `main`; this lands on
+  `feat/phase-1-survival`, stacked on the same PR as D56, D57 and D58 (#7).
+
+## 2026-12-05 — Phase 1's third unit: the well is dug now (D58)
+
+- **What landed.** Water sources and wells — Phase 1's third unit. The
+groundwater table is a fact of the land (`Column::groundwater_table`,
+`GROUNDWATER_DEPTH = 3`): three blocks under the surface of every column
+that holds groundwater — the plain, the drain, the wash, the field — and
+absent from the high and dry ground (talus, bench, mesa top). A player who
+digs a cell at or below their column's table opens a weep: the cell comes
+back water. The seep lives in **chunk generation**, as a pure function of the
+landform and the edit log — not as a record of its own — so the well is full
+the moment it is dug, full after a restart, and the edit log remembers only
+what the players did, never the water that answers them. A wet cell cannot be
+dug away (the seep refills it the instant it is dug): the water table is the
+bottom of the well. The drink needed no new code — `POST /drink` already
+measures the water in reach of where the server says the body is, and a body
+that breaks its own floor falls into the shaft it dug and stands in the water.
+  - **The edits proof is now hermetic.** It ran on the repo's default
+    `.world/` root, which accumulates the proof's own edits across sessions;
+    with the seep, a stale shaft at the spawn put the player below the water
+table, and the proof's "the client holds 0" check met water instead of air.
+    The proof now runs on a scratch root of its own (the way the loop proof
+    does), so no proof writes the repo's `.world/` anymore. (The machine's
+    `westworld-server.service` — the tailnet dev server on port 8130, left
+    running on purpose per the 2026-12-04 entry — still keeps a header-only
+    `.world/edits.wed` in the repo; it is gitignored and nothing reads it.)
+- **What was verified, and how.** `cargo test --workspace` — **408 tests,
+  0 failures** (was 404; the four new ones are the water table's place, the
+  well dug and answered, the well full after a restart, and the mesa dry at
+every depth); `cargo fmt --all -- --check` clean; `cargo clippy
+  --workspace --all-targets -- -D warnings` clean; `cargo build --release`
+  and `tools/build-wasm.sh` clean; `asset-gen check` **109/0**. The new
+  proof `tools/proofs/well.sh` ran **green repeatedly**: the four digs down
+  the spawn's column answered — water (block 15) at the table (y=60), air
+  above it; the body broke its own floor, fell into the shaft, and the drink
+  was answered (thirst 0.994→0.999); the same four digs on the mesa column
+  at (47,-64) weeped nothing at any depth (the land itself is the D38
+  control). **All fourteen proofs ran green on this machine, twice** (loop,
+  town, horse, npc, mouse, players, audio, no-offline, survival, hunt, well,
+  foundation, edits, predict). **CI ran green on this branch** (run
+  47503887511): fmt, clippy `-D warnings`, 408 workspace tests, the release
+  server, the wasm client, `asset-gen check` 109/0, and every proof in
+  headless Chromium — the well proof answered "the water table answers the
+  dig, and the mesa stays dry" in CI.
+- **What is NOT verified.** No human has dug a well: the well is a proof's
+  measurement. A body standing on the surface above a sealed well cannot
+  drink (the water is three blocks down, outside the reach) — that is the
+  honest shape of it, and it is unmeasured by a human. The seep fills only
+  the dug cell; water does not flow along the table or spread sideways — a
+  well is a column of one, and a field of wells is a field of one-block
+  holes. The table's depth (3) is a constant with a test, not a playtested
+  number: whether three blocks feels right is a human question.
+- **Not done on purpose.** No bucket or carried water (that is the crafting
+  graph's unit); no flowing water or fluid simulation (a Phase 3
+  conversation, and the spec's non-goal list does not forgive scope); no
+  heat/dust, no day/night consequences — each is its own unit. No commit to
+  `main`; this lands on `feat/phase-1-survival`, stacked on the same PR as
+  D56 and D57 (#7).
+
+## 2026-12-05 — Phase 1's second unit: the herd is hunted now (D57)
+
+- **What landed.** Food, inventory and the first animals to hunt — Phase 1's
+  second unit. The herd is eight animals on the server (`animals.rs`), each
+  one a real `Sim` capsule fed one input a tick: the wander is an input, not
+  a teleport, so the simulation's own rules are what stop an animal at a
+  slope and land it on the ground (D30's rule a sixth time). An animal is
+  published through `GET /entities` beside the horses and the townsman, drawn
+  through the same model-and-atlas path as every other body, and the client
+  decides nothing about where it is. The killed animal is **put back at the
+  spawn** and the herd never shrinks — a hunt is a loop, not a resource to
+  be exhausted. The pack is an `Inventory` on the session (stack cap 64,
+  server-owned): `POST /hit` measures the reach against where the *server*
+  says the player is and refuses if nothing is there; `POST /eat` takes one
+  item out of the pack and raises hunger by the registry's food value. The
+  animal model is generated (`asset-gen`'s `animal()`: 20 parts, smaller
+  than a horse on purpose) from the atlas's own browns and tawny. New server
+  flag: `--no-animals` (the D38 control; `--no-town` takes the herd with
+  the town, so the exact-entity-triangle proofs stay exact). The client
+  guesses — from the published animals — whether a left click is a swing or
+  a block edit, and the guess is deliberately generous.
+- **What was verified, and how.** `cargo test --workspace` — **404 tests,
+  0 failures** (was 385; the 19 new ones are the herd's four, the pack's
+  five, the item registry's four, and the animal model's six); `cargo fmt
+  --all -- --check` clean; `cargo clippy --workspace --all-targets --
+  -D warnings` clean; `cargo build --release` and `tools/build-wasm.sh`
+  clean (2,537,814-byte module); `asset-gen check` **109/0**; `animal.json`
+  regenerated (20 parts, 0.30 × 0.98 × 0.71 blocks). The new proof
+  `tools/proofs/hunt.sh` ran **green repeatedly**: the page drew the herd's
+  eight animals; a hit away from the herd was refused ("there is no animal
+  within reach"); the proof walked to the nearest animal with the `W` key a
+  person presses (**2.72 blocks**), clicked, and the server put **raw meat**
+  in the pack; `F` ate it and the hunger bar went back to **1.0**; eating
+  with an empty pack was refused ("that is not food"); against `--no-animals`
+  the page drew **no animals** and the same hit was refused. **All thirteen
+  proofs ran green on this machine** (loop, town, horse, npc, mouse,
+  players, audio, no-offline, survival, hunt, foundation, edits, predict).
+  **CI ran green on this branch** (run 47496979665): fmt, clippy
+  `-D warnings`, 404 workspace tests, the release server, the wasm client,
+  `asset-gen check` 109/0, and every proof in headless Chromium — the hunt
+  proof answered "the herd is hunted, the meat is eaten, and the bar has a
+  way back" in CI, and the foundation stage reported `animals: 8`.
+- **What is NOT verified.** No human has held the keys while hungry and
+  hunted: the hunt is a proof's measurement, not a playtest. Breaking a block
+  yields **nothing** yet — the pack fills by hunting only; block drops are
+  the crafting graph's unit. The herd's wander is measured as "the animals
+  move and stand on the ground", not as a grazing pattern a person would
+  call natural. The `--no-animals` control is the same control the triangle
+  counts use; no proof measures the herd's *count* against a server with a
+  town but no herd other than by the page drawing none.
+- **Not done on purpose.** No water sources or wells, no heat/dust, no
+  crafting graph, no day/night consequences — each is its own unit. No
+  commit to `main`; this lands on `feat/phase-1-survival`, stacked on the
+  same PR as D56 (#7).
+
+## 2026-12-05 — Phase 1's first unit: the body has needs now (D56)
+
+- **What landed.** Hunger, thirst and stamina — Phase 1's first unit. The
+  model is `westworld-sim::survival`: pure, tunable curves (hunger empties
+  in 20 idle minutes, thirst in 10, sprinting runs them three times as fast,
+  stamina is spent by sprinting in 6 s and recovered by resting in 8 s),
+  every constant with a test that fails if it is changed to break the
+  contract. The **server owns the meters** (D30's rule applied to a body's
+  needs): the session advances them on its 60 Hz clock, **gates the sprint**
+  on the stamina bar (a body with no stamina walks, whatever the keys say —
+  the gate is the server's, so a client cannot out-sprint the body by
+  predicting kindly), answers `POST /drink` by measuring the water in reach
+  of where *it* says the player is, and counts deaths; a death resets the
+  meters — that reset *is* the respawn. `GET /survival?client=` publishes
+  them; the client draws three bars (`food/water/wind`) and computes nothing.
+  New server flags: `--no-survival` (the D38 control: meters full forever)
+  and `--survival-scale` (the curves faster or slower). The townsman runs at
+  scale 0 on purpose: a death-teleport in his day would break his schedule.
+- **What was verified, and how.** `cargo test --workspace` — **385 tests,
+  0 failures** (was 372; the 13 new ones are `survival.rs`'s eight and the
+  server session's five); `cargo fmt --all -- --check` clean; `cargo clippy
+  --workspace --all-targets -- -D warnings` clean; `cargo build --release`
+  and `tools/build-wasm.sh` clean (2,529,915-byte module); `asset-gen check`
+  **109/0**. The new proof `tools/proofs/survival.sh` ran **4/4 green**: the
+  `--no-survival` control held its meters at 1.0 through two seconds of
+  sprinting; at scale 60 thirst ran 0.72→0.40 over three seconds and the
+  sprint gate held the bar under 0.5; a drink was refused away from water
+  ("there is no water within reach"), answered at a water block the proof
+  placed through the server's own `/edit` (thirst 0→0.93), and an unknown
+  client's drink answered 400; at scale 100 the body died of thirst and the
+  death was counted. **All twelve proofs ran green on this machine** (town,
+  horse, npc, mouse, players, audio, edits, predict, no-offline, survival,
+  foundation, loop). The loop proof's jump apex flaked once (0.82 against a
+  1.0 floor) after the new 250 ms survival poll shifted the frame timing;
+  its sampling went from 50 ms to 20 ms, and the apex is now measured
+  against a band, not the closed form (D57) — it has since run green on
+  every run. **CI ran green on this branch** (run 47496979665, with D57).
+- **What is NOT verified.** No human has held the keys while hungry: the
+  bars are numbers in a JSON report and two pictures
+  (`docs/proofs/survival-{control,hud}.png`). **Nothing restores hunger
+  yet** — there is no food, no inventory and no animals, so the honest state
+  of the world is that every body dies of hunger eventually and the meters
+  are one-way until Phase 1's next unit. Water is drunk only where the world
+  generator happened to put water; there are no wells and no water sources a
+  player can make. The stamina gate was measured as "the bar stays low while
+  sprinting", not as a distance: the gated walk's speed is a native test
+  (`session.rs`), not a browser measurement. The death→respawn path has a
+  native test and a proof stage, and no human has died in it.
+- **Not done on purpose.** No food/inventory/animals yet (that is the next
+  unit, and the acceptance criterion "survive three in-game days by planning"
+  needs them); no heat/dust, no crafting graph, no day/night consequences —
+  each is its own unit. No commit to `main`; this lands on
+  `feat/phase-1-survival`.
+
+## 2026-12-05 — The last machine-checkable architecture box is ticked (D55)
+
+## 2026-12-05 — The last machine-checkable architecture box is ticked (D55)
+
+- **What landed.** `tools/proofs/no-offline.sh` + `no-offline.py` — the
+  proof that the Phase 0 architecture box "single-player is a server session
+  with one client; no separate offline path exists in the code" is now true
+  *by measurement*: against a **dead port** the headless browser cannot even
+  load the page (`ERR_CONNECTION_REFUSED` — page, glue, wasm and world are
+  all server-served); the **same browser against the same port** once the
+  server listens boots and meshes **25 chunks, 14,012 triangles**; the dead
+  port **again after the kill**, in a fresh context, refuses identically (no
+  cached offline copy); and the **structural** grep the same script runs:
+  the client's source holds no reference to the generator crate and no local
+  world store (no localStorage, no IndexedDB). The box in `docs/SPEC.md` § 8
+  is ticked, **D55** is in the decisions log, and the proof is wired into
+  `.github/workflows/ci.yml` — so the absence is re-checked on every push and
+  PR, forever.
+- **What was verified, and how.** The new proof exits 0 on this machine:
+  dead port refused twice, live control meshed 25 chunks with **zero** console
+  errors (picture: `docs/proofs/no-offline-control.png`), structural greps
+  empty. No Rust changed, so the standing suite is unchanged and was re-run
+  anyway: fmt clean, clippy `-D warnings` clean, **372 tests, 0 failures**,
+  `asset-gen check` **109/0**, `tools/build-wasm.sh` clean (2,526,207-byte
+  module). The proof has **not yet run in CI** from this branch — the run
+  that exercises the new CI step is the review material for this PR.
+- **What is NOT verified.** The two remaining unticked Phase 0 boxes are
+  unchanged and still unticked on purpose: **a human plays it** (walk,
+  sprint, jump, mouse look are all machine-measured but the box stays until
+  someone holds a mouse) and **concept art** (PR #5, another agent's session;
+  judging the renders is Kyle's). The dead-port proof shows the *browser*
+  cannot exist without the server; it does not — and need not — measure what
+  happens to an already-open tab when the server dies mid-session (the
+  streamer retries and the predictor requeues; that path has no proof of its
+  own yet).
+- **Not done on purpose.** No merge; this lands on `feat/no-offline-path` →
+  a PR for Kyle. The `ubuntu-24.04` CI pin and the working-tree collision
+  warning from the CI session still stand.
+
+## 2026-12-05 — CI runs the whole proof suite, and the first run caught a race (D54)
+
+- **What landed.** `.github/workflows/ci.yml` — the CI half of Phase 0's
+  "the full loop runs headless in CI" box, and the last machine-checkable
+  task this file used to name. On every push and PR it runs: `fmt --check`,
+  `clippy -D warnings`, the 372 workspace tests, the release build, the wasm
+  client (`wasm-bindgen-cli` read out of `Cargo.lock` at run time, so the CLI
+  and the crate cannot drift), `asset-gen check`, and **every browser proof**
+  — `town`, `horse`, `npc`, `mouse`, `players`, `audio`, `loop`, `edits`,
+  `predict`, `foundation` — in a headless Chromium under Playwright, with the
+  proof pictures uploaded as an artifact. The runner is pinned to
+  `ubuntu-24.04`: the pinned Playwright (1.60.0) refuses the 26.04 image it
+  does not know yet. The recurring "the pushing identity cannot write workflow
+  files" claim was half-true — the HTTPS token lacks the `workflows` scope,
+  but the SSH key works, and that is how the workflow file landed.
+- **Two defects the wiring exposed.** The horse proof's `--no-horse` control
+  asserted **0 entity triangles**, but the townsman (D49) landed *after* that
+  proof was written and is a body too — 228 entity triangles; the proof has
+  been failing since the NPC session. The control now passes `--no-npc`,
+  because what it is for is isolating the horses. And the **first CI run
+  caught a real race** (D54): `?reconcile=0` is the negative control for
+  D30's proof, and the client records an input every tick while its body has
+  ground, so the first `/input` answer arrives within milliseconds of boot —
+  before the page's 100 ms poll tick could apply the switch. On the fast CI
+  runner the control measured **one correction** that should never have been
+  possible. Fixed structurally, not with a sleep: the setters remember the
+  page's switches in atomic statics, `boot` reads them as the app is built,
+  and the page applies both switches *before* `start()`.
+- **What was verified, and how.** Locally: fmt/clippy clean, **372 tests,
+  0 failures**, release + wasm builds clean (2,526,207-byte module),
+  `asset-gen check` 109/0, and **all ten browser proofs exit 0** on this
+  machine before the PR was opened. In CI: the first green run is
+  [47468573918](https://github.com/klampatech/westworld/actions/runs/47468573918)
+  — **10m 9s**, every step green, the predict control measuring **0
+  corrections** with the switch off and the lie at 3.0001 blocks. The run
+  that caught the race is 47466531289; the one that caught the Playwright
+  OS refusal is 47465143055. PR #4 carries this branch; the docs-only commit
+  after it gets its own green run before merge.
+- **What is NOT verified.** No human has watched CI run: the artifact is the
+  review material. The race fix is structural, but only one CI run has exercised
+  it — a single green run is one sample, and the race was timing-dependent by
+  definition. The `ubuntu-24.04` pin is a workaround for the pinned Playwright,
+  not a permanent home; when Playwright learns 26.04 the pin should move to
+  `ubuntu-latest` and be re-pinned deliberately. The Node.js 20 deprecation
+  annotation on the bundled actions is noise today and breakage someday.
+- **A second agent is working in this repo.** Mid-session, another session
+  (`evo-bot-app[bot]`) checked out a `feature/concept-art` branch *from this
+  branch's HEAD* in the same working tree and committed PR #5 on top; my fix
+  commit landed on that branch by accident and was cherry-picked back onto
+  `ci/wire-the-proofs`, and the local `feature/concept-art` was reset to its
+  pushed state. Nothing was lost, but two agents sharing one working tree is
+  a collision waiting to happen — coordinate before the next session.
+- **Not done on purpose.** No badge in the README (cosmetic, Kyle's call).
+  No commit to `main`; this lands on `ci/wire-the-proofs` → PR #4.
 
 ## 2026-12-04 — The game makes noise, and every sound is synthesised in Rust (D53)
 
@@ -581,19 +1040,27 @@ where the build actually is.
 
 ## THE ONE NEXT TASK
 
-*The sound task landed 2026-12-04 — see the entry at the top of this
-file.* The remaining unticked boxes are the ones only a human can tick or
-that Kyle owns: **a human plays it** (walk/sprint/jump/mouse-look are all
-measured in a browser but the box stays unticked until someone holds a
-mouse), **concept art** (the direction is chosen, D31; judging renders is
-Kyle's), and **CI** (the loop proof exists — `tools/proofs/loop.sh` — but
-the pushing identity cannot write workflow files).
+*Phase 1's first four units landed 2026-12-05 — the body has needs (D56),
+the herd is hunted (D57), the well is dug (D58), and heat and dust are the
+west's climate (D59); see the entries at the top of this file.* The next
+unit is **the crafting graph, with the block drops that feed it**: today a
+broken block yields nothing and the pack fills by hunting only, so the
+crafting graph has no raw material to work on. Concretely: a break puts what
+the block was into the server-owned pack (the server decides, D32's rule),
+the pack is already published by `/survival`, and a recipe table turns pack
+contents into the items the wells and the camp need — the bucket being the
+one D58 named as waiting for it. Then, in order: day/night with real
+consequences (the sky still does not follow the clock, and the dust storm
+is a number rather than a picture). The two Phase 0 boxes that only a human
+can tick stay unticked on purpose: **a human plays it**, and **concept
+art** (PR #5).
 
 Not chosen, and why: **positional audio** — a mono bed and unpositioned
 one-shots are enough for Phase 0 and a panner is a decision of its own.
 **More sound families** (water, glass, cloth) — the four the generator has
 cover the town's materials; the family map in `sound_plan.rs` is where they
-would land.
+would land. **Moving the CI runner off the `ubuntu-24.04` pin** — it waits
+for Playwright to learn 26.04; the pin is deliberate, not forgotten.
 
 ## THE ONE NEXT TASK (superseded: the remote players, D52)
 
@@ -659,9 +1126,9 @@ edit log (D35) comes with it, so the holes survive a restart.
 
 ## CURRENT STATE
 
-**2026-12-04 — The server owns the world, the player, the horses, the
-townsman and the hour. The client draws the country, follows the server's
-answer for its own body, and makes noise — every sound synthesised in Rust.**
+**2026-12-05 — The server owns the world, the player, the horses, the
+townsman, the hour — and the player's hunger, thirst and stamina. Phase 1
+has begun: the body has needs (D56), and the first proof of them runs in CI.**
 
 The `westworld` clean-room rebuild has a workspace that builds, a server that
 serves, and a browser client that meshes and draws mesa country streamed from
@@ -676,15 +1143,15 @@ the server serves it, and the client plays it — the footstep chosen by the
 material under the player's feet. See the entries above for what was
 measured.
 
-The Phase 0 checklist in `docs/SPEC.md` § 8 has **six** boxes ticked — the
+The Phase 0 checklist in `docs/SPEC.md` § 8 has **seven** boxes ticked — the
 world renders in a browser, the world is bigger than one chunk with the seam
-lit across it, break/place with persistence, the town, the horse, and the
-NPC. Still unticked: walk/sprint/jump/mouse look (**all four are now
+lit across it, break/place with persistence, the town, the horse, the NPC,
+and the full loop **headless in CI** (`.github/workflows/ci.yml`, D54,
+2026-12-05 — every proof runs on every push and PR, pictures uploaded as an
+artifact). Still unticked: walk/sprint/jump/mouse look (**all four are now
 measured in a browser** — sprint and jump by the full loop, 2026-12-04 — but
-the box stays unticked until a human has held a mouse), the concept-art box
-(`concept-art/` does not exist in this repo), and the full loop **in CI**
-(the loop runs headless via Playwright — `tools/proofs/loop.sh` — but there
-is no workflow to run it in, and that is Kyle's). The architecture check is
+the box stays unticked until a human has held a mouse), and the concept-art
+box (another session is mid-PR on it, #5). The architecture check is
 **whole** except for the parts only a human can do: the server owns the
 player, and a second tab draws the first one's body (D52, 2026-12-04).
 
@@ -697,9 +1164,9 @@ every number from a script. That is what the proofs are worth and no more.
 | Repo | `github.com/klampatech/westworld` (public) |
 | Local path | `~/Development/westworld` |
 | Canonical spec | `docs/SPEC.md` |
-| Phase | 0 — the proof |
+| Phase | 0 — the proof (complete on the machine-checkable boxes); Phase 1 begun |
 | Crates | `westworld-core`, `-world`, `-sim`, `-server`, `-client`, `tools/asset-gen` |
-| Tests | 372, all passing |
+| Tests | 419, all passing |
 | Dev server | `./target/release/westworld-server --port 8099` |
 | Proofs | `tools/proofs/*.sh` — each starts its own server on its own port |
 

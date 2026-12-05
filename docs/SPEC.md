@@ -643,6 +643,25 @@ or by a test, so it cannot silently rot:
   rider. The pictures are `docs/proofs/npc-*.png`; the harness is
   `tools/proofs/npc.sh`.
 
+- **The sun heats a body, a roof cools it, and the dust dries it — and the
+  proof is a server with the survival curves turned off** (**D59**,
+  2026-12-05). The body's core temperature is pulled toward the sky's
+  exposure, and the server owns the exposure: the sun's share of the hour,
+  the shade measured from the world's own blocks over the body's head, and
+  the dust storm's share of the afternoon. Measured in a headless Chromium
+  against four servers: at **midnight** sun **0.0** and heat **0.000**, with
+  thirst running at **0.0333 a second**; at **noon in the open** sun **1.0**,
+  heat through the **0.6** threshold at **0.607**, and thirst at **0.0833 a
+  second** — **2.500×** the night's; under a **plank placed through the
+  server's own edit endpoint** the heat fell to **0.292**, toward the
+  shade's own share of **0.15**; at **15:30** the storm published its
+  **1.5** thirst multiplier, cut the sun to **0.608 × 0.2**, held the heat at
+  **0.093** and ran the thirst at **0.0500 a second** — **1.500×** the
+  night's. The control (D38) is `--no-survival` in the same full noon sun:
+  heat **0.000**, thirst **1.0**. Heat is a pressure on thirst and never a
+  fourth death. The pictures are `docs/proofs/climate-*.png`; the harness is
+  `tools/proofs/climate.sh`.
+
 ---
 
 ## 8. Phased plan
@@ -722,7 +741,12 @@ A second *player*, session management, chat and social are later. The
       chunk had changed. Every refusal path was exercised against a live
       server: placing into a solid block, breaking air, an unknown client, an
       unknown block id and a height outside the world all answer **HTTP 400**
-      with the reason.*
+      with the reason.* *Measured in `westworld` on 2026-12-05 (**D60**): the
+      economy is now part of the edit — breaking earns the block's item in the
+      breaker's pack, placing spends one, and placing what the pack does not
+      hold is refused; the proof `tools/proofs/craft.sh` measures the earn,
+      the spend, the refusal and the water exemption (water is a place, not a
+      thing) against a live server.*
 - [x] Reload the page — the world is **still there** (server-side
       persistence, **D35** — the server writes its edits down and reads
       them back when it starts. *Measured in `westworld` on 2026-12-03: the
@@ -790,12 +814,51 @@ A second *player*, session management, chat and social are later. The
       `tools/proofs/npc.sh`. *Not done:* the sky does not follow the clock
       (D50), and one townsman is not a population — he is the proof that the
       pattern works.
+- [x] **Hunger has a way back: the herd is hunted and the meat is eaten**
+      (**D57** — the animals are bodies the server owns and publishes, the
+      pack is a server-owned fact, and the swing is the server's decision).
+      *Measured in `westworld` on 2026-12-05:* a town country publishes
+      **eight animals**; the proof walked to the nearest one with the `W` key
+      a person presses (**2.72 blocks**), clicked, and the server — which
+      measures the reach against where *it* says the player is — put
+      **raw meat** in the pack; `F` ate it and the hunger bar went back to
+      **1.0**; eating with an empty pack was refused. Against `--no-animals`
+      the same keys swing at nothing and the page draws **no animals** (D38).
+      The pictures are `docs/proofs/hunt-*.png`; the harness is
+      `tools/proofs/hunt.sh`. *Not done:* breaking a block yields nothing
+      yet — the pack fills by hunting only; the crafting graph is the unit
+      that changes that.
+- [x] **Heat and dust: the west's climate is a survival pressure** (**D59** —
+      heat is a pressure on thirst, not a fourth death; the server owns the
+      sky — the clock's hour, the shade over the body's head, the storm's
+      share of the afternoon — and the client draws it). *Measured in
+      `westworld` on 2026-12-05:* four servers and one browser
+      (`tools/proofs/climate.sh`, five pictures in `docs/proofs/climate-*.png`,
+      one exit-0 run with **no console errors**). At **midnight** the
+      published sun is **0.0**, the body's heat stays **0.000**, and its
+      thirst runs at **0.0333 a second** — the baseline. At **noon in the
+      open** the sun is **1.0**, the core temperature climbs through the
+      **0.6** threshold, and the thirst runs at **0.0833 a second** —
+      **2.500×** the night's, which is `HEAT_THIRST_MULTIPLIER` measured end
+      to end. The same body is then put under a **plank placed through the
+      server's own edit endpoint** and the heat falls to **0.292** and
+      keeps falling toward the shade's own share of the sun (**0.15**):
+      shade is *measured from the world's own blocks*, not asserted, and
+      shade is not the absence of the sky. At **15:30** the dust storm
+      blows: the flag is set, the thirst multiplier is **1.5**, the sun's
+      share is cut to **0.608 × 0.2**, the heat stays at **0.093** — under
+      the threshold, because dust blocks the sun — and the thirst runs at
+      **0.0500 a second**, **1.500×** the night's. The control (D38) is
+      `--no-survival` **in the same full noon sun**: heat **0.000**, thirst
+      **1.0**, scale **0**. *Not done:* the sky does not change colour with
+      the hour and the dust is a number, not a picture — day/night with real
+      consequences is its own unit.
 - [ ] Concept art exists for the art direction and **one direction is
       chosen** (§ 6 — this is a Phase 0 deliverable, not a Phase 3 one)
       (**D31** — 09, *strata canyon town*, with the five-rule rulebook as
       the contract; the irrigated valley is in the first slice, and the
       town plan is decided: hand-authored templates before any generator)
-- [ ] The full loop runs **headless in CI** via Playwright, producing
+- [x] The full loop runs **headless in CI** via Playwright, producing
       screenshots that a human can review. *The loop itself exists and
       passes headless in `westworld` on 2026-12-04:* `tools/proofs/loop.sh`
       drives the whole game the way a person plays it — join, walk, sprint,
@@ -803,10 +866,24 @@ A second *player*, session management, chat and social are later. The
       and then proves the world is a file: a hole dug and a block placed
       beside it survive a page reload **and a restart of the server**, in a
       scratch world file of its own. It produced **11 pictures**
-      (`docs/proofs/loop-*.png`) from one exit-0 run with no console errors.
-      *What is left is the **CI** half:* there is still no
-      `.github/workflows/` — the pushing identity cannot write workflow
-      files, so the workflow that runs this in CI is Kyle's to wire.
+      (`docs/proofs/loop-*.png`) from one exit-0 run with no console
+      errors. *The CI half landed 2026-12-05* (**D54**): `.github/
+      workflows/ci.yml` runs fmt, clippy `-D warnings`, the 372 workspace
+      tests, the release and wasm builds, `asset-gen check`, and **every
+      browser proof** in a headless Chromium on every push and PR, and
+      uploads the proof pictures as an artifact. The recurring claim that
+      "the pushing identity cannot write workflow files" was half-true — the
+      HTTPS token lacks the `workflows` scope, but the SSH key works, and
+      the workflow file lands via an SSH push. The first green run is
+      [47468573918](https://github.com/klampatech/westworld/actions/runs/47468573918)
+      on PR #4: **10m 9s**, every step green, and the artifact holds the
+      pictures. Wiring the workflow exposed two defects the local runs had
+      hidden: the horse proof's `--no-horse` control asserted **0 entity
+      triangles** while the townsman (D49, landed after that proof was
+      written) contributes 228 — the control now passes `--no-npc` and
+      isolates the horses; and the first CI run caught a real race (**D54**).
+      *What is still not ticked elsewhere:* the walk/sprint/jump/mouse box
+      above stays unticked until a human has held a mouse.
 
 *Architecture checks — these must hold, but they are not the target.
 They prove the Minecraft-style split is real, not that multiplayer works:*
@@ -833,10 +910,23 @@ They prove the Minecraft-style split is real, not that multiplayer works:*
       server forgets it. The pictures are `docs/proofs/players-*.png`; the
       harness is `tools/proofs/players.sh`. The *edits* half is **D32** and
       is measured above.
-- [ ] Single-player is a server session with one client. **No separate
+- [x] Single-player is a server session with one client. **No separate
       offline path exists in the code** (**D30** — there is no offline path
       to have: the client cannot start without the server's answer, and
-      the code has no way to simulate a player the server has not seen.)
+      the code has no way to simulate a player the server has not seen).
+      *Measured in `westworld` on 2026-12-05* (**D55**): the claim is now
+      a proof, `tools/proofs/no-offline.sh`. Against a **dead port** the
+      headless Chromium cannot even load the page — `net::ERR_CONNECTION_REFUSED`;
+      the same browser against the same port once the server is listening
+      boots and meshes **25 chunks, 14,012 triangles**; and against the dead
+      port **again**, after the server was killed, a fresh context is refused
+      just the same — no cached copy of the page or the module survives as an
+      offline session. The structural half is read out of the code by the same
+      script: the client's source contains **no** reference to the generator
+      crate and **no** local store of the world (no `localStorage`, no
+      IndexedDB). The picture is `docs/proofs/no-offline-control.png`; the
+      harness is `tools/proofs/no-offline.sh` + `no-offline.py`, and CI runs
+      it on every push and PR.*
 
 #### Art direction — Phase 0 deliverable
 
@@ -922,6 +1012,43 @@ animals to hunt.
 
 **Playtest acceptance:** a player can survive three in-game days by
 planning — and die by failing to.
+
+*Phase 1 progress, measured in `westworld` on 2026-12-05 (**D56**, **D57**,
+**D58**, **D59**, **D60**, **D61**): the first six units have landed. **D56:** hunger, thirst and
+stamina run on the server's own clock (`westworld-sim::survival`, tunable
+curves, no western content), the server gates the sprint on the body's
+stamina, water is drunk where the server's own block table says there is
+water, and a body left to itself dies of neglect, the death counted and the
+body respawned. **D57:** the first animals to hunt — eight of them, bodies
+the server owns and published, killed by a swing the server measures and
+refusing, eaten from a server-owned pack, hunger restored. **D58:** the
+water table — three blocks under the low ground, absent from the high and dry
+ground — and the well a player digs: the seep is a function of the landform
+and the edit log, so the well is full the moment it is dug and full after a
+restart. Proved by `tools/proofs/survival.sh`, `tools/proofs/hunt.sh` and
+`tools/proofs/well.sh` — the last against the land itself as the control (the
+mesa stays dry at every depth). **D59:** heat and dust — the body's core
+temperature is pulled toward the sky's exposure, and the server owns the
+exposure: the sun's share of the hour (a curve pinned to the clock), the
+shade measured from the world's own blocks over the body's head, and the dust
+storm scheduled in the afternoon the way the townsman's day is. A body above
+the threshold runs its thirst 2.5× as fast and heat never kills on its own.
+Proved by `tools/proofs/climate.sh` against four skies, with `--no-survival`
+in full noon sun as the control. **D60:** the crafting graph and the block
+drops that feed it — breaking a block earns its item in the breaker's pack,
+placing spends one, and the graph is four recipes the server owns and runs
+against the pack. The client's hotbar **is the pack**: what a body can place
+is what it carries. Proved by `tools/proofs/craft.sh`. **D61:** day and
+night with real consequences — the sky follows the server's hour: the teal
+and the violet sink toward a night sky and a deep violet shade as the clock
+carries the hour round, and rise again at noon. The curve is the sim's own
+(`westworld_sim::sky::daylight`), the same half-cosine the climate's
+exposure uses, so the sky and the thirst curve cannot disagree about what
+time it is. Proved by `tools/proofs/daynight.sh`: the midnight frame is
+measurably darker than the noon frame, and the turning day's light carries
+round. Phase 1's units are all landed; the phase's *playtest* acceptance —
+a player survives three in-game days by planning — is a human question and
+stays open.*
 
 ### Phase 2 — The western layer
 
@@ -1054,6 +1181,156 @@ pipeline that produces them, for no gain.
 carries its own `HANDOFF.md` entry, which would have overwritten the live
 handoff with a stale one. Only `concept-art/` was taken; the handoff and
 this spec were written fresh against the current tree.
+
+**D59 — 2026-12-05 — Heat is a pressure on thirst, and the sky belongs to
+the server.**
+
+Phase 1's fourth unit: heat and dust. A body's **core temperature** is pulled
+toward the sky's exposure on its own curve
+(`westworld_sim::survival`, `HEAT_TIME_SECONDS = 90`), and a body above
+`HEAT_THRESHOLD = 0.6` runs its thirst `HEAT_THIRST_MULTIPLIER = 2.5` times
+as fast. The exposure is **the server's**: the sun's share of the hour (a
+half-cosine pinned to the clock, 0.0 at night and 1.0 at noon), times the
+**shade** measured from the world's own blocks — a solid block over the
+body's head shades it to `SHADE_EXPOSURE = 0.15`, and open sky does not —
+times the **dust storm's** share of the afternoon
+(`STORM_EXPOSURE = 0.2`, `STORM_THIRST_MULTIPLIER = 1.5`, scheduled
+15:00–16:00 on the clock the way the townsman's day is, D49). The client
+computes none of it and draws a heat bar and a `DUST STORM` flag from what
+`/survival` publishes.
+
+The **west's** climate is the server's because a schedule has to be a
+schedule *of* something and the clock is the server's (D50); the **heat
+curve** is Layer 1 and lives in `westworld-sim` beside hunger and thirst,
+because a body warming in the sun would feel at home in any survival game.
+That split is the boundary rule applied to a unit that has one foot in each
+layer.
+
+**Heat never kills.** A body above the threshold drinks itself dry sooner,
+and death stays "the absence of the others" (D56): there are three meters
+and one death, and adding a fourth death would have made the unit about
+dying rather than about water. Shade is **not** the absence of the sky
+either — a shaded body at noon still feels the reflected light, which is
+why the shade's share is 0.15 and not 0.0, and why the proof waits for the
+body to *settle* under a roof rather than accepting the first sample that
+crosses a line.
+
+Rejected: **heat as a fourth death** (above); **the client computing the
+exposure** (the client would need the hour, the weather and the blocks over
+its head, and two clients in the same street could disagree about the
+afternoon — D30's rule: the server owns what a body is); **a light-map
+lookup for shade** (the world's own block table already says what is solid,
+D24; a column over the head is the honest reading of "is this body in the
+shade", and a baked light value would make shade a property of the chunk
+rather than of the body); **random storms** (a storm a proof cannot predict
+is a storm a proof cannot measure — the schedule is on the clock, like the
+townsman's day); **heat pressing on hunger or stamina** (one pressure per
+unit; thirst is what the west charges a body for, and stacking multipliers
+would make the curves untunable); **visible dust and a sky that follows the
+hour** (that is day/night with real consequences — its own unit, and the
+renderer is not what this unit is about).
+
+**D60 — 2026-12-05 — The economy is the pack: breaking earns, placing
+spends, and the graph is a question the pack answers.**
+
+Phase 1's fifth unit: the crafting graph and the block drops that feed it.
+The pack stops being a trophy shelf and becomes an economy. Breaking a block
+puts what it was into the breaker's pack (`item_for_block` — a block item
+shares its block's id, so the drop is a lookup and not a translation table
+that can drift); placing one takes one out, and placing what the pack does
+not hold is refused with the reason. The check happens **before** anything
+is written, so a refused edit leaves the world untouched, and the economy is
+committed only once the edit itself has succeeded: a refused or lost edit
+spends nothing and earns nothing.
+
+Water is exempt, and the exemption is the item registry's own rule made
+load-bearing: water is a place, not a thing a body carries. Placing water
+costs the pack nothing, and breaking it earns nothing — the survival proof's
+water placement needed no change, because the rule was already written down
+in the registry and the economy obeys it.
+
+The graph is four recipes, all Layer 1, all fed by things the land itself
+holds: `saw_planks` (a log, two planks), `smelt_glass` (two sands, one
+glass), `press_adobe` (sand and hardpan) and `frame_lamp` (glass and tin).
+A recipe is a **multiset question** — does the pack hold the inputs — not a
+shaped grid: the pack is a set of counts, and a recipe that pretended to
+fill a grid nobody renders would be a lie the server tells. The server owns
+the graph and the pack (`POST /craft`, `GET /crafts`); the client's hotbar
+**is the pack** — its slots are rebuilt from the server's own `/survival`
+answer, so what a body can place is what it carries, and the client decides
+nothing. The craft bar on the page lights what the pack can feed; that
+annotation is display only, and the server is what answers.
+
+The proof (`tools/proofs/craft.sh`) walks the whole economy against a live
+server: the scan finds the land's own sand, hardpan and juniper (the
+hardpan is a patch of the plain's surface on a scale of tens of blocks, so
+the proof walks the body out to it, the way the well proof walks to the
+mesa); four breaks earn three families; the spend fills the holes the proof
+dug and is refused when the pack empties; the water exemption is measured;
+and the graph runs `smelt_glass`, `press_adobe` and `saw_planks`, refusing
+the recipes the pack cannot feed, the recipe that does not exist, and the
+client that never joined.
+
+Rejected: **a shaped-grid crafting system** (the pack is a multiset, not a
+3x3 grid; a grid UI is a conversation of its own, and a grid the server
+validates but the player cannot see is a lie); **drops as a separate
+probability table** (a block drops what it is — the drop *is* the block's
+id; a rarity roll on breaking a block would make the economy a slot machine
+and the registry a suggestion); **the pack persisting across restarts** (the
+world file is a log of block edits, D35; a body's pack is a session fact,
+like the body itself, D30 — what a body carries dies with the body, and
+that is the honest shape of scarcity); **crafting as a client decision** (the
+client draws what the pack can feed and asks; the server runs the recipe and
+owns the answer — D30's rule, and the reason the craft bar's lighting is
+labelled display-only); **food recipes** (cooking would need fire, and fire
+is a unit of its own — the graph starts with what the land gives up raw).
+
+**D61 — 2026-12-05 — The sky follows the server's hour, and the night is
+the day's own palette dimmed.**
+
+Phase 1's sixth and last unit: day and night with real consequences. The
+consequence is a **picture**: the sky's teal and the shade's violet sink
+toward a night sky and a deep violet shade as the server's clock carries the
+hour round, and rise again at noon. The curve is the sim's own
+(`westworld_sim::sky::daylight`) — a half-cosine pinned to the clock, 0.0 at
+midnight and 1.0 at noon, the same shape the climate's exposure uses (D59) —
+so the sky and the thirst curve cannot disagree about what time it is. The
+server publishes the light with the clock (`/entities`' `clock.light`); the
+client's palette is rebuilt from it, and only when it changes by a visible
+step, so the frame loop does not rebuild it sixty times a second. The client
+decides nothing: D30's rule applied to the hour, one more time.
+
+The night is **not black**. The night's floor (`NIGHT_FLOOR = 0.18`) is the
+shade's own violet at a fifth of its brightness: the night's colour is the
+shade's colour, not its absence, and a sky that went fully black would be a
+different art direction than the one the atlas was painted for (D25). The
+sun keeps its warmth at every hour — a multiply cannot raise a channel, so
+the warmth is carried by the sun colour itself.
+
+The proof (`tools/proofs/daynight.sh`) measures the consequence as a
+picture: the midnight frame is darker than the noon frame (mean RGB 76.6 vs
+108.6 on the red channel), the published light is the floor at midnight and
+1.0 at noon, and on a turning day (a 60-real-second day) the light carries
+round and the frame darkens with it. The night flag is the clock's own
+reading (six to six), and the HUD draws a light bar beside the clock.
+
+Rejected: **a black night** (a sky with no light in it is a different game;
+the floor is the night's own violet, and the atlas was painted for a warm
+low sun, not a void); **the client computing the sky from its own clock** (the
+client does not keep time — D30's rule; two clients looking at the same
+street must be looking at the same hour, and the server's clock is the one
+the townsman's schedule and the climate's thirst curve already read);
+**a sun that moves across the sky** (the sun's position is a renderer's
+conversation — the mesher and the shader own light direction, and this unit
+is the palette's, not the geometry's); **stars and a moon** (the night's
+floor is the shade's violet dimmed; stars are a texture conversation, and
+the atlas is the pipeline's, not this unit's); **night consequences beyond
+the picture** (the heat curve already charges a body for the sky's exposure
+(D59); a cold night would be a fourth meter, and D56's death is "the absence
+of the others", not the weather); **a day/night renderer as a separate
+change** (D59 rejected it as its own piece of work; this is that piece, and
+it is the palette's — the shader's `u_sky` and the clear colour are the
+seam, and they were already there).
 
 **D35 — 2026-12-02 — The world is a file, not a memory.**
 The world is **generated**: the server makes a chunk when a client asks
@@ -1842,6 +2119,190 @@ earned **one whinny** and riding **7 to 8 hoofbeats**, the wind bed running
 at 0.04 in the street and the town bed at 0.45 — and at `--no-town` the
 town gain is **0** while the wind is unchanged. No console errors.
 
+**D54 — 2026-12-05 — The page's switches apply before the client talks, and
+CI runs every proof on every push.**
+
+Wiring `.github/workflows/ci.yml` — fmt, clippy `-D warnings`, the workspace
+tests, the release and wasm builds, `asset-gen check`, and every browser
+proof under `tools/proofs/` in a headless Chromium, with the proof pictures
+uploaded as an artifact — exposed two defects that local runs had hidden.
+The first is a proof bug: the horse proof's `--no-horse` control asserts the
+frame holds **0 entity triangles**, but the townsman (D49) landed *after*
+that proof was written and is a body too — 228 entity triangles. The control
+now passes `--no-npc`, because what the control is for is isolating the
+horses, and a control that fails on an unrelated body proves nothing.
+
+The second is a real race, and the first thing CI caught that no local run
+ever had: `?reconcile=0` is the negative control for D30's proof — the
+client must *not* correct — and the first CI run measured **one correction**
+with the switch off. The client records an input every fixed tick while its
+body has ground, so the first `/input` answer arrives within milliseconds of
+boot; the page applied the switch on its first 100 ms poll tick, and on a
+fast runner the answer won. The fix is structural, not a longer sleep: the
+setters (`set_edits`, `set_reconcile`) now remember what the page asked for
+in atomic statics independent of the app's existence, `boot` reads them again
+as the app is built, and the page applies both switches *before* `start()`.
+There is no window with the wrong switch at any machine speed. The second CI
+run is green end to end: 32 corrections with reconciliation on, error
+0.0000; **0 corrections** with it off, the lie measured at 3.0001 blocks.
+
+Rejected: **sleeping longer in the proof** (the race would stay, hidden by
+luck — a control that passes on a slow machine and fails on a fast one is
+not a control); **a query-string read inside the wasm** (the client would
+then own the page's URL, which is the page's business); **disabling the
+corrections counter when the switch is off** (the counter is the measurement
+the control is made of — it must be able to fail).
+
+Also pinned in the workflow, for the same reason as everything else here:
+the runner is `ubuntu-24.04`, because the pinned Playwright refuses the
+26.04 image it does not know yet; `wasm-bindgen-cli` is read out of
+`Cargo.lock` at run time, so the CLI and the crate cannot drift apart.
+
+**D55 — 2026-12-05 — "No offline path" is a proof, not a sentence.**
+
+The last unticked *architecture* box in Phase 0 said single-player is a
+server session with one client and that no separate offline path exists in
+the code. A box like that can rot: it claims an absence, and absences are
+the one thing a reviewer cannot see in a diff. So the claim now has a harness
+like every other one. `tools/proofs/no-offline.sh` measures four things in
+one run: the headless browser against a **dead port** is refused
+(`ERR_CONNECTION_REFUSED`) — the page, the glue, the wasm module and the
+world are all served by the game server, so with no server there is nothing
+to boot; the **same browser against the same port** once the server is
+listening boots and meshes 25 chunks (that control is what makes the refusal
+a measurement); the dead port **again after the server was killed**, in a
+fresh context, refusing identically — no cached copy survives as an offline
+session; and the **structural** read, done by the same script: the client's
+source contains no reference to the generator crate and no local store of the
+world (`localStorage`, IndexedDB), so there is no code path by which the
+client could author the country itself. The proof runs in CI on every push
+and PR, so the absence is re-checked forever.
+
+Rejected: **asserting the client shows a friendly "server unreachable" screen**
+(that is a feature the architecture does not need, and building it first would
+have been a client-side state the server never sanctioned); **a unit test over
+the source text alone** (it would have proved the grep, not the browser);
+**dropping the unused `westworld-world` dependency from the client crate**
+(the native `mesa` example links the generator on purpose as a development
+tool; the structural grep distinguishes the browser path from it, and a
+manifest-level removal would break the example for no architectural gain).
+
+**D56 — 2026-12-05 — The survival stats are a body's needs, owned by the
+server, and the curves live in the sim.**
+
+Phase 1's first unit: hunger, thirst and stamina. The model is
+`westworld_sim::survival` — pure, tunable constants, every one of them with
+a test that fails if the constant is changed to break the contract — and the
+server owns the numbers exactly as it owns the body (D30's rule applied to a
+body's needs): the session advances the meters on the sixty-hertz clock,
+gates the sprint on the stamina bar (a body with no stamina in it walks,
+whatever the keys say — the gate is on the server, so a client cannot
+out-sprint the body by predicting kindly), answers `POST /drink` by measuring
+the water in reach of where *it* says the player is, and counts deaths. A
+death resets the meters: that reset *is* the respawn, and `deaths` is the
+proof it happened. The client draws the meters — `GET /survival?client=`,
+four times a second — and computes nothing.
+
+The curves are Layer 1 on purpose: they know nothing about the west, and the
+boundary rule is why they live in `westworld-sim` beside the physics rather
+than in the server's town or clock. `--no-survival` is the D38 negative
+control — the meters stay full forever — and `--survival-scale` runs them
+faster or slower, which is how the proof watches a grave in seconds instead
+of minutes.
+
+Rejected: **the client predicting the meters** (the client would then own
+the curves, and two curves that drift apart are two needs; the meters move
+in quarters of a second, which is finer than the curves run); **health as a
+fourth meter** (Phase 1's scope is hunger, thirst, stamina — death is the
+absence of the others, and a health bar is a damage system's business);
+**persisting the meters in the world file** (the meters are a session fact,
+like the horse's position: the world file is a log of block edits, D35);
+**the townsman having needs** (he is the proof that the schedule pattern
+works, and a death-teleport in his day would break it — his session runs at
+scale 0).
+
+**D57 — 2026-12-05 — The herd is bodies the server owns and publishes, and
+the pack is a server-owned fact.**
+
+Phase 1's second unit: food, inventory and the first animals to hunt. The
+herd is a `Herd` of eight animals on the server, each one a real `Sim`
+capsule fed one input a tick — the wander is an input, not a teleport, so the
+simulation's rules (gravity, ground, collision) are what stop an animal at a
+slope and land it on the ground, exactly as they are for a player's body
+(D30's rule a sixth time). An animal is published through `GET /entities`
+beside the horses and the townsman; the client draws it through the same
+model-and-atlas path as every other body, and decides nothing about where it
+is or where it is going. The killed animal is **put back at the spawn** and
+the herd never shrinks: a hunt is a loop, not a resource to be exhausted —
+the herds of the west were not exhausted by hunting, and a game whose herd
+disappears is a game that teaches the wrong lesson about scarcity.
+
+The pack is an `Inventory` on the session: a map from item id to count, with
+a stack cap, and it is a server-owned fact exactly as the body is. `POST
+/hit` measures the reach against where the *server* says the player is and
+refuses if nothing is there; `POST /eat` takes one item out of the pack and
+raises hunger by the registry's food value. The client guesses — from the
+animals the server published — whether a left click is a swing or a block
+edit, and the guess is deliberately generous: a swing the server refuses
+costs one refused request, while a swing the client hides costs the hunt.
+
+The animal model is generated (`tools/asset-gen`'s `animal()`: a barrel,
+a chest, a neck, a head, a muzzle, two pricked ears, a tail, four legs in
+diagonal pairs) from the atlas's own browns and tawny — no new material was
+invented, and the model is smaller than a horse on purpose: it is the first
+thing to hunt, not the first thing to ride.
+
+Rejected: **client-owned animals** (the client would then own the herd's
+positions, and two herds that drift apart are two games); **a herd that
+shrinks when hunted** (the lesson a shrinking herd teaches is scarcity as
+extinction; the real herds were hunted and came back, and the respawn at the
+spawn is the honest shape of that); **meat as a block drop** (breaking a
+block yields nothing yet — that is the crafting graph's unit, and a drop
+table without a crafting graph is a table nobody can use); **the animals
+needing survival meters** (an animal's needs are the wander's business, and
+a hunger curve on a deer is a curve nobody reads).
+
+**D58 — 2026-12-05 — The water table is a fact of the land, and the well a
+player digs is the land answering.**
+
+Phase 1's third unit: water sources and wells. The groundwater table sits
+three blocks (`GROUNDWATER_DEPTH`) below the surface of every column that
+holds groundwater — the plain, the drain, the wash, the field — and is
+absent from the high and dry ground (talus, bench, mesa top). A player who
+digs a cell at or below their column's table opens a weep: the cell comes
+back water. The seep lives in chunk generation, as a pure function of the
+landform and the edit log — not as a record of its own — so the well is full
+the moment it is dug, full after a restart, and the edit log remembers only
+what the players did, never the water that answers them. A wet cell can
+cannot be dug away (digging it is refused the instant it is dug: the seep
+refills it from the land), which is what makes the well a well and not a
+shaft: the water table is the bottom.
+
+The drink needed no new code: `POST /drink` already measures the water in
+reach of where the server says the body is, and a body that breaks its own
+floor falls into the shaft it dug and stands in the water. The body that
+stands on the surface above a sealed well cannot drink — the water is three
+blocks down, outside the reach — and that is the honest shape of it: a well
+is drunk from by someone at the bottom of it, or from a bucket that does not
+exist yet.
+
+The control is the land itself (D38's rule, one more time): the same four
+digs on a mesa column weep nothing at any depth, because a mesa holds no
+groundwater at all. The proof (`tools/proofs/well.sh`) measures the weep
+(block 15 at the table, air above it), the drink (the thirst bar goes up),
+and the mesa's dryness.
+
+Rejected: **a bucket and a carried-water item** (that is the crafting
+graph's unit, and a bucket without a crafting graph is a item nobody can
+make); **flowing water — a fluid simulation spreading along the table** (the
+seep is a cell-level fact, not a fluid; a flowing-water system is a Phase 3
+conversation, and the spec's non-goal list does not forgive scope); **the
+water table at a fixed world y** (the land is not level: a table tied to
+absolute height would weep in the mesas and stay dry in the washes — the
+table is a function of the column, like everything else about the land);
+**the client predicting the seep** (the seep is a fact of the server's world;
+the client draws the chunk it is sent, D32).
+
 **D1 — 2026-12-01 — The deliverable is a game, not an engine.**
 Kyle chose one great western survival crafting game over a reusable voxel
 engine with a western as its proof. The proof *is* the game. Consequence: we
@@ -2535,6 +2996,18 @@ came with it. The Phase 0 checklist was reset to unticked, because nothing in
 this repo is done. Every D-number still binds. The first task is the
 foundation: a workspace that builds, a server that serves, and a world that
 renders.
+
+**2026-12-05 — The sky follows the server's hour (D61).** Phase 1's sixth
+and last unit: day and night with real consequences. The sky's teal and the
+shade's violet sink toward a night sky and a deep violet shade as the clock
+carries the hour round; the curve is the sim's own half-cosine, the same
+shape the climate's exposure uses. Proved by `tools/proofs/daynight.sh`.
+
+**2026-12-05 — The economy is the pack (D60).** Phase 1's fifth unit:
+the crafting graph and the block drops that feed it. Breaking a block earns
+its item in the breaker's pack, placing spends one, water is exempt (a place,
+not a thing), and the graph is four recipes the server owns — the client's
+hotbar **is the pack**. Proved by `tools/proofs/craft.sh`.
 
 **2026-12-03 — The town's parts are joined by numbers (D42, D43).**
 Kyle's seven pictures of the town were turned into seven geometry

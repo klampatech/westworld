@@ -137,6 +137,29 @@ pub struct Column {
     pub carve: f64,
 }
 
+/// How far below the surface of a column that holds groundwater the water
+/// table sits (D58). Three blocks: dig the surface and two sub-surface
+/// blocks dry, and the fourth weeps. The number is the whole of the well
+/// mechanic's depth; it is a constant with a test that fails if it is
+/// changed to break the contract.
+pub const GROUNDWATER_DEPTH: i32 = 3;
+
+impl Column {
+    /// The y of this column's groundwater table: the highest y whose cell
+    /// weeps when a player digs it out. `None` for the high and dry ground
+    /// — talus, benches, mesa tops — where the water is not. The low ground
+    /// of the plain holds it: plains, drains, washes and the irrigated
+    /// strip beside a wash.
+    pub fn groundwater_table(&self) -> Option<i32> {
+        match self.kind {
+            ColumnKind::Plain | ColumnKind::Drainage | ColumnKind::Water | ColumnKind::Field => {
+                Some(self.top as i32 - GROUNDWATER_DEPTH)
+            }
+            ColumnKind::Talus | ColumnKind::Bench | ColumnKind::MesaTop => None,
+        }
+    }
+}
+
 /// A juniper.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Tree {
@@ -535,7 +558,6 @@ impl Pad {
         t * t * (3.0 - 2.0 * t)
     }
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
