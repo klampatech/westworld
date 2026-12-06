@@ -20,6 +20,26 @@ pub const SATURATION_CAP: f64 = 0.80;
 /// tile. 1.0 means the wrap is indistinguishable from the interior.
 pub const SEAM_LIMIT: f64 = 1.25;
 
+/// The structure floor (rule 2, "brush-stroke irregularity, not a texel
+/// grid").
+///
+/// A tile's **structure** is the share of its tonal variance that survives a
+/// step back: the variance of its 4×4 box-averaged luminance over the total.
+/// An independent pixel lattice — a texel grid — keeps one sixteenth of its
+/// variance at that scale, because a box average of sixteen independent
+/// pixels is itself nearly flat. A tile painted in strokes and washes keeps
+/// most of it, because a stroke is coherent at the scale of the block.
+///
+/// The floor is set above three times the independent-lattice baseline: a
+/// tile that scores under it is, by measurement, a grid of pixels rather
+/// than a painted surface, however much tonal variation the tile carries.
+/// The variation rule cannot see that — a fine sine grid is as "varied" as
+/// a stroke — which is why the rule needs its own measurement.
+pub const STRUCTURE_FLOOR: f64 = 0.20;
+
+/// The box side, in pixels, of the step back the structure rule measures.
+const BOX: usize = 4;
+
 /// One material's measurements.
 #[derive(Clone, Debug)]
 pub struct MaterialReport {
@@ -30,6 +50,11 @@ pub struct MaterialReport {
     /// Tonal variation relative to the tile's own brightness: the standard
     /// deviation of luminance over its mean. A flat material is ~0.
     pub variation: f64,
+    /// How much of the tile's tonal variance survives a step back: the
+    /// variance of the 4×4 box-averaged luminance over the total. An
+    /// independent pixel lattice scores 1/16 here; a painted surface scores
+    /// most of 1. A tile under [`STRUCTURE_FLOOR`] is a texel grid.
+    pub structure: f64,
     /// Mean HSV saturation, 0..1.
     pub saturation: f64,
     /// How much worse the wrap seam is than an ordinary seam inside the
@@ -50,8 +75,8 @@ impl Report {
 
     /// The number of individual checks that ran.
     pub fn checks(&self) -> usize {
-        // Four rules a material, plus one manifest check.
-        self.materials.len() * 4 + 1
+        // Five rules a material, plus one manifest check.
+        self.materials.len() * 5 + 1
     }
 }
 
@@ -96,6 +121,10 @@ pub fn check_atlas(atlas: &Atlas) -> Report {
         let mut green = 0usize;
         let mut pixels = 0usize;
         let mut lum = Vec::new();
+        // The step back: the 4×4 box averages of every tile, pooled. What
+        // survives the box average is what the eye sees from across the
+        // canyon; what does not survive it lives at the scale of the texel.
+        let mut blocks = Vec::new();
         let mut sat_sum = 0.0;
         // The seam: the difference across the wrap, against the roughest
         // difference between two adjacent rows or columns *inside* the tile.
@@ -114,6 +143,19 @@ pub fn check_atlas(atlas: &Atlas) -> Report {
                 }
                 lum.push(luminance(p));
                 sat_sum += saturation(p);
+            }
+            let side = TILE / BOX;
+            for by in 0..side {
+                for bx in 0..side {
+                    let mut s = 0.0;
+                    for y in 0..BOX {
+                        for x in 0..BOX {
+                            let i = ((by * BOX + y) * TILE + (bx * BOX + x)) * 4;
+                            s += luminance(&px[i..i + 4]);
+                        }
+                    }
+                    blocks.push(s / (BOX * BOX) as f64);
+                }
             }
             // The seam: the difference between the tile's first and last
             // column, against the difference between two ordinary adjacent
@@ -158,6 +200,19 @@ pub fn check_atlas(atlas: &Atlas) -> Report {
         let green_share = green as f64 / pixels as f64;
         let mean_sat = sat_sum / pixels as f64;
         let seam = seam_wrap / seam_inner.max(1e-6);
+        // The structure: the variance of the box-averaged field over the
+        // total. A flat tile has no structure to measure, and scores 0.
+        let structure = if var > 1e-9 {
+            let bmean = blocks.iter().sum::<f64>() / blocks.len() as f64;
+            let bvar = blocks
+                .iter()
+                .map(|b| (b - bmean) * (b - bmean))
+                .sum::<f64>()
+                / blocks.len() as f64;
+            bvar / var
+        } else {
+            0.0
+        };
 
         if !m.allows_green && green > 0 {
             report.failures.push(format!(
@@ -168,6 +223,12 @@ pub fn check_atlas(atlas: &Atlas) -> Report {
         if variation < 0.035 {
             report.failures.push(format!(
                 "{}: tonal variation {variation:.4} — a flat material fails rule 2",
+                m.name
+            ));
+        }
+        if structure < STRUCTURE_FLOOR {
+            report.failures.push(format!(
+                "{}: structure {structure:.3} is under the {STRUCTURE_FLOOR:.2} floor — a texel grid fails rule 2",
                 m.name
             ));
         }
@@ -189,6 +250,7 @@ pub fn check_atlas(atlas: &Atlas) -> Report {
             allows_green: m.allows_green,
             green: green_share,
             variation,
+            structure,
             saturation: mean_sat,
             seam,
         });
@@ -368,6 +430,97 @@ mod tests {
         for m in report.materials.iter().filter(|m| !m.allows_green) {
             assert_eq!(m.green, 0.0, "{} carries green", m.name);
         }
+    }
+
+    #[test]
+    fn a_texel_grid_is_caught() {
+        // Rule 2, measured: a tile whose variance lives at the texel scale —
+        // a one-pixel stripe grid, the finest grid a texture can be — has
+        // no structure at the scale of the block, and fails. The box average
+        // of a one-pixel stripe is the same flat field in every box.
+        let mut atlas = Atlas::build();
+        let entry = atlas.manifest.material("desert_sand").unwrap().clone();
+        for t in &entry.tiles {
+            for y in 0..t.h {
+                for x in 0..t.w {
+                    let light = (x + y) % 2 == 0;
+                    let i = ((t.y + y) as usize * crate::atlas::ATLAS + (t.x + x) as usize) * 4;
+                    let v = if light { 220 } else { 120 };
+                    atlas.pixels[i] = v;
+                    atlas.pixels[i + 1] = (v as u32 * 3 / 4) as u8;
+                    atlas.pixels[i + 2] = (v as u32 / 2) as u8;
+                }
+            }
+        }
+        let report = check_atlas(&atlas);
+        assert!(!report.passed());
+        assert!(
+            report
+                .failures
+                .iter()
+                .any(|f| f.contains("desert_sand") && f.contains("structure")),
+            "the texel grid was not caught: {:#?}",
+            report.failures
+        );
+    }
+
+    #[test]
+    fn an_independent_lattice_scores_the_baseline() {
+        // The floor's arithmetic, on a synthetic pair. An independent pixel
+        // lattice averages to one sixteenth of its variance at the box
+        // scale; a field whose variance lives at the block scale keeps all
+        // of it.
+        let mut noise = vec![0.0f64; TILE * TILE];
+        let mut seed: u64 = 0x5A5A_83F2_9C17_4D31;
+        for v in noise.iter_mut() {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            *v = (seed >> 33) as f64 / (1u64 << 31) as f64;
+        }
+        let n_var = variance(&noise);
+        let n_blocks = box_means(&noise);
+        // Sixteen independent pixels average to a nearly flat block: the
+        // pooled block variance is one sixteenth of the pixel variance, in
+        // expectation, and nowhere near the floor.
+        assert!(variance(&n_blocks) / n_var < 0.20);
+
+        // A field whose variance lives at the block scale — eight-pixel
+        // superblocks of constant tone, aligned with the boxes — keeps all
+        // of it: every box average is exactly one superblock's tone.
+        let mut smooth = vec![0.0f64; TILE * TILE];
+        for y in 0..TILE {
+            for x in 0..TILE {
+                let tone = ((x / 8) as f64 * 0.7 + (y / 8) as f64 * 0.3).sin();
+                smooth[y * TILE + x] = tone;
+            }
+        }
+        let s_var = variance(&smooth);
+        let s_blocks = box_means(&smooth);
+        assert!(variance(&s_blocks) / s_var > 0.9);
+    }
+
+    /// The 4×4 box averages of a row-major luminance field, in box order.
+    fn box_means(lum: &[f64]) -> Vec<f64> {
+        let side = (lum.len() as f64).sqrt() as usize;
+        let mut out = Vec::new();
+        for by in 0..side / BOX {
+            for bx in 0..side / BOX {
+                let mut s = 0.0;
+                for y in 0..BOX {
+                    for x in 0..BOX {
+                        s += lum[(by * BOX + y) * side + bx * BOX + x];
+                    }
+                }
+                out.push(s / (BOX * BOX) as f64);
+            }
+        }
+        out
+    }
+
+    fn variance(v: &[f64]) -> f64 {
+        let m = v.iter().sum::<f64>() / v.len() as f64;
+        v.iter().map(|x| (x - m) * (x - m)).sum::<f64>() / v.len() as f64
     }
 
     #[test]
