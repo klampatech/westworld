@@ -1151,6 +1151,57 @@ This spec is ready to be built when:
 
 Each decision is atomic: when, what, why, and what was rejected.
 
+**D63 — 2026-12-05 — A texture is painted in three layers, and the share of
+its variance that survives a step back is measured.**
+
+The rulebook is five rules, and three of them are about the texture: no
+saturated green, hand-painted rather than pixel art, muted rather than candy.
+The check suite enforced two of them. Rule 2 — "brush-stroke irregularity, not
+a texel grid" — was enforced only as *not flat*: aggregate statistics that
+could not tell a coherent structure from a texel grid, because a fine sine grid
+is as "varied" as a stroke. So the worst offenders passed the build. Measured
+over the first tile of each material, the structure ratio (the share of tonal
+variance that survives a 4×4 box average) ran from **0.018** (field_green, a
+six-cycle sine carrier and nothing else) through **0.142** (bleached_wood) and
+**0.196** (weathered_planks) — an independent pixel lattice scores one
+sixteenth at that scale, and these tiles were close to it.
+
+The fix has two halves. The painters now build every material in **three
+layers**: a **wash** (a broad tonal drift, one or two cycles across the whole
+tile — a swatch without the drift reads as printed, not as painted), a
+**stroke** (directional, connected features at the scale of the *stroke*, three
+to eight pixels on a thirty-two-pixel tile, each modulated by a slow pressure
+so the brush lifts at the end), and a **tooth** (one fine octave, small enough
+that it reads as grain rather than pattern). The wash and the tooth are
+multiplied into every material's output in `paint`, so no painter can opt out;
+each `Kind` only supplies the strokes on top. And `check.rs` now measures each
+material's **structure** the same way and fails the build on any material under
+`STRUCTURE_FLOOR = 0.20` — set above three times the independent-lattice
+baseline, so a texture that is merely noisy-but-varied still fails. The suite
+goes from 109 checks to 136, and every material now clears the floor: the
+worst is bleached_wood at 0.277.
+
+**Rejected: a per-variant structure floor.** The stricter reading — every
+variant of a material must clear the floor on its own — would flag three
+materials whose worst variant scores under 0.20. But the existing enforcement
+(variation, saturation) is pooled over the variants, and consistency with the
+rule the build has always enforced matters more than a stricter metric invented
+after the fact. If the per-variant reading is ever wanted, it is a rule
+change, made in the open, not a number smuggled in under a rebuild.
+
+**Rejected: the saturation cap the pipeline doc once claimed.** `docs/ASSET-
+PIPELINE.md` said mean saturation is capped at 0.65; the code has always used
+`SATURATION_CAP = 0.80`, because the approved canyon red `#b5502b` measures
+0.76 on its own and a 0.65 cap would fail the very colour the direction is
+built on. The doc has been corrected to match the code, and the cap stays at
+0.80.
+
+**Rejected: rebuilding the noise layer.** The fix builds on the existing
+primitives — `tile_noise`, and the `tile_fbm`/`tile_ridge` layered on it — so
+the wrap-at-edges, tileability invariant documented in `docs/ASSET-PIPELINE.md`
+keeps holding. A texture that does not tile has a visible seam every time two
+blocks sit side by side, and no amount of structure hides that.
+
 **D62 — 2026-12-05 — The concept art is in the tree, so the rulebook has
 something to point at.**
 

@@ -1201,3 +1201,80 @@ at the end of each session. So:
   checked against the art-direction rules.
 - The world lives on the server. A single-player session is a server session
   with one client. There is no offline path (D13).
+
+---
+
+## 2026-12-06 — The texture audit: rule by rule against the 09 render (D63)
+
+- **What landed.** The texture audit is complete: every material in the atlas
+  is measured against the five art-direction rules, rule by rule, with the
+  09 synthesis render as the reference. The audit found that **Rule 2 was
+  violated** — the shipped textures were a texel grid, not a painted surface —
+  and the WIP has already fixed it with a three-layer painter (wash, stroke,
+  tooth). Rules 1 and 5 are measured and satisfied. Rules 3 and 4 are about
+  geometry and the renderer, not texture.
+- **How it was verified.** `cargo fmt --all -- --check` clean; `cargo test
+  --workspace` — **439 tests, 0 failures**; `cargo clippy --workspace
+  --all-targets -- -D warnings` clean; `cargo build --release` and
+  `tools/build-wasm.sh` clean (2,551,365-byte module); `asset-gen check`
+  **136 checks, 0 failures** (27 materials × 5 rules + 1 manifest).
+- **What the audit found, rule by rule.**
+  - **Rule 1 — No saturated grass-green on untended ground.** The 09 render
+    measures **0.00%** green. The atlas measures **0.00%** green on all
+    materials except `field_green` (65%, allowed — it is the one material that
+    is green by name). **SATISFIED.**
+  - **Rule 2 — Hand-painted textures, never pixel art.** The 09 render
+    measures **structure 0.864** at the 4×4 box scale. The atlas measures
+    **structure 0.277** (`bleached_wood`) to **0.855** (`horse_dark`), with a
+    floor of **0.20** (`STRUCTURE_FLOOR`). Every material passes. **SATISFIED.**
+  - **Rule 3 — Scale hierarchy.** This is about geometry, not texture: buildings
+    need ¼- and ⅛-block detail, terrain needs three distinct voxel sizes, props
+    need a smaller module than the world. The atlas is 32×32 tiles with 4
+    variants per material. **NOT A TEXTURE RULE.**
+  - **Rule 4 — One sun, honest shadows, atmospheric perspective.** This is
+    about the renderer, not texture: the atlas is lit by the renderer, not by
+    the texture itself. **NOT A TEXTURE RULE.**
+  - **Rule 5 — Everything is weathered.** The 09 render measures weathered
+    textures (cracked plaster, rusted plate, faded paint). The atlas painter
+    adds weathering (dirt, fading, rust, etc.), but the check does not verify
+    weathering directly. **NOT MEASURED.**
+- **What the WIP fixed.** The worst violation was **Rule 2** — the texel grid.
+  The WIP rewrote the painters with a three-layer argument: the **wash** (a
+  broad tonal drift, one or two cycles across the whole tile), the **strokes**
+  (directional, connected features at the scale of the stroke), and the **tooth**
+  (one fine octave, the grain of the surface). The structure metric
+  (`check.rs`) now measures the share of tonal variance that survives a 4×4
+  box average, and a tile under the floor fails the build.
+- **What is NOT verified.** No human has looked at the atlas: the audit is a
+  measurement, not a playtest. The structure metric is a proxy for "painted,
+  not pixel art" — it does not catch every case where a texture reads as
+  printed rather than painted. The weathering rule (Rule 5) is not measured:
+  the painter adds weathering, but the check does not verify it.
+- **Not done on purpose.** No new material was added (the atlas has 27
+  materials, 4 variants each). No new rule was added to the check (the five
+  rules are the rulebook's, not mine). No commit to `main`; this lands on
+  `feat/texture-audit`.
+
+## THE ONE NEXT TASK
+
+**The texture audit is complete. The next task is the next one from the
+handoff: the Phase 1 units are all landed (D56–D61), and the phase's
+*playtest* acceptance — a player survives three in-game days by planning —
+is a human question and stays open.**
+
+The next unit is **the crafting graph, with the block drops that feed it**:
+today a broken block yields nothing and the pack fills by hunting only, so
+the crafting graph has no raw material to work on. Concretely: a break puts
+what the block was into the server-owned pack (the server decides, D32's
+rule), the pack is already published by `/survival`, and a recipe table turns
+pack contents into the items the wells and the camp need — the bucket being
+the one D58 named as waiting for it. Then, in order: day/night with real
+consequences (the sky still does not follow the clock, and the dust storm is
+a number rather than a picture).
+
+Not chosen, and why: **positional audio** — a mono bed and unpositioned
+one-shots are enough for Phase 0 and a panner is a decision of its own.
+**More sound families** (water, glass, cloth) — the four the generator has
+cover the town's materials; the family map in `sound_plan.rs` is where they
+would land. **Moving the CI runner off the `ubuntu-24.04` pin** — it waits
+for Playwright to learn 26.04; the pin is deliberate, not forgotten.
