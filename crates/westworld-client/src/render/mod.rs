@@ -5,6 +5,10 @@
 //! not a second renderer for the game: it is the one that lets the whole
 //! pipeline be tested natively, and the one the headless proofs can fall
 //! back on.
+//!
+//! The sky is the one part of the frame that is not a texture (D25): it is a
+//! colour the palette owns, washed toward the sun. [`sky_at`] is that wash,
+//! written once here so the two backends cannot drift apart in what it means.
 
 pub mod software;
 
@@ -19,8 +23,11 @@ use crate::mesh::Mesh;
 /// approved violet, whatever the light is doing.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Palette {
-    /// The sky, `#6fa8a7`.
+    /// The sky at its zenith, `#6fa8a7` — the approved teal (D25).
     pub sky: [f32; 3],
+    /// The dusty gold of the horizon, `#fac26b` — the colour the far country
+    /// dissolves into, measured off the sun side of the 09 synthesis.
+    pub horizon: [f32; 3],
     /// The shade, `#4a3357`.
     pub shade: [f32; 3],
     /// The colour of full sun on a surface.
@@ -46,6 +53,9 @@ impl Palette {
         // The night sky: the approved teal's own hue, held at a fifth of its
         // brightness — a night that is still the same sky, not a void.
         let sky_dim = 0.2 + 0.8 * light;
+        // The dusty gold sinks with the sky: the same wash, dimmer, because
+        // the night's colour is the horizon's colour, not its absence.
+        let horizon_dim = 0.2 + 0.8 * light;
         // The shade sinks toward black as the light falls, but never to it:
         // the floor is the night's own violet.
         let shade_dim = 0.25 + 0.75 * light;
@@ -54,6 +64,11 @@ impl Palette {
                 0x6f as f32 / 255.0 * sky_dim,
                 0xa8 as f32 / 255.0 * sky_dim,
                 0xa7 as f32 / 255.0 * sky_dim,
+            ],
+            horizon: [
+                0xfa as f32 / 255.0 * horizon_dim,
+                0xc2 as f32 / 255.0 * horizon_dim,
+                0x6b as f32 / 255.0 * horizon_dim,
             ],
             shade: [
                 0x4a as f32 / 255.0 * shade_dim,
@@ -67,15 +82,80 @@ impl Palette {
     }
 }
 
+/// How fast the sun's wash fades with angular distance. The gold reaches well
+/// up the sky and the white disc is tight: measured off the 09 synthesis, the
+/// gold is still half its strength a third of the way out from the sun, and
+/// the white is a disc a few degrees across.
+const GLOW_SHARPNESS: f32 = 4.0;
+const DISC_SHARPNESS: f32 = 64.0;
+
+/// The colour of the sky at a given angular distance from the sun.
+///
+/// The sky is the approved teal (D25), washed toward the sun: gold at a
+/// moderate angle, warming to the sun's own white at the disc. This is the
+/// 09 synthesis's sky — a teal base with a warm glow around the sun — written
+/// once, so the two backends cannot drift apart in what it means. `sun_dot` is
+/// the cosine of the angle between the view ray and the sun, in `0..=1`.
+pub fn sky_at(sun_dot: f32, palette: &Palette) -> [f32; 3] {
+    let d = sun_dot.clamp(0.0, 1.0);
+    // The wash fades with angular distance: gold reaches well up the sky, the
+    // white is a tight disc.
+    let glow = d.powf(GLOW_SHARPNESS);
+    let disc = d.powf(DISC_SHARPNESS);
+    let mut out = [0.0f32; 3];
+    // The wash's own colour: gold at a moderate angle, warming to the
+    // sun's white at the disc. The sky is the teal, washed toward that
+    // colour by the glow.
+    for (i, &sky) in palette.sky.iter().enumerate() {
+        let wash = palette.horizon[i] + (palette.sun[i] - palette.horizon[i]) * disc;
+        out[i] = sky + (wash - sky) * glow;
+    }
+    out
+}
+
 /// One frame's worth of camera and atmosphere.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Frame {
     pub view_proj: Mat4,
     pub eye: [f32; 3],
+    /// The camera's basis, so the sky can be computed per pixel from the view
+    /// ray rather than from a flat colour. The basis is a world fact (the
+    /// sun's direction and the camera's orientation), not a per-frame one; it
+    /// rides along so the renderer is told which way it is looking.
+    pub right: [f32; 3],
+    pub up: [f32; 3],
+    pub forward: [f32; 3],
+    /// The sun's direction, so the sky can be washed toward it. The sun is a
+    /// world fact (D25), not a per-frame one; it rides along so the renderer
+    /// is told where the light is rather than reading it out of the mesher.
+    pub sun_dir: [f32; 3],
     /// The distance at which the haze starts, and the distance at which it
     /// has finished. Both are tied to the streaming radius (D28).
     pub haze_start: f32,
     pub haze_end: f32,
+}
+
+/// The view ray through a point on the screen, `sx` and `sy` in `-1..=1`
+/// (left/bottom is `-1`), for a camera with this basis. The ray is the
+/// direction from the eye through that point, normalised: the camera looks down
+/// its own `-z`, so the ray is `forward` leaned by `right` and `up`. The field
+/// of view is the projection's own fact (D23), borrowed here so the sky can
+/// rebuild the ray without reading the projection matrix back.
+pub fn view_ray(frame: &Frame, sx: f32, sy: f32, aspect: f32) -> [f32; 3] {
+    let half = (crate::game::FOV * 0.5).tan();
+    let mut ray = [
+        frame.forward[0] + frame.right[0] * sx * half * aspect + frame.up[0] * sy * half,
+        frame.forward[1] + frame.right[1] * sx * half * aspect + frame.up[1] * sy * half,
+        frame.forward[2] + frame.right[2] * sx * half * aspect + frame.up[2] * sy * half,
+    ];
+    let len = (ray[0] * ray[0] + ray[1] * ray[1] + ray[2] * ray[2]).sqrt();
+    if len < 1e-9 {
+        return frame.forward;
+    }
+    ray[0] /= len;
+    ray[1] /= len;
+    ray[2] /= len;
+    ray
 }
 
 /// How much of the sky a point at `distance` has taken on.
@@ -91,14 +171,25 @@ pub fn haze_amount(distance: f32, start: f32, end: f32) -> f32 {
 ///
 /// This is the shader, written in Rust so that the software backend and the
 /// GLSL cannot drift apart in what they *mean* — and so the arithmetic can
-/// be tested without a GPU.
-pub fn shade(tex: [f32; 3], sun: f32, ambient: f32, haze: f32, palette: &Palette) -> [f32; 3] {
+/// be tested without a GPU. The wash the distance dissolves into is the sky at
+/// the fragment's own angular distance from the sun (`sun_dot`), so the far
+/// country goes gold toward the sun and teal away from it, the way the 09
+/// synthesis does.
+pub fn shade(
+    tex: [f32; 3],
+    sun: f32,
+    ambient: f32,
+    haze: f32,
+    sun_dot: f32,
+    palette: &Palette,
+) -> [f32; 3] {
+    let sky = sky_at(sun_dot, palette);
     let ambient = 0.35 + 0.65 * ambient.clamp(0.0, 1.0);
     let mut out = [0.0f32; 3];
     for i in 0..3 {
         let light = palette.shade[i] * ambient * (1.0 - sun) + palette.sun[i] * sun;
         let lit = tex[i] * light;
-        out[i] = lit * (1.0 - haze) + palette.sky[i] * haze;
+        out[i] = lit * (1.0 - haze) + sky[i] * haze;
     }
     out
 }
@@ -164,7 +255,9 @@ mod tests {
     #[test]
     fn a_fragment_in_full_shade_is_the_violet_shade_times_the_texture() {
         let p = Palette::default();
-        let c = shade([1.0, 1.0, 1.0], 0.0, 1.0, 0.0, &p);
+        // With no haze the wash never reaches the fragment, so the sun angle
+        // cannot matter: the fragment is the shade times the texture.
+        let c = shade([1.0, 1.0, 1.0], 0.0, 1.0, 0.0, 0.0, &p);
         assert!((c[0] - p.shade[0]).abs() < 1e-6);
         assert!((c[2] - p.shade[2]).abs() < 1e-6);
     }
@@ -172,7 +265,7 @@ mod tests {
     #[test]
     fn a_fragment_in_full_sun_is_the_sun_colour_times_the_texture() {
         let p = Palette::default();
-        let c = shade([1.0, 1.0, 1.0], 1.0, 1.0, 0.0, &p);
+        let c = shade([1.0, 1.0, 1.0], 1.0, 1.0, 0.0, 0.0, &p);
         assert!((c[0] - p.sun[0]).abs() < 1e-6);
         assert!((c[1] - p.sun[1]).abs() < 1e-6);
     }
@@ -180,8 +273,8 @@ mod tests {
     #[test]
     fn occlusion_darkens_the_shade_but_never_the_sun() {
         let p = Palette::default();
-        let open = shade([1.0, 1.0, 1.0], 0.0, 1.0, 0.0, &p);
-        let closed = shade([1.0, 1.0, 1.0], 0.0, 0.0, 0.0, &p);
+        let open = shade([1.0, 1.0, 1.0], 0.0, 1.0, 0.0, 0.0, &p);
+        let closed = shade([1.0, 1.0, 1.0], 0.0, 0.0, 0.0, 0.0, &p);
         assert!(closed[0] < open[0]);
         // The floor is 0.35 of the shade, so a fully occluded corner is dark
         // but never black.
@@ -189,12 +282,54 @@ mod tests {
     }
 
     #[test]
-    fn the_far_country_washes_toward_the_sky() {
+    fn the_far_country_washes_toward_the_sky_at_its_own_angle() {
         let p = Palette::default();
-        let near = shade([0.7, 0.3, 0.2], 1.0, 1.0, 0.0, &p);
-        let far = shade([0.7, 0.3, 0.2], 1.0, 1.0, 1.0, &p);
-        assert_eq!(far, p.sky);
-        assert_ne!(near, far);
+        // The near country is the lit texture, with no wash.
+        let near = shade([0.7, 0.3, 0.2], 1.0, 1.0, 0.0, 0.0, &p);
+        // A fragment at the horizon away from the sun dissolves into the
+        // approved teal.
+        let far_away = shade([0.7, 0.3, 0.2], 1.0, 1.0, 1.0, 0.0, &p);
+        assert_eq!(far_away, p.sky);
+        // A fragment at the horizon on the sun's side dissolves into the
+        // sun's own white, the way the 09 synthesis's street does.
+        let far_sun = shade([0.7, 0.3, 0.2], 1.0, 1.0, 1.0, 1.0, &p);
+        assert_eq!(far_sun, p.sun);
+        assert_ne!(near, far_away);
+    }
+
+    #[test]
+    fn the_sky_is_teal_away_from_the_sun_and_white_at_it() {
+        let p = Palette::default();
+        // Away from the sun the sky is the approved teal; at the sun it is the
+        // sun's own warm white. The wash is monotonic in between: turning
+        // toward the sun never darkens the sky.
+        let away = sky_at(0.0, &p);
+        let mid = sky_at(0.5, &p);
+        let at = sky_at(1.0, &p);
+        assert_eq!(away, p.sky);
+        assert_eq!(at, p.sun);
+        // The sun's white is brighter than the teal in every channel, and the
+        // red channel rises the most: the sky shifts from blue-green toward
+        // the warm white as the ray turns toward the sun.
+        assert!(at[0] > mid[0] && mid[0] > away[0], "the sky did not warm");
+        assert!(at[1] > away[1], "the green fell toward the sun");
+        assert!(at[2] > away[2], "the blue fell toward the sun");
+        // The red rises the fastest: that is what makes the glow gold rather
+        // than grey.
+        assert!(
+            at[0] - away[0] > at[2] - away[2],
+            "the red did not rise faster than the blue"
+        );
+    }
+
+    #[test]
+    fn the_horizon_is_the_measured_dusty_gold() {
+        let p = Palette::default();
+        // The dusty gold is grounded in the 09 synthesis: #fac26b, the colour
+        // measured off the sun side of the render at a moderate angle.
+        assert!((p.horizon[0] * 255.0).round() as u32 == 0xfa);
+        assert!((p.horizon[1] * 255.0).round() as u32 == 0xc2);
+        assert!((p.horizon[2] * 255.0).round() as u32 == 0x6b);
     }
 
     #[test]
@@ -220,6 +355,9 @@ mod tests {
         assert!(night.sky[2] < day.sky[2]);
         assert!(night.shade[0] < day.shade[0]);
         assert!(night.shade[2] < day.shade[2]);
+        // The horizon's dusty gold sinks with the sky: the same wash, dimmer.
+        assert!(night.horizon[0] < day.horizon[0]);
+        assert!(night.horizon[1] < day.horizon[1]);
         // Never black: the night's floor is above zero.
         assert!(night.sky[0] > 0.0 && night.shade[0] > 0.0);
         // The warmth is carried by the sun itself, at every hour.
@@ -228,22 +366,32 @@ mod tests {
 
     #[test]
     fn the_palette_follows_the_light_monotonically() {
-        // More light is never darker: the sky and the shade rise with it.
+        // More light is never darker: the sky, the horizon and the shade rise
+        // with it.
         let mut prev_sky: Option<f32> = None;
         let mut prev_shade: Option<f32> = None;
+        let mut prev_horizon: Option<f32> = None;
         for i in 0..=20 {
             let light = i as f32 / 20.0;
             let p = Palette::at(light);
             let sky = p.sky[1];
             let shade = p.shade[0];
+            let horizon = p.horizon[1];
             if let Some(prev) = prev_sky {
                 assert!(sky >= prev, "the sky fell as the light rose at {light}");
             }
             if let Some(prev) = prev_shade {
                 assert!(shade >= prev, "the shade fell as the light rose at {light}");
             }
+            if let Some(prev) = prev_horizon {
+                assert!(
+                    horizon >= prev,
+                    "the horizon fell as the light rose at {light}"
+                );
+            }
             prev_sky = Some(sky);
             prev_shade = Some(shade);
+            prev_horizon = Some(horizon);
         }
     }
 }

@@ -1,9 +1,11 @@
 //! The WebGL2 backend (D23).
 //!
-//! One shader, one texture, one draw call per chunk. The shader stays a
-//! texture fetch and a multiply (D25): the light is baked into the vertices
-//! by the mesher, and the palette — the sky's teal, the shade's violet, the
-//! sun's warmth — is the renderer's.
+//! Two programs, one texture. The terrain program stays a texture fetch and a
+//! multiply (D25): the light is baked into the vertices by the mesher, and the
+//! palette — the sky's teal, the horizon's gold, the shade's violet, the
+//! sun's warmth — is the renderer's. The sky program draws the gradient behind
+//! the world: a GL clear is a single colour, and the 09 synthesis's sky is a
+//! wash from teal to gold around the sun, so it is drawn, not cleared.
 
 use std::collections::HashMap;
 
@@ -18,7 +20,7 @@ use web_sys::{
 use crate::mesh::{Mesh, VERTEX_BYTES};
 use crate::render::{Frame, Palette, RenderStats, Renderer};
 
-const VERTEX_SHADER: &str = r#"#version 300 es
+const TERRAIN_VERTEX_SHADER: &str = r#"#version 300 es
 layout(location = 0) in vec3 a_pos;
 layout(location = 1) in vec2 a_q;
 layout(location = 2) in vec2 a_tile;
@@ -26,25 +28,33 @@ layout(location = 3) in float a_sun;
 layout(location = 4) in float a_ambient;
 uniform mat4 u_view_proj;
 uniform vec3 u_eye;
+uniform vec3 u_sun_dir;
 out vec2 v_q;
 out vec2 v_tile;
 out float v_sun;
 out float v_ambient;
 out float v_dist;
+out float v_sun_dot;
 void main() {
     gl_Position = u_view_proj * vec4(a_pos, 1.0);
     v_q = a_q;
     v_tile = a_tile;
     v_sun = a_sun;
     v_ambient = a_ambient;
-    v_dist = length(a_pos - u_eye);
+    vec3 to_frag = a_pos - u_eye;
+    float dist = length(to_frag);
+    v_dist = dist;
+    // The angle this fragment makes with the sun, so the wash it dissolves
+    // into is the sky at that very angle: gold toward the sun, teal away.
+    v_sun_dot = dist > 1e-9 ? max(0.0, dot(to_frag / dist, u_sun_dir)) : 0.0;
 }
 "#;
 
-const FRAGMENT_SHADER: &str = r#"#version 300 es
+const TERRAIN_FRAGMENT_SHADER: &str = r#"#version 300 es
 precision highp float;
 uniform sampler2D u_atlas;
 uniform vec3 u_sky;
+uniform vec3 u_horizon;
 uniform vec3 u_shade;
 uniform vec3 u_sun_colour;
 uniform vec2 u_tile_uv;
@@ -54,7 +64,20 @@ in vec2 v_tile;
 in float v_sun;
 in float v_ambient;
 in float v_dist;
+in float v_sun_dot;
 out vec4 out_colour;
+
+// The sky at a given angular distance from the sun: the approved teal washed
+// toward the dusty gold, then toward the sun's own white at the disc. The
+// same model the software backend runs in Rust, written again here so the two
+// cannot drift apart in what it means.
+vec3 sky_at(float sun_dot) {
+    float glow = pow(sun_dot, 4.0);
+    float disc = pow(sun_dot, 64.0);
+    vec3 wash = u_horizon + (u_sun_colour - u_horizon) * disc;
+    return u_sky + (wash - u_sky) * glow;
+}
+
 void main() {
     // The tile is repeated once a block: a merged quad covers many blocks
     // and still shows the texture. The clamp keeps the linear sampler half a
@@ -70,8 +93,58 @@ void main() {
     vec3 light = u_shade * ambient * (1.0 - v_sun) + u_sun_colour * v_sun;
     vec3 col = tex * light;
     float haze = smoothstep(u_haze.x, u_haze.y, v_dist);
-    col = mix(col, u_sky, haze);
+    // The distance dissolves into the sky at the fragment's own angle from the
+    // sun, so the far country goes gold toward the sun and teal away from it.
+    col = mix(col, sky_at(v_sun_dot), haze);
     out_colour = vec4(col, 1.0);
+}
+"#;
+
+const SKY_VERTEX_SHADER: &str = r#"#version 300 es
+layout(location = 0) in vec2 a_screen;
+out vec2 v_screen;
+void main() {
+    // A fullscreen quad in clip space: the sky is the background, drawn
+    // before the world and never writing depth.
+    v_screen = a_screen;
+    gl_Position = vec4(a_screen, 0.0, 1.0);
+}
+"#;
+
+const SKY_FRAGMENT_SHADER: &str = r#"#version 300 es
+precision highp float;
+uniform vec3 u_right;
+uniform vec3 u_up;
+uniform vec3 u_forward;
+uniform vec3 u_sky;
+uniform vec3 u_horizon;
+uniform vec3 u_sun_colour;
+uniform vec3 u_sun_dir;
+uniform float u_tan_half_fov;
+uniform float u_aspect;
+in vec2 v_screen;
+out vec4 out_colour;
+
+// The same sky model the terrain washes toward, evaluated at the angle this
+// pixel's view ray makes with the sun: teal away from the sun, warming to
+// gold and then to the sun's own white at the disc.
+vec3 sky_at(float sun_dot) {
+    float glow = pow(sun_dot, 4.0);
+    float disc = pow(sun_dot, 64.0);
+    vec3 wash = u_horizon + (u_sun_colour - u_horizon) * disc;
+    return u_sky + (wash - u_sky) * glow;
+}
+
+void main() {
+    // The view ray through this pixel: the camera looks along `forward`, so
+    // the ray is `forward` leaned by `right` and `up` toward the pixel. The
+    // field of view is vertical, so the horizontal angle is wider by the
+    // aspect.
+    vec3 ray = normalize(u_forward
+        + u_right * v_screen.x * u_tan_half_fov * u_aspect
+        + u_up * v_screen.y * u_tan_half_fov);
+    float sun_dot = max(0.0, dot(ray, u_sun_dir));
+    out_colour = vec4(sky_at(sun_dot), 1.0);
 }
 "#;
 
@@ -85,6 +158,15 @@ struct ChunkBuffers {
 pub struct WebGl2Renderer {
     gl: WebGl2RenderingContext,
     program: WebGlProgram,
+    /// The sky's own program: a fullscreen quad washed from teal to gold
+    /// around the sun. A GL clear is a single colour, and the sky is a
+    /// gradient, so it is drawn, not cleared.
+    sky_program: WebGlProgram,
+    /// The fullscreen quad's vertex array, set up once: the sky is the same
+    /// two triangles every frame. Its buffer is not kept: a GL object lives
+    /// until it is deleted, and the sky's buffer never is, so the vertex array
+    /// holds the only reference the frame needs.
+    sky_vao: WebGlVertexArrayObject,
     chunks: HashMap<(i32, i32), ChunkBuffers>,
     /// The entity buffers, reused from frame to frame: an entity's geometry
     /// is rebuilt every frame, so allocating a buffer every frame would be
@@ -112,7 +194,8 @@ impl WebGl2Renderer {
             .ok_or_else(|| JsValue::from_str("this browser has no WebGL2 context"))?
             .dyn_into::<WebGl2RenderingContext>()?;
 
-        let program = link(&gl)?;
+        let program = link_program(&gl, TERRAIN_VERTEX_SHADER, TERRAIN_FRAGMENT_SHADER)?;
+        let sky_program = link_program(&gl, SKY_VERTEX_SHADER, SKY_FRAGMENT_SHADER)?;
         let atlas = upload_atlas(&gl, atlas_pixels, atlas_w, atlas_h)?;
 
         gl.enable(WebGl2RenderingContext::DEPTH_TEST);
@@ -121,9 +204,34 @@ impl WebGl2Renderer {
         gl.cull_face(WebGl2RenderingContext::BACK);
         gl.front_face(WebGl2RenderingContext::CCW);
 
+        // The fullscreen quad: two counter-clockwise triangles covering the
+        // whole screen, each vertex an (x, y) pair in clip space. The sky is
+        // drawn before the world and never writes depth, so the terrain is
+        // drawn over it.
+        let sky_vao = gl
+            .create_vertex_array()
+            .ok_or("the context refused a vertex array")?;
+        let sky_vbo = gl.create_buffer().ok_or("the context refused a buffer")?;
+        gl.bind_vertex_array(Some(&sky_vao));
+        gl.bind_buffer(WebGl2RenderingContext::ARRAY_BUFFER, Some(&sky_vbo));
+        let quad: [f32; 12] = [
+            -1.0, -1.0, 1.0, -1.0, 1.0, 1.0, // lower-right and lower-left
+            -1.0, -1.0, 1.0, 1.0, -1.0, 1.0, // upper-left and upper-right
+        ];
+        gl.buffer_data_with_array_buffer_view(
+            WebGl2RenderingContext::ARRAY_BUFFER,
+            &Float32Array::from(&quad[..]),
+            WebGl2RenderingContext::STATIC_DRAW,
+        );
+        gl.enable_vertex_attrib_array(0);
+        gl.vertex_attrib_pointer_with_i32(0, 2, WebGl2RenderingContext::FLOAT, false, 8, 0);
+        gl.bind_vertex_array(None);
+
         Ok(Self {
             gl,
             program,
+            sky_program,
+            sky_vao,
             chunks: HashMap::new(),
             dynamic: Vec::new(),
             dynamic_count: 0,
@@ -155,9 +263,13 @@ fn compile(gl: &WebGl2RenderingContext, kind: u32, source: &str) -> Result<WebGl
     Ok(shader)
 }
 
-fn link(gl: &WebGl2RenderingContext) -> Result<WebGlProgram, JsValue> {
-    let vertex = compile(gl, WebGl2RenderingContext::VERTEX_SHADER, VERTEX_SHADER)?;
-    let fragment = compile(gl, WebGl2RenderingContext::FRAGMENT_SHADER, FRAGMENT_SHADER)?;
+fn link_program(
+    gl: &WebGl2RenderingContext,
+    vertex_src: &str,
+    fragment_src: &str,
+) -> Result<WebGlProgram, JsValue> {
+    let vertex = compile(gl, WebGl2RenderingContext::VERTEX_SHADER, vertex_src)?;
+    let fragment = compile(gl, WebGl2RenderingContext::FRAGMENT_SHADER, fragment_src)?;
     let program = gl.create_program().ok_or("the context refused a program")?;
     gl.attach_shader(&program, &vertex);
     gl.attach_shader(&program, &fragment);
@@ -378,10 +490,77 @@ impl Renderer for WebGl2Renderer {
     fn draw(&mut self, frame: &Frame, palette: &Palette) {
         let gl = &self.gl;
         gl.viewport(0, 0, self.width as i32, self.height as i32);
+        // The sky is the background: a fullscreen quad washed from teal to
+        // gold around the sun, drawn before the world and never writing depth.
+        // A GL clear is a single colour, and the sky is a gradient, so it is
+        // drawn, not cleared. The clear below is only so a frame with no sky
+        // program still shows the palette's teal rather than garbage.
         gl.clear_color(palette.sky[0], palette.sky[1], palette.sky[2], 1.0);
         gl.clear(
             WebGl2RenderingContext::COLOR_BUFFER_BIT | WebGl2RenderingContext::DEPTH_BUFFER_BIT,
         );
+
+        let aspect = if self.height > 0 {
+            self.width as f32 / self.height as f32
+        } else {
+            1.0
+        };
+        let tan_half_fov = (crate::game::FOV * 0.5).tan();
+
+        gl.use_program(Some(&self.sky_program));
+        let sky_uniform = |name: &str| gl.get_uniform_location(&self.sky_program, name);
+        if let Some(loc) = sky_uniform("u_right") {
+            gl.uniform3f(Some(&loc), frame.right[0], frame.right[1], frame.right[2]);
+        }
+        if let Some(loc) = sky_uniform("u_up") {
+            gl.uniform3f(Some(&loc), frame.up[0], frame.up[1], frame.up[2]);
+        }
+        if let Some(loc) = sky_uniform("u_forward") {
+            gl.uniform3f(
+                Some(&loc),
+                frame.forward[0],
+                frame.forward[1],
+                frame.forward[2],
+            );
+        }
+        if let Some(loc) = sky_uniform("u_sky") {
+            gl.uniform3f(Some(&loc), palette.sky[0], palette.sky[1], palette.sky[2]);
+        }
+        if let Some(loc) = sky_uniform("u_horizon") {
+            gl.uniform3f(
+                Some(&loc),
+                palette.horizon[0],
+                palette.horizon[1],
+                palette.horizon[2],
+            );
+        }
+        if let Some(loc) = sky_uniform("u_sun_colour") {
+            gl.uniform3f(Some(&loc), palette.sun[0], palette.sun[1], palette.sun[2]);
+        }
+        if let Some(loc) = sky_uniform("u_sun_dir") {
+            gl.uniform3f(
+                Some(&loc),
+                frame.sun_dir[0],
+                frame.sun_dir[1],
+                frame.sun_dir[2],
+            );
+        }
+        if let Some(loc) = sky_uniform("u_tan_half_fov") {
+            gl.uniform1f(Some(&loc), tan_half_fov);
+        }
+        if let Some(loc) = sky_uniform("u_aspect") {
+            gl.uniform1f(Some(&loc), aspect);
+        }
+        // The sky never writes depth: it is the background, and the world is
+        // drawn over it. Depth testing is off for the same reason — the
+        // background is drawn unconditionally.
+        gl.depth_mask(false);
+        gl.disable(WebGl2RenderingContext::DEPTH_TEST);
+        gl.bind_vertex_array(Some(&self.sky_vao));
+        gl.draw_arrays(WebGl2RenderingContext::TRIANGLES, 0, 6);
+        gl.bind_vertex_array(None);
+        gl.depth_mask(true);
+        gl.enable(WebGl2RenderingContext::DEPTH_TEST);
 
         gl.use_program(Some(&self.program));
         let uniform = |name: &str| gl.get_uniform_location(&self.program, name);
@@ -394,6 +573,14 @@ impl Renderer for WebGl2Renderer {
         if let Some(loc) = uniform("u_sky") {
             gl.uniform3f(Some(&loc), palette.sky[0], palette.sky[1], palette.sky[2]);
         }
+        if let Some(loc) = uniform("u_horizon") {
+            gl.uniform3f(
+                Some(&loc),
+                palette.horizon[0],
+                palette.horizon[1],
+                palette.horizon[2],
+            );
+        }
         if let Some(loc) = uniform("u_shade") {
             gl.uniform3f(
                 Some(&loc),
@@ -404,6 +591,14 @@ impl Renderer for WebGl2Renderer {
         }
         if let Some(loc) = uniform("u_sun_colour") {
             gl.uniform3f(Some(&loc), palette.sun[0], palette.sun[1], palette.sun[2]);
+        }
+        if let Some(loc) = uniform("u_sun_dir") {
+            gl.uniform3f(
+                Some(&loc),
+                frame.sun_dir[0],
+                frame.sun_dir[1],
+                frame.sun_dir[2],
+            );
         }
         if let Some(loc) = uniform("u_tile_uv") {
             gl.uniform2f(Some(&loc), self.tile_uv.0, self.tile_uv.1);
