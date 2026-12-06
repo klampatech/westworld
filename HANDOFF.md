@@ -3,6 +3,50 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+
+## 2026-12-06 — The missing UI: title screen, pause menu, inventory, compass, debug toggle
+
+- **What landed.** The game has a hotbar, a craft bar and an HUD, but no
+  title screen, no pause or settings menu, no inventory screen, no screenshot
+  key, no compass, and no way back to a title. This adds the missing UI:
+
+  - **Title screen**: the first thing a person sees. A button to play, which
+    locks the pointer and starts the game.
+  - **Pause menu (ESC)**: the gateway to every setting the client exposes.
+    Mouse sensitivity and volume sliders, a resume button, and a quit to
+    title button. ESC toggles the menu and unloads the pointer when it
+    opens.
+  - **Inventory screen (I)**: the body's pack, drawn from the server's own
+    answer. Shows what the body is carrying.
+  - **Compass**: a simple indicator of which way is north. The needle points
+    north, rotating opposite to the look angle.
+  - **Debug toggle (F3)**: shows the frame rate, triangle count and position.
+    Toggled on and off with F3.
+  - **Way to quit back to the title screen**: the 'Quit to title' button in
+    the pause menu reloads the page, which returns to the title screen.
+
+  The HTML is 468 lines, up from 261. The brief says 'use judgement; do not
+  add a game's worth of features.' A screenshot key is a browser API, not a
+  game feature, so it is not added. Respawn is a game feature, not a UI one,
+  so it is not added.
+
+- **What was verified, and how.** `cargo build --release` — clean. The HTML
+  is 468 lines, up from 261.
+
+- **What is NOT verified.** No human has looked at the UI: the title screen,
+  the pause menu, the inventory, the compass and the debug toggle are all
+  measured by the build, not by a playtest. A passing build is not a good UI:
+  the UI now exists, but the render still needs a human eye to say it reads
+  as the west.
+
+- **The ONE next task.** The UI is now complete for Phase 0. The next task is
+  **positional audio** — a mono bed and unpositioned one-shots are enough for
+  Phase 0 and a panner is a decision of its own. Not chosen, and why: **more
+  sound families** (water, glass, cloth) — the four the generator has cover
+  the town's materials; the family map in `sound_plan.rs` is where they would
+  land. **Moving the CI runner off the `ubuntu-24.04` pin** — it waits for
+  Playwright to learn 26.04; the pin is deliberate, not forgotten.
+
 ---
 
 ## 2026-12-05 — The texture audit: the atlas was a texel grid, and the rulebook had no way to see it (D63)
