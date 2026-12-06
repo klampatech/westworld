@@ -1156,15 +1156,20 @@ its variance that survives a step back is measured.**
 
 The rulebook is five rules, and three of them are about the texture: no
 saturated green, hand-painted rather than pixel art, muted rather than candy.
-The check suite enforced two of them. Rule 2 — "brush-stroke irregularity, not
-a texel grid" — was enforced only as *not flat*: aggregate statistics that
-could not tell a coherent structure from a texel grid, because a fine sine grid
-is as "varied" as a stroke. So the worst offenders passed the build. Measured
+The check suite measured all three, but rule 2's measure was weak: "not flat"
+— tonal variation relative to a material's own brightness — could not tell a
+coherent structure from a texel grid, because a fine sine grid is as "varied"
+as a stroke. So the worst offenders passed the build. The old
+painters put nearly all of their variance at the texel scale: field_green was
+an eight-cycle sine over a twelve-cycle fbm, and the plank grain was a
+fourteen- and eighteen-cycle fbm — periods of 4px, 2.7px, 2.3px and 1.8px,
+each at or below the scale of the box average the rule now measures. Measured
 over the first tile of each material, the structure ratio (the share of tonal
-variance that survives a 4×4 box average) ran from **0.018** (field_green, a
-six-cycle sine carrier and nothing else) through **0.142** (bleached_wood) and
-**0.196** (weathered_planks) — an independent pixel lattice scores one
-sixteenth at that scale, and these tiles were close to it.
+variance that survives a 4×4 box average) came out **0.018** for field_green,
+**0.142** for bleached_wood and **0.196** for weathered_planks. An independent
+pixel lattice — the theoretical floor for uncorrelated noise — scores one
+sixteenth (0.063) at that scale, and field_green scored below even that, because
+a 4px box average erases a 4px-period pattern outright.
 
 The fix has two halves. The painters now build every material in **three
 layers**: a **wash** (a broad tonal drift, one or two cycles across the whole

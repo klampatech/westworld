@@ -5,6 +5,79 @@ where the build actually is.
 
 ---
 
+## 2026-12-05 — The texture audit: the atlas was a texel grid, and the rulebook had no way to see it (D63)
+
+- **What landed.** The audit the D62 entry called for, and its fix. The audit
+  put `concept-art/concepts/09-synthesis-redrock-town.png` next to the bundled
+  atlas and stated, rule by rule, which of the five rules the textures broke;
+  the fix rebuilds `tools/asset-gen`'s painters in **three layers** (a broad
+  wash, directional strokes at the scale of the stroke, a fine tooth) and
+  teaches the check suite to measure a tile's **structure** — the share of its
+  tonal variance that survives a 4×4 box average — so rule 2 ("hand-painted,
+  never pixel art") is now enforced rather than aspirational. The suite goes
+  from 109 to **136 checks** (five rules a material, plus one manifest check).
+  `docs/ASSET-PIPELINE.md` and `docs/SPEC.md` (D63) are updated to match the
+  code, including the saturation cap the doc once misquoted as 0.65 (the code
+  has always used 0.80, because the approved canyon red `#b5502b` measures
+  0.76 on its own).
+
+- **What the audit found, rule by rule.** Rule 1 (no saturated green on
+  untended ground): passes, enforced — every non-green material measures 0.00%
+  green; `field_green` is 65% green and says so in `allows_green`. Rule 2
+  (hand-painted, never pixel art): **the worst violation.** The old painters
+  put nearly all of their variance at the texel scale — `field_green` was an
+  eight-cycle sine over a twelve-cycle fbm (periods of 4px and 2.7px), the
+  plank grain a fourteen- and eighteen-cycle fbm (2.3px, 1.8px) — and the old
+  check suite had no structure measure, so these texel grids passed the build
+  (structure ratios of 0.018, 0.142, 0.196; an independent pixel lattice
+  scores 0.063, and `field_green` scored below even that). Rule 3 (muted, not
+  candy): passes — the cap is 0.80 and the highest material measures 0.714
+  (`lamp_amber`). Rule 4 (one sun, honest shadows, real atmospheric
+  perspective): **still broken by the renderer, not the texture** — the
+  preview renderer has one sun and cast shadows but no atmospheric perspective
+  (distant terrain does not desaturate toward the sky colour), and the game's
+  renderer carries flat ambient light instead of one warm low sun throwing long
+  violet shadows. Rule 5 (everything weathers): the old textures had weathering
+  in intent but below the perceptual threshold — fine noise at low amplitude;
+  the rebuild makes it visible (crack networks, flaking, rust bleed, solar
+  fade, trail dust).
+
+- **What was verified, and how.** `cargo test --workspace` — **439 tests,
+  0 failures**. `cargo clippy --workspace --all-targets -- -D warnings` and
+  `cargo fmt --check` — clean. `cargo run -p asset-gen -- check` — **136
+  checks, 0 failures**; the structure column now reports every material, the
+  worst being `bleached_wood` at 0.277 pooled over its four variants. `cargo
+  run -p asset-gen -- build --out assets/textures` and `render-terrain`
+  regenerate the atlas and the preview from the real painters. The atlas and
+  the terrain preview are committed output, regenerated here, not hand-edited.
+
+- **What is not verified.** The in-game renderer and a human playtest. I can
+  run the headless preview (one sun, cast shadows, the real atlas) and read
+  its output, but I cannot run a real browser playtest, and the game's
+  renderer still breaks rule 4 — flat ambient light, no atmospheric perspective,
+  no long violet shadows. A passing check is not a good texture: the atlas now
+  clears every measured rule, but the render still needs a human eye to say it
+  reads as the west.
+
+- **What was deliberately not done.** The per-variant structure floor — the
+  stricter reading that every variant of a material must clear 0.20 on its own,
+  which would flag three materials (`field_green`, `rusty_tin`, `bleached_wood`,
+  worst variants 0.136–0.147) — was **rejected**, because the existing
+  enforcement (variation, saturation) is pooled over the variants and
+  consistency with the rule the build has always enforced matters more than a
+  stricter metric invented after the fact. The ranch WIP (`stash@{0}`) was
+  left stashed, not committed: it is not part of this task, and committing it
+  would put files this unit did not intend to touch into the PR.
+
+- **The ONE next task.** Rule 4 is the one rule the current render still
+  breaks, and it is a renderer concern, not a texture one: add real atmospheric
+  perspective to the client's renderer — distant terrain desaturating toward
+  the sky colour, and one warm low sun throwing long violet shadows instead of
+  flat ambient light — so the rendered world matches the concept art's dusty
+  air and warm gold haze. Start by reading `crates/westworld-client`'s
+  renderer and the sky/light path D61 added, and measure the result the way
+  D61's proof did (frame mean RGB at midnight vs noon).
+
 ## 2026-12-05 — The concept art is in the tree, so the rulebook has its files (D62)
 
 - **What landed.** `concept-art/` is in the repository for the first time:
