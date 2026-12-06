@@ -1257,20 +1257,21 @@ at the end of each session. So:
 
 ## THE ONE NEXT TASK
 
-**The texture audit is complete. The next task is the next one from the
-handoff: the Phase 1 units are all landed (D56–D61), and the phase's
-*playtest* acceptance — a player survives three in-game days by planning —
-is a human question and stays open.**
+**The texture audit is complete (D63) and the previous session's documentation
+is committed. The real next task is the missing UI: the game has a hotbar, a
+craft bar and an HUD, but no title screen, no pause or settings menu, no
+inventory screen, no screenshot key, no compass, and no way back to a title.**
 
-The next unit is **the crafting graph, with the block drops that feed it**:
-today a broken block yields nothing and the pack fills by hunting only, so
-the crafting graph has no raw material to work on. Concretely: a break puts
-what the block was into the server-owned pack (the server decides, D32's
-rule), the pack is already published by `/survival`, and a recipe table turns
-pack contents into the items the wells and the camp need — the bucket being
-the one D58 named as waiting for it. Then, in order: day/night with real
-consequences (the sky still does not follow the clock, and the dust storm is
-a number rather than a picture).
+The brief's Tier B names them: an inventory screen, a pause/settings menu, a
+HUD that shows position and frame time (it does), and "anything you think is
+missing" — a title screen, a loading screen, a way to respawn, a debug toggle,
+a compass, a way to quit back to the title screen, mouse sensitivity settings,
+a screenshot key. Use judgement; do not add a game's worth of features.
+
+The most foundational piece is the **pause/settings menu** (ESC): it is the
+gateway to every setting the client already exposes (`set_sensitivity`,
+`set_volume`) and the way back to a title or out of the game. Without it the
+player has no pause, no way to reach settings, and no way to quit.
 
 Not chosen, and why: **positional audio** — a mono bed and unpositioned
 one-shots are enough for Phase 0 and a panner is a decision of its own.
