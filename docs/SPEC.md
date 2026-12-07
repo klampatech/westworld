@@ -1151,6 +1151,56 @@ This spec is ready to be built when:
 
 Each decision is atomic: when, what, why, and what was rejected.
 
+**D66 — 2026-12-07 — A shadow is a colour, not an absence: the fragment in
+shade is carried toward the palette's shade violet, and the preview tells the
+truth about the game's sun and its shadows.**
+
+Rule 4 of the rulebook asks for long violet shadows, and reading 09 measures
+them: its shadow is #4B314E — blue level with red, well above green (B/G
+1.59, B/R 1.04) — which is the palette's own shade #4a3357 almost exactly.
+The old shader computed shade as `texture × violet light`, and on the
+canyon's red sandstone that is dark brick: a darkened copy of the lit colour,
+the precise default the rulebook rejects (B/G 0.92, B/R 0.28 on the approved
+canyon red). The fix is one term in the shared shader: the fragment is
+carried toward `palette.shade` by `SHADE_MIX = 0.6`, weighed by the sun the
+fragment is missing (`1 - sun`). `sun` is the face's turn toward the sun
+times the cast shadow, so a face turned from the sun or covered by a shadow
+is carried all the way, and a face the sun fills is not carried at all. The
+rule is written three times so the backends cannot drift: the Rust `shade()`
+the software backend runs, the GLSL mirror in the WebGL2 backend, and the
+preview renderer's `face_light`/`face_mix`. The shader's output for the
+approved canyon red in full shade is now (65,37,58) — B/G 1.57, B/R 0.89 —
+against the concept's B/G 1.59, B/R 1.04, where the old darkened copy was
+B/G 0.92, B/R 0.28; the darkest corner of any texture floors at the shade
+itself, so a shadow is never black.
+
+Two pieces of the preview tool lied about the game, and both are fixed under
+this decision. Its sun was higher than the game's (raw y 0.62 against the
+game's 0.42 — about 43° of elevation against 30°), so it drew shorter
+shadows than the player sees; it is now the game's sun, pinned by a test, and
+low enough that a block throws a shadow nearly twice its height. And its
+shadow march queried `at(x - cx + half, z - cz + half)` over coordinates
+that were *already local* — the world-to-local conversion applied twice, the
+index always off the map — so **the preview had never drawn a cast shadow**;
+every "shadow" in the early renders was orientation shading alone. The march
+now queries local coordinates directly. With both fixed the render carries
+24,896 plum-shadow pixels (6.22% of the terrain), mode (60,37,60) — B/G 1.62,
+B/R 1.00 — long, landform-shaped, and read as "a sunlit canyon at golden
+hour" rather than a diorama. A preview that flatters the render is worse than
+no preview.
+
+Rejected: an additive violet fill (shade = darkened texture plus violet light
+added) — it keeps the texture's detail, but on red sandstone the red stays
+dominant (B/R ≈ 0.57) and reads warm plum-brown rather than the concept's
+plum; the mix lands the hue where 09 measures it. Lowering the game's sun
+further (09 reads about 20° against the game's 30°) — the game's sun is
+already low by its own account and by the frame analysis, and changing it
+moves every in-game shadow and the D61 day-night relation at once; held as a
+follow-up candidate if the render still reads short. Touching the sky
+gradient and the horizon haze — the sky away from the sun is flat teal and
+the far country's edge is crisp; that is the next gap (atmosphere), not this
+one, and one gap is fixed per unit.
+
 **D65 — 2026-12-06 — A sound made at a place in the world is heard from
 there: one-shots go through a stereo panner, and the placement is a pure
 function.**

@@ -19,10 +19,19 @@ pub const SHADE: [f64; 3] = [
     0x33 as f64 / 255.0,
     0x57 as f64 / 255.0,
 ];
+/// How far a shadowed fragment is carried toward the shade (D66). The same
+/// number the client's `SHADE_MIX` carries — a shadow is a colour, not a
+/// darkened copy of the lit colour, and never black.
+pub const SHADE_MIX: f64 = 0.6;
 
-/// The sun: one light, in the west, low (rule 4).
+/// The sun: one light, in the west, low (rule 4). This is the *game's* sun —
+/// the same raw direction `Sun::default` carries in the client's mesh.rs — so
+/// the preview does not lie about the light the player sees. The preview once
+/// carried its own higher sun (y 0.62 against the game's 0.42), and the
+/// shadows it drew were shorter than the game's: a preview that flatters the
+/// render is worse than no preview. Pinned by `the_sun_is_the_games_sun`.
 pub fn sun_direction() -> [f64; 3] {
-    let v = [-0.6f64, 0.62, 0.3];
+    let v = [-0.62f64, 0.42, 0.36];
     let n = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
     [v[0] / n, v[1] / n, v[2] / n]
 }
@@ -76,8 +85,18 @@ impl Canvas {
     }
 
     /// Fill a parallelogram: `o` is the origin, `u` and `v` the edge vectors,
-    /// and the texture is sampled across it.
-    fn quad(&mut self, o: [f64; 2], u: [f64; 2], v: [f64; 2], tex: &[u8], light: [f64; 3]) {
+    /// the texture is sampled across it, `light` multiplies it, and `mix` is
+    /// how far the fragment is carried toward the shade violet (D66) — a
+    /// shadow with a colour of its own, never a darkened copy, never black.
+    fn quad(
+        &mut self,
+        o: [f64; 2],
+        u: [f64; 2],
+        v: [f64; 2],
+        tex: &[u8],
+        light: [f64; 3],
+        mix: f64,
+    ) {
         let det = u[0] * v[1] - u[1] * v[0];
         if det.abs() < 1e-9 {
             return;
@@ -114,10 +133,16 @@ impl Canvas {
                 let tx = ((a * TILE as f64) as usize).min(TILE - 1);
                 let ty = ((b * TILE as f64) as usize).min(TILE - 1);
                 let i = (ty * TILE + tx) * 4;
+                // D66: the lit colour, carried toward the shade violet by
+                // `mix` — a shadow with a colour of its own, never a darkened
+                // copy, never black. The same rule the client's shade() runs.
                 let c = [
-                    (tex[i] as f64 * light[0]).clamp(0.0, 255.0) as u8,
-                    (tex[i + 1] as f64 * light[1]).clamp(0.0, 255.0) as u8,
-                    (tex[i + 2] as f64 * light[2]).clamp(0.0, 255.0) as u8,
+                    ((tex[i] as f64 * light[0]) * (1.0 - mix) + SHADE[0] * 255.0 * mix)
+                        .clamp(0.0, 255.0) as u8,
+                    ((tex[i + 1] as f64 * light[1]) * (1.0 - mix) + SHADE[1] * 255.0 * mix)
+                        .clamp(0.0, 255.0) as u8,
+                    ((tex[i + 2] as f64 * light[2]) * (1.0 - mix) + SHADE[2] * 255.0 * mix)
+                        .clamp(0.0, 255.0) as u8,
                 ];
                 self.put(px, py, c);
             }
@@ -209,7 +234,12 @@ pub fn render_terrain(atlas: &Atlas, world: &mut World, opts: &RenderOptions) ->
     };
 
     // Is this column's top in the sun's shadow? March toward the sun over the
-    // heightmap: one sun, honest shadows (rule 4).
+    // heightmap: one sun, honest shadows (rule 4). The march runs in the
+    // region's own local coordinates — `lx` is already local — and `at` takes
+    // them, so the column under the ray is queried as it stands. (The first
+    // version applied the world-to-local conversion a second time and queried
+    // an index off the map: no column was ever shadowed, and the "shadows"
+    // in the early renders were face shading alone.)
     let shadowed = |lx: i32, lz: i32, top: u32| -> bool {
         let mut t = 0.6;
         while t < 90.0 {
@@ -219,8 +249,7 @@ pub fn render_terrain(atlas: &Atlas, world: &mut World, opts: &RenderOptions) ->
             if y > max_height as f64 + 1.0 {
                 return false;
             }
-            let (ix, iz) = (x.floor() as i32 - cx, z.floor() as i32 - cz);
-            if let Some(h) = at(ix + half, iz + half) {
+            if let Some(h) = at(x.floor() as i32, z.floor() as i32) {
                 if h as f64 >= y {
                     return true;
                 }
@@ -283,7 +312,8 @@ pub fn render_terrain(atlas: &Atlas, world: &mut World, opts: &RenderOptions) ->
                 [a[0] - o[0], a[1] - o[1]]
             };
             let light = face_light(sun, [-1.0, 0.0, 0.0], lit);
-            canvas.quad(o, u, v, &tex, light);
+            let mix = face_mix(sun, [-1.0, 0.0, 0.0], lit);
+            canvas.quad(o, u, v, &tex, light, mix);
         }
         // The south face.
         let south = at(lx as i32, lz as i32 + 1).unwrap_or(skirt);
@@ -299,7 +329,8 @@ pub fn render_terrain(atlas: &Atlas, world: &mut World, opts: &RenderOptions) ->
                 [a[0] - o[0], a[1] - o[1]]
             };
             let light = face_light(sun, [0.0, 0.0, 1.0], lit);
-            canvas.quad(o, u, v, &tex, light);
+            let mix = face_mix(sun, [0.0, 0.0, 1.0], lit);
+            canvas.quad(o, u, v, &tex, light, mix);
         }
         // The top face.
         let o = project(x, y, z);
@@ -312,7 +343,8 @@ pub fn render_terrain(atlas: &Atlas, world: &mut World, opts: &RenderOptions) ->
             [a[0] - o[0], a[1] - o[1]]
         };
         let light = face_light(sun, [0.0, 1.0, 0.0], lit);
-        canvas.quad(o, u, v, &tex, light);
+        let mix = face_mix(sun, [0.0, 1.0, 0.0], lit);
+        canvas.quad(o, u, v, &tex, light, mix);
     }
 
     Render {
@@ -335,6 +367,15 @@ fn face_light(sun: [f64; 3], normal: [f64; 3], lit: f64) -> [f64; 3] {
         SHADE[1] + (sun_colour[1] - SHADE[1]) * k,
         SHADE[2] + (sun_colour[2] - SHADE[2]) * k,
     ]
+}
+
+/// How far a face is carried toward the shade violet (D66): the share of the
+/// sun the face is missing, times the same mix the client's shade() runs. A
+/// face turned from the sun, or one the cast shadow covers, is carried all
+/// the way; a face the sun fills is not carried at all.
+fn face_mix(sun: [f64; 3], normal: [f64; 3], lit: f64) -> f64 {
+    let d = (sun[0] * normal[0] + sun[1] * normal[1] + sun[2] * normal[2]).max(0.0);
+    SHADE_MIX * (1.0 - d * lit)
 }
 
 /// Write a render as a PNG.
@@ -410,6 +451,58 @@ mod tests {
         let s = sun_direction();
         assert!(s[0] < 0.0, "the sun is not in the west");
         assert!(s[1] > 0.0, "the sun is below the horizon");
+    }
+
+    #[test]
+    fn the_sun_is_the_games_sun() {
+        // The preview exists to show the light the player sees, so its sun is
+        // the game's sun: the same raw direction `Sun::default` carries in the
+        // client's mesh.rs. Pinned here so the two cannot drift — a preview
+        // with its own higher sun draws shorter shadows than the game and
+        // flatters the render.
+        let s = sun_direction();
+        let raw = [-0.62f64, 0.42, 0.36];
+        let len = (raw[0] * raw[0] + raw[1] * raw[1] + raw[2] * raw[2]).sqrt();
+        for i in 0..3 {
+            assert!(
+                (s[i] - raw[i] / len).abs() < 1e-9,
+                "the preview sun is not the game's sun: {s:?}"
+            );
+        }
+        // And it is low: the elevation is about 30 degrees, so a block throws
+        // a shadow nearly twice its own height (rule 4: long shadows).
+        let elevation = s[1].asin().to_degrees();
+        assert!(
+            elevation < 35.0,
+            "the sun is not low: {elevation:.1} degrees"
+        );
+    }
+
+    #[test]
+    fn a_shadow_is_carried_to_the_violet_shade_and_a_lit_face_is_not() {
+        let s = sun_direction();
+        // A face the cast shadow covers, or turned from the sun: carried all
+        // the way to the shade violet (D66).
+        assert!((face_mix(s, [1.0, 0.0, 0.0], 0.0) - SHADE_MIX).abs() < 1e-9);
+        assert!((face_mix(s, [-1.0, 0.0, 0.0], 0.0) - SHADE_MIX).abs() < 1e-9);
+        // A face the sun fills is carried only by the sun it *misses*: the
+        // west face's normal is not the sun's direction — the sun is tilted —
+        // so it keeps the sky's share, but far less than a shadowed face.
+        let west_lit = face_mix(s, [-1.0, 0.0, 0.0], 1.0);
+        assert!(
+            west_lit > 0.0 && west_lit < SHADE_MIX * 0.5,
+            "a lit face carries too much shadow: {west_lit}"
+        );
+        // The carry is continuous in the sun a face gets, not a step: a west
+        // face at half its sun is carried part of the way, between the two
+        // ends above.
+        let d = -s[0]; // the west face's share, s[0] being negative
+        let half = face_mix(s, [-1.0, 0.0, 0.0], 0.5);
+        assert!(
+            (half - SHADE_MIX * (1.0 - 0.5 * d)).abs() < 1e-9,
+            "the carry is not continuous: {half}"
+        );
+        assert!(half > 0.0 && half < SHADE_MIX, "the mix is not between");
     }
 
     #[test]

@@ -167,7 +167,18 @@ pub fn haze_amount(distance: f32, start: f32, end: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// The colour of one fragment: the texture, lit, then washed toward the sky.
+/// How far a fragment in full shade is carried from `texture × light` toward
+/// the shade violet (D66). A shadow that is merely a darkened copy of the lit
+/// colour is the Minecraft read the rulebook rejects: on red sandstone,
+/// `tex × violet` is dark brick, and the 09 synthesis's shadows are plum —
+/// #4B314E measured off the render, within a hair of the palette's own shade
+/// #4a3357. Mixing toward the shade is what turns a darkened copy into a
+/// shadow with a colour of its own, and it floors the darkest corner at the
+/// shade itself, so a shadow is never black.
+pub const SHADE_MIX: f32 = 0.6;
+
+/// The colour of one fragment: the texture, lit, carried toward the shade
+/// violet in shadow, then washed toward the sky.
 ///
 /// This is the shader, written in Rust so that the software backend and the
 /// GLSL cannot drift apart in what they *mean* — and so the arithmetic can
@@ -185,11 +196,15 @@ pub fn shade(
 ) -> [f32; 3] {
     let sky = sky_at(sun_dot, palette);
     let ambient = 0.35 + 0.65 * ambient.clamp(0.0, 1.0);
+    // The shadow's own colour, weighed by how much of the sun the fragment is
+    // missing: a face turned from the sun, or a face the sun cannot reach.
+    let mix = SHADE_MIX * (1.0 - sun.clamp(0.0, 1.0));
     let mut out = [0.0f32; 3];
     for i in 0..3 {
         let light = palette.shade[i] * ambient * (1.0 - sun) + palette.sun[i] * sun;
         let lit = tex[i] * light;
-        out[i] = lit * (1.0 - haze) + sky[i] * haze;
+        let shaded = lit * (1.0 - mix) + palette.shade[i] * mix;
+        out[i] = shaded * (1.0 - haze) + sky[i] * haze;
     }
     out
 }
@@ -253,13 +268,71 @@ mod tests {
     }
 
     #[test]
-    fn a_fragment_in_full_shade_is_the_violet_shade_times_the_texture() {
+    fn a_fragment_in_full_shade_is_carried_to_the_violet_shade() {
         let p = Palette::default();
-        // With no haze the wash never reaches the fragment, so the sun angle
-        // cannot matter: the fragment is the shade times the texture.
-        let c = shade([1.0, 1.0, 1.0], 0.0, 1.0, 0.0, 0.0, &p);
-        assert!((c[0] - p.shade[0]).abs() < 1e-6);
-        assert!((c[2] - p.shade[2]).abs() < 1e-6);
+        // D66: a shadow is a colour, not an absence. On a white texture the
+        // multiply already is the shade, so the mix changes nothing there —
+        // but on the canyon's own red, the old `tex × shade` was dark brick
+        // (a darkened copy of the lit colour), and the mix is what makes the
+        // shadow plum.
+        let white = shade([1.0, 1.0, 1.0], 0.0, 1.0, 0.0, 0.0, &p);
+        assert!((white[0] - p.shade[0]).abs() < 1e-6);
+        assert!((white[2] - p.shade[2]).abs() < 1e-6);
+        let red = [0.71, 0.31, 0.17]; // the approved canyon red's family
+        let c = shade(red, 0.0, 1.0, 0.0, 0.0, &p);
+        // The old darkened copy: blue under a third of red, the hue still
+        // brick. The mixed shadow lifts blue well above that — the 09
+        // synthesis measures #4B314E, blue nearly level with red.
+        let copy = [
+            red[0] * p.shade[0],
+            red[1] * p.shade[1],
+            red[2] * p.shade[2],
+        ];
+        assert!(
+            c[2] > copy[2] * 2.5,
+            "the shadow is still a darkened copy: {c:?} vs {copy:?}"
+        );
+        assert!(c[2] > c[1], "the shadow is not violet enough: {c:?}");
+        // And the shadow stays a shadow: darker than the lit face in the warm
+        // channels, and darker overall. The blue is allowed to rise above the
+        // lit face's — warm sunlight carries little blue, and the violet cast
+        // is exactly that rise — but the light as a whole falls.
+        let lit = shade(red, 1.0, 1.0, 0.0, 0.0, &p);
+        assert!(c[0] < lit[0] && c[1] < lit[1], "the shadow is not darker");
+        let lum = |x: [f32; 3]| 0.2126 * x[0] + 0.7152 * x[1] + 0.0722 * x[2];
+        assert!(
+            lum(c) < lum(lit),
+            "the shadow is brighter than the lit face: {c:?} vs {lit:?}"
+        );
+    }
+
+    #[test]
+    fn a_shadow_is_never_black_even_on_a_black_texture() {
+        let p = Palette::default();
+        // The floor of the darkest corner is SHADE_MIX of the shade itself,
+        // whatever the texture: a shadow is a colour, not the absence of one.
+        let c = shade([0.0, 0.0, 0.0], 0.0, 0.0, 0.0, 0.0, &p);
+        for i in 0..3 {
+            assert!(
+                (c[i] - p.shade[i] * SHADE_MIX).abs() < 1e-6,
+                "the shadow floor is not the shade times the mix: {c:?}"
+            );
+            assert!(c[i] > 0.0, "a shadow went black");
+        }
+    }
+
+    #[test]
+    fn a_fragment_in_full_sun_carries_no_shadow_mix() {
+        let p = Palette::default();
+        // The mix is weighed by the sun the fragment is missing: at full sun
+        // there is no shadow to carry, and the lit colour is untouched.
+        let a = shade([0.7, 0.3, 0.2], 1.0, 1.0, 0.0, 0.0, &p);
+        let b = shade([0.7, 0.3, 0.2], 1.0, 0.0, 0.0, 0.0, &p);
+        assert_eq!(a, b, "the sun term changed with occlusion");
+        let expect = [0.7 * p.sun[0], 0.3 * p.sun[1], 0.2 * p.sun[2]];
+        for i in 0..3 {
+            assert!((a[i] - expect[i]).abs() < 1e-6);
+        }
     }
 
     #[test]
