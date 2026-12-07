@@ -1168,6 +1168,52 @@ This spec is ready to be built when:
 
 Each decision is atomic: when, what, why, and what was rejected.
 
+**D80 — 2026-12-07 — The juniper follows the water: green grows beside the
+wash and nowhere on the open plain (W1).**
+
+Rulebook W1 asks that green grow where the ground is lower than its
+surroundings — a drainage, a seep, the floor of a wash — and nowhere else,
+in contiguous strips where it appears at all. The green *ground* already
+obeyed: `sage_ground` and `field` sit only on `Drainage` and `Field`
+columns, and `green_is_rare_and_follows_the_water` pins their share under a
+sixteenth of the surface. The junipers — the only tree green, and the
+“muted olive” of reading 09 — did not. `tree_in_cell` let a juniper take
+root on any `Plain` or `Drainage` column with a carve under 1.2, so a probe
+down a 560×560-block region found **735 junipers, 670 of them on open
+`Plain` and 610 more than six blocks from any wash**. Green scattered across
+the desert is a meadow in disguise: it reads as nothing, and it erases the
+one cue reading 09 leans on — that the only green is where the water is.
+
+The fix gates `tree_in_cell` on wash proximity. The wash is a line through
+the country — the zero crossing of a slow noise, measured by `wash_depth` —
+so the check samples `wash_depth` at the cell and at a ring of eight points
+about six blocks out, and a juniper grows only if one of them is on the wash
+(at least 0.05). It still grows through no boardwalk, no standing water
+(carve over 1.2), no mesa top, no field. The count fell from **735 to 121**
+in the same region, and `junipers_follow_the_water` confirms every one of
+them now stands on or beside a wash: each juniper must have `wash_depth > 0`
+within eight blocks, and there must be at least one. The chunk-seam test —
+which had sampled near the origin only because junipers used to scatter
+there — now finds a juniper through the landform and checks the border its
+crown reaches across.
+
+What was rejected: leaving the junipers scattered on the plain (the
+meadow-in-disguise read, and a W1 break); gating them to `Drainage` columns
+alone (that would strip the banks, where reading 09 also shows green, and
+leave the country nearly treeless); and a noise threshold on “greenness”
+(W1 forbids it — green is where the water is, not where a noise field says
+so).
+
+Measured: `junipers_follow_the_water` and the re-targeted
+`trees_reach_across_a_chunk_border_without_a_seam` pass; the suite is
+**455 tests** green, clippy `-D warnings` and fmt clean, the atlas at
+**136 checks, 0 failures**. Not verified: the terrain preview does not draw
+trees, so the W1 effect is not visible in `terrain.png`, and the town proofs
+show no junipers because the town stands on a wash-free pad. The mesher
+already places `juniper_log` and `juniper_leaves`, so the junipers reach the
+player — but a wash-side view, or trees drawn in the preview, is what would
+show them, and that is still owed.
+
 **D79 — 2026-12-07 — The strata are tilted-and-eroded geology, not a layer
 cake of painted stripes, and the preview finally tells the truth about the
 cliff faces (W3).**

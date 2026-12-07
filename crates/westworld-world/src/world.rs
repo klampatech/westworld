@@ -951,33 +951,50 @@ mod tests {
 
     #[test]
     fn trees_reach_across_a_chunk_border_without_a_seam() {
-        // Find a tree and check that both the chunk that owns its trunk and
-        // the neighbour that holds some of its leaves agree about the leaves
-        // that fall on the border.
+        // Junipers follow the wash (W1), so they stand out in the country
+        // rather than near the origin. Find one and check that both the chunk
+        // that owns its trunk and the neighbour that holds some of its leaves
+        // agree about the leaves that fall on the border.
         let mut w = World::new(SEED);
         let leaves = block_id("juniper_leaves");
+        let log = block_id("juniper_log");
         let mut checked = 0;
-        for cx in -2..2 {
-            for cz in -2..2 {
-                let blocks = w.blocks(cx, cz);
-                let next = w.blocks(cx + 1, cz);
-                for lz in 0..CHUNK_W {
-                    for y in 0..CHUNK_H {
-                        let a = blocks[(lz * CHUNK_W + 15) * CHUNK_H + y];
-                        let b = next[(lz * CHUNK_W) * CHUNK_H + y];
-                        if a == leaves || b == leaves {
-                            // A leaf on one side and nothing on the other is
-                            // only a bug if the tree's crown should have
-                            // reached both; check the crown is symmetric by
-                            // requiring that the pair is not "leaf / log".
-                            assert!(a != block_id("juniper_log") || b == 0 || b == leaves);
-                            checked += 1;
+        for gx in -16..16 {
+            for gz in -16..16 {
+                let Some(t) = w.landform().tree_in_cell(gx, gz) else {
+                    continue;
+                };
+                let cx = t.x.div_euclid(CHUNK_W as i32);
+                let cz = t.z.div_euclid(CHUNK_W as i32);
+                // The trunk sits in chunk (cx, cz). Check the border on both
+                // the -x and the +x side: a crown can reach either way.
+                for bx in [cx - 1, cx] {
+                    let blocks = w.blocks(bx, cz);
+                    let next = w.blocks(bx + 1, cz);
+                    for lz in 0..CHUNK_W {
+                        for y in 0..CHUNK_H {
+                            let a = blocks[(lz * CHUNK_W + 15) * CHUNK_H + y];
+                            let b = next[(lz * CHUNK_W) * CHUNK_H + y];
+                            if a == leaves || b == leaves {
+                                // A leaf on one side and nothing on the other
+                                // is only a bug if the crown should have
+                                // reached both; require the pair is not
+                                // "log next to nothing".
+                                assert!(a != log || b == 0 || b == leaves);
+                                checked += 1;
+                            }
                         }
                     }
                 }
+                if checked > 0 {
+                    break;
+                }
+            }
+            if checked > 0 {
+                break;
             }
         }
-        assert!(checked > 0, "no leaves anywhere near the origin");
+        assert!(checked > 0, "no juniper leaves found near any chunk border");
     }
 
     // ---- the water table: the well a player digs (D58) ------------------

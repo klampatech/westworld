@@ -3,6 +3,61 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+## 2026-12-07 — The juniper follows the water: green grows beside the wash
+## and nowhere on the open plain (D80, W1)
+
+- **What landed.** The graphics-overhaul unit for **W1** (D80). Rulebook W1
+  asks that green grow where the ground is lower than its surroundings — a
+  drainage, a seep, the floor of a wash — and nowhere else. The green *ground*
+  already obeyed: `sage_ground` and `field` sit only on `Drainage` and `Field`
+  columns, and `green_is_rare_and_follows_the_water` pins their share under a
+  sixteenth of the surface. The junipers — the only tree green, and the "muted
+  olive" of reading 09 — did not. `tree_in_cell` let a juniper take root on
+  any `Plain` or `Drainage` column with a carve under 1.2, so a probe down a
+  560×560-block region found **735 junipers, 670 of them on open `Plain` and
+  610 more than six blocks from any wash**. Green scattered across the desert
+  is a meadow in disguise: it reads as nothing, and it erases the one cue
+  reading 09 leans on — that the only green is where the water is. The fix
+  gates `tree_in_cell` on wash proximity: `wash_depth` is sampled at the cell
+  and at a ring of eight points about six blocks out, and a juniper grows only
+  if one of them is on the wash (at least 0.05). It still grows through no
+  boardwalk, no standing water (carve over 1.2), no mesa top, no field. The
+  count fell from **735 to 121**, and every one now stands on or beside a wash.
+
+- **How it was verified.** `cargo fmt --check` clean; `cargo test --workspace`
+  **455 passed, 0 failed**; `cargo clippy --workspace --all-targets -- -D
+  warnings` clean; `cargo build --release` clean (42s). `asset-gen check`:
+  **136 checks, 0 failures** — unchanged, because this is world-gen, not
+  texture. The new `junipers_follow_the_water` passes (every juniper has
+  `wash_depth > 0` within eight blocks; there is at least one), and
+  `trees_reach_across_a_chunk_border_without_a_seam` — which had sampled near
+  the origin only because junipers used to scatter there — now finds a juniper
+  through the landform and checks the border its crown reaches across; it
+  passes.
+
+- **What is NOT verified.** The visual effect. The terrain preview
+  (`render-terrain`) draws no trees, so the W1 effect is not visible in
+  `terrain.png`. The town proofs show no junipers and were not re-run: the town
+  stands on a wash-free pad, and a vision read of the current `town-approach.png`
+  confirms **no green anywhere** in the town view — consistent with W1 (no
+  water, no green). Note, though, that reading 09 shows green clustered along
+  the wash/street beside the buildings, so whether the town should be sited
+  *beside a wash* so green can grow is a town-placement question this unit does
+  not answer. The mesher already places `juniper_log` and `juniper_leaves`, so
+  the junipers reach the player, but no headless proof currently shows a
+  wash-side juniper; a wash-side view, or trees drawn in the preview, is what
+  would show W1's effect, and that is still owed. The human playtest pass is
+  still Kyle's.
+
+- **ONE next task.** The next graphics gap: **architecture and scale
+  hierarchy** — false-front wooden buildings with ¼- and ⅛-block detail
+  (window frames, roof shingles, porch posts) plus a water tower, telegraph
+  poles, crates, barrels and a wagon for scale; rule 3 (the ¼/⅛ block grammar)
+  is what decides whether the town reads as a place or as Minecraft. Before
+  writing anything, confirm the herdr `westworld` loop is stopped — a second
+  writer shared this tree last session; the two showcase servers (8130, 8371)
+  are Kyle's and stay.
+
 ## 2026-12-07 — The strata are no longer a layer cake: the cliff faces are
 ## tilted-and-eroded geology, and the preview tells the truth about them
 ## (D79, W3)

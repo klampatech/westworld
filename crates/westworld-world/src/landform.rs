@@ -505,6 +505,32 @@ impl Landform {
         if col.carve > 1.2 {
             return None;
         }
+        // W1: the juniper follows the water. It grows on the wash and its
+        // banks — within a few blocks of the wash line — and nowhere on the
+        // open plain. Green scattered across the desert is a meadow in
+        // disguise and reads as nothing; green beside the water means life,
+        // and the player can read it as the place to find water. The wash is
+        // a line through the country, so the check samples the wash depth at
+        // the cell and a ring around it: if the wash runs within ~6 blocks,
+        // one of those samples is on it.
+        let xf = x as f64;
+        let zf = z as f64;
+        let mut near_water = self.wash_depth(xf, zf);
+        for (dx, dz) in [
+            (6.0, 0.0),
+            (-6.0, 0.0),
+            (0.0, 6.0),
+            (0.0, -6.0),
+            (4.25, 4.25),
+            (-4.25, 4.25),
+            (4.25, -4.25),
+            (-4.25, -4.25),
+        ] {
+            near_water = near_water.max(self.wash_depth(xf + dx, zf + dz));
+        }
+        if near_water < 0.05 {
+            return None;
+        }
         let trunk = 2 + ((h >> 32) % 2) as u32;
         Some(Tree {
             x,
@@ -691,6 +717,40 @@ mod tests {
         assert!(share < 0.16, "green covers {share:.3} of the surface");
         assert!(share > 0.0, "there is no green at all");
         assert_eq!(green_far_from_water, 0, "green grew on open plain");
+    }
+
+    #[test]
+    fn junipers_follow_the_water() {
+        // W1: the juniper is the only green, and it follows the water. Every
+        // juniper must stand on or beside a wash; none may take root on the
+        // open plain. Green scattered across the desert is a meadow in
+        // disguise and means nothing — green beside the water means life, and
+        // the player reads it as the place to find water.
+        let mut l = Landform::new(SEED);
+        let mut total = 0;
+        let mut on_open_plain = 0;
+        for gx in -40..40 {
+            for gz in -40..40 {
+                let Some(t) = l.tree_in_cell(gx, gz) else {
+                    continue;
+                };
+                total += 1;
+                let tx = t.x as f64;
+                let tz = t.z as f64;
+                // The wash must cut the ground within a few blocks of the trunk.
+                let wash_nearby = (-8..=8).any(|dx| {
+                    (-8..=8).any(|dz| l.wash_depth(tx + dx as f64, tz + dz as f64) > 0.0)
+                });
+                if !wash_nearby {
+                    on_open_plain += 1;
+                }
+            }
+        }
+        assert!(total > 0, "there are no junipers at all");
+        assert_eq!(
+            on_open_plain, 0,
+            "{on_open_plain} junipers stood on the open plain, away from every wash"
+        );
     }
 
     #[test]
