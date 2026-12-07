@@ -91,7 +91,11 @@ void main() {
     vec3 tex = texture(u_atlas, uv).rgb;
     float ambient = 0.35 + 0.65 * clamp(v_ambient, 0.0, 1.0);
     vec3 light = u_shade * ambient * (1.0 - v_sun) + u_sun_colour * v_sun;
-    vec3 col = tex * light;
+    // D66: a shadow is a colour, not an absence. The fragment in shadow is
+    // carried toward the shade violet, so red sandstone in shadow reads plum
+    // and never black. The 0.6 must equal SHADE_MIX in render/mod.rs, and the
+    // clamp must equal the Rust clamp, or the two backends drift.
+    vec3 col = mix(tex * light, u_shade, 0.6 * (1.0 - clamp(v_sun, 0.0, 1.0)));
     float haze = smoothstep(u_haze.x, u_haze.y, v_dist);
     // The distance dissolves into the sky at the fragment's own angle from the
     // sun, so the far country goes gold toward the sun and teal away from it.

@@ -4,6 +4,66 @@ Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
 
+## 2026-12-07 — A shadow is a colour, not an absence: violet shadows (D66),
+## and the preview tells the truth about the game's light
+
+- **What landed.** The graphics-overhaul unit for rule 4's "long violet
+  shadows, never black" (D66). The shared shader (`shade()`), its GLSL mirror
+  (WebGL2) and the preview renderer now carry a shaded fragment toward the
+  palette's shade violet by `SHADE_MIX = 0.6`, weighed by the sun the
+  fragment is missing — so red sandstone in shade is plum (B/R 0.89), not the
+  old darkened copy (dark brick, B/R 0.28), landing on the concept's measured
+  shadow #4B314E (B/G 1.59, B/R 1.04 ≈ the palette's own #4a3357). Two pieces
+  of the preview tool also lied about the game and are fixed: its sun was
+  higher than the game's (~43° elevation against ~30°, drawing shorter
+  shadows), and its shadow march queried an index off the map — **the preview
+  had never drawn a cast shadow**; every "shadow" in the early renders was
+  orientation shading. (One stale fact corrected: PR #10 is *merged*, not
+  open/RED; `main` was at `3f9f051` when this branch started.)
+
+- **How it was verified.** `cargo test --workspace`: **448 passed, 0 failed**
+  (+4 — the old full-shade test now asserts the carry, plus new never-black,
+  no-carry-in-full-sun, preview-sun-pinned-to-the-game's and carry-continuity
+  tests). `cargo fmt --all -- --check` clean; `cargo clippy --workspace
+  --all-targets -- -D warnings` clean. `asset-gen check`: **136 checks, 0
+  failures** (textures untouched). The render after `render-terrain` measures
+  **24,896 plum-shadow pixels — 6.22% of the terrain — mode (60,37,60), B/G
+  1.62, B/R 1.00**, against the concept's B/G 1.59, B/R 1.04; green still
+  0.000%. The vision read of the render: shadows "violet/plum", "long",
+  "a colour of their own", and the picture "reads more like a sunlit canyon at
+  golden hour than a Minecraft diorama". **All 16 proofs green locally**
+  (town, horse, npc, mouse, players, audio, edits, predict, no-offline,
+  survival, hunt, well, climate, craft, daynight, foundation) — daynight's
+  midnight frame (64,58,50) is still darker than noon's (100,100,97). Two
+  proofs first "failed" on harness grounds — foundation is `foundation.py`
+  not `.sh`, and stale servers squatted daynight's 8340–8342 — cleared and
+  re-run green; neither was a game failure.
+
+- **What is NOT verified.** A human eye on the in-game view — the playtest
+  pass is still Kyle's. And the in-game shadow *length* against 09: the game's
+  sun sits at 30° elevation (shadows ~1.7× a block's height) where 09 reads
+  ~20° (~2.7×); the game's sun was deliberately not lowered (D66 rejects it
+  for this unit).
+
+- **Deliberately not done.** The sky gradient and horizon haze — the sky away
+  from the sun is flat teal and the far country's edge is crisp; that is the
+  next gap (atmosphere), and one gap is fixed per unit. No additive-fill
+  shadow model (rejected in D66: on red sandstone the red stays dominant).
+  Regenerated proof PNGs not committed (convention: PRs stay code+docs; CI
+  uploads the pictures).
+
+- **Rule status.** Rule 4 is now partly met: one sun ✓, long violet shadows ✓
+  (this unit); **real atmospheric perspective is still broken** — the sky is
+  flat away from the sun, the horizon is crisp, and the far country does not
+  dissolve into warm gold. Rules 1–3 and 5 are untouched by this unit.
+
+- **ONE next task.** Atmosphere: a vertical sky gradient (teal at the zenith
+  warming to cream/gold at the horizon *away from the sun* too) and horizon
+  haze so the far country dissolves into warm gold instead of ending on a
+  crisp edge — then the in-game view still owes its human playtest pass (UI,
+  render against 09, the pan).
+
+
 ## 2026-12-07 — Two proof races CI caught, fixed, and PR #10 merges green
 
 - **What landed.** PR #10 (positional audio, D65) failed CI twice on the
