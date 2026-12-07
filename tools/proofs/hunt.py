@@ -229,7 +229,16 @@ def main() -> int:
         canvas = page.query_selector("canvas")
         box = canvas.bounding_box()
         page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
-        time.sleep(0.3)
+        # The first click takes the mouse, and the lock is not instantaneous:
+        # a fixed sleep here raced it in CI, and the "swing" arrived while the
+        # pointer was still unlocked — it took the lock a second time and
+        # swung nothing. Wait for the lock the way mouse.py does; the swing is
+        # still a trusted click, it is just no longer a race.
+        deadline = time.time() + 10.0
+        while time.time() < deadline and not hud_state(page).get("locked"):
+            time.sleep(0.1)
+        if not hud_state(page).get("locked"):
+            failures.append("the click that should have taken the mouse did not")
         page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
         time.sleep(0.8)
         after = hud_state(page)
