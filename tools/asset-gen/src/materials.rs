@@ -127,10 +127,15 @@ pub const MATERIALS: [Material; 27] = [
     },
     Material {
         name: "cap_rock",
-        hex: 0xd8b98a,
+        // The concept palette's own pale sandstone (concepts 01/09/10,
+        // `concept-art/palette-report.json`: intended #e6c08a, measured
+        // #e4c28b, 16% of the strata-mesa render). The old #d8b98a was
+        // within one RGB unit of desert_sand's #d9b48a, so the cap could
+        // never read apart from the plain it stands on (D69, W2).
+        hex: 0xe6c08a,
         kind: Kind::CapRock,
         allows_green: false,
-        note: "W2: the mesa's bone cap rock, never banded",
+        note: "W2: the mesa's bone cap rock, the concept's pale sandstone, never banded",
     },
     Material {
         name: "talus",

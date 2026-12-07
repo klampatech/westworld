@@ -662,6 +662,23 @@ or by a test, so it cannot silently rot:
   fourth death. The pictures are `docs/proofs/climate-*.png`; the harness is
   `tools/proofs/climate.sh`.
 
+* **The mesa wears its pale cap, and the proof is a measurement of the
+  render** (**D69**, 2026-12-07). The cap rock was always in the world —
+  `cap_rock` two blocks deep on every mesa top — but the shade model carried
+  every partially-turned face toward the violet, and the cap could not render
+  pale: the ceiling of a white top face under the low sun was (144,123,134),
+  a muddy mid-tone no albedo could lift. The cast shadow now has its own
+  vertex channel; a sunlit face is lit by the sun plus the dust's returned
+  warmth (`FILL_SHARE` 0.55, dimming with the hour), and only the shadow is
+  carried toward the shade. The cap's albedo becomes the concept's own pale
+  sandstone `#e6c08a`. The rendered butte top measures pale bone — mean
+  ≥ (170,128,78), warm R−B ≥ 70, never violet, out-paling the cliff beneath
+  it — pinned by a test that samples the PNG, and the vision read of the
+  fresh frames reports "a clearly pale, sandy, bone-gold cap… visually
+  distinct from the red and orange strata beneath" with the shadows still
+  violet. **454 tests**, clippy/fmt/release/wasm clean, the atlas at 136
+  checks 0 failures, and 16 of 16 proofs green against this build.
+
 ---
 
 ## 8. Phased plan
@@ -1150,6 +1167,130 @@ This spec is ready to be built when:
 ## 12. Decisions log
 
 Each decision is atomic: when, what, why, and what was rejected.
+
+**D79 — 2026-12-07 — The strata are tilted-and-eroded geology, not a layer
+cake of painted stripes, and the preview finally tells the truth about the
+cliff faces (W3).**
+
+Rulebook W3 asks that band boundaries not be perfectly level: the bands are
+displaced by a slow warp so a cliff face shows geology that has been tilted
+and eroded — the difference between a layer cake and a rock. The generator
+has always warped its strata, and the world fill has always laid the banded
+`red_sandstone` / `strata_light` / `strata_dark` sequence down every cliff
+body below the cap — a probe down a 104-block mesa column shows R/L/D bands
+3–9 blocks tall, diverse and continuous. But two things kept W3 from ever
+being seen. First, the preview texturing was a lie: it stretched each
+column's single *surface* material down the whole cliff side and never
+called `strata()`, so the render showed the texture's vertical weathering
+runs smeared into fluting and no horizontal band at all — a tool artifact
+that hid the very thing it was meant to prove. Second, the world's warp was
+too slow to read: a linear tilt of `x*0.02 + z*0.011` and an fbm of
+amplitude 7 displaced a band boundary by well under one block across a cliff
+face, so even drawn perfectly the bands would have read level.
+
+The fix is two parts. The preview now draws each cliff side a block at a
+time, with the material the world's own fill would put there —
+`block_material` re-states the mesher's fill rule (the surface at the top,
+`cap_rock` two deep on a `MesaTop`, `talus` on a `Talus`,
+`landform.strata` below) — and each block's position-hashed tile is drawn
+from a cache of at most about a hundred tiles (four variants per material).
+The world's warp is strengthened: the linear tilt becomes `x*0.16 + z*0.10`
+and the fbm amplitude 13 at frequency 0.005, so a band boundary is displaced
+by a couple of blocks across a cliff face — a gentle, undulating tilt that
+still reads as the concept's "clearly horizontally banded" wall, but no
+longer as a level stripe. What was rejected: the preview's stretched-surface
+sides (they hide W3 and show fluting); perfectly level bands (the
+rulebook's painted stripe); and a steep or vertical tilt (the concept is
+horizontal banding — the bands must still read as stacked layers, which the
+vision read confirms they do).
+
+Measured: `the_strata_are_tilted_not_level` and
+`the_strata_are_continuous_over_a_short_distance` (neighbouring columns
+share a band >85% of the time — the warp is slow, not noise) pass; the suite
+is **454 tests** green, clippy `-D warnings` and fmt clean, the atlas at
+**136 checks, 0 failures**. The vision read of the fresh preview: the cliff
+faces show banding rated **clear**, "tilted-and-eroded geology" rather than
+"painted stripes", the bands "remain traceable despite erosion" (not noise),
+and the pale cap is still distinct on top. The eight `town-*.png` frames and
+`foundation-mesa.png` were regenerated against this build (all 8 town cameras
+`"error": 0`). The game's mesher already textures per-block, so the same
+strata data flows through to the player; at the proof cameras' distance the
+band contrast is muted by the dusty air (D67) and the per-block texture
+variants, so the strong strata read is a close-range one — the preview's
+scale is where W3 is unambiguous.
+
+(Numbering note: D70–D78 live on the `feat/western-layer-expansion` branch's
+`docs/WESTERN-LAYER.md` and are not merged here; this log continues at D79
+so the numbers stay unique across branches.)
+
+**D69 — 2026-12-07 — A sunlit face is filled with the dust's warmth, not
+carried toward the shade: the cast shadow has its own channel, and the
+mesa's cap rock can finally render pale.**
+
+Rulebook W2 asks for every mesa to wear a pale, bone-coloured cap rock. The
+generator has always laid it — `cap_rock` two blocks deep on every
+`MesaTop`, pinned by `a_mesa_top_is_flat_and_wears_cap_rock` — and the
+dedicated unbanded material existed, but the *render* could never show it,
+and the reason was the light, not the paint. D66's carry weighed the violet
+mix by the sun the fragment is missing (`1 - sun`), which conflates two
+different states: the face's **turn** toward the sun, and whether the sun
+**reaches** it at all. A face at sixty degrees from a low sun is still
+sunlit — in the 09 synthesis and in any desert, such a face is filled with
+the warmth the air and the ground return, not tinted violet. Under the old
+model the ceiling of a pure-white top face under the game's low sun was
+(144,123,134) — a muddy mid-tone — and no pale albedo could render pale.
+The cap's own albedo compounded it: `#d8b98a` sat within one RGB unit of
+`desert_sand`'s `#d9b48a`, so even rendered, the cap could never read apart
+from the plain it stands on.
+
+The fix is two parts. First, the mesher bakes the sun's reach as its own
+channel: a tenth vertex float, 1 where the sun cannot reach the corner and
+0 where it does — the corner's own sunlit voxel-traversal result, not the
+face's turn — interpolated independently across a shadow edge, so the edge
+blends from the fill's warm to the shade's violet instead of snapping. The
+shared shader lights a fragment in shadow with the shade's own violet — the
+carry is now `SHADE_MIX × shadow`, D66's colour unchanged — and in sun with
+the sun **plus** `palette.fill` for the turn it is missing: the sun's own
+warmth returned by the dust at `FILL_SHARE = 0.55`, sinking with the *square*
+of the hour (`fill_dim = light × light`) rather than linearly: the fill is the
+sun's own warmth, so when the sun is gone the dust returns nothing — the sky
+keeps its own ambient at night, the sun's warmth does not. That keeps night a
+western night (D61) while noon keeps the full fill that lets the cap rock read
+pale. The rule is written three times
+— the Rust `shade()`, the WebGL2 GLSL mirror, the preview's
+`face_light`/`face_mix` — so the backends cannot drift. Second, the cap
+rock's albedo becomes the concept palette's own pale sandstone `#e6c08a`
+(palette-report.json: intended `#e6c08a`, measured `#e4c28b` across 16% of
+the strata-mesa render).
+
+Measured: the terrain preview's butte top now reads pale bone —
+`the_mesa_tops_read_as_pale_cap_rock` samples the rendered cap and pins a
+mean ≥ (170,128,78), warm R−B ≥ 70, green above blue (never violet),
+saturation ≤ 0.55, and out-paling the sunlit canyon-red cliff under it in
+every channel; in the shader the cap under the low sun is (190,148,92),
+pale and warm and the palest surface on the butte
+(`the_mesa_cap_reads_pale_bone_under_the_low_sun`). The vision read of the
+fresh preview reports "a clearly pale, sandy, bone-gold cap across its top,
+visually distinct from the red and orange strata beneath", with the cast
+shadow still "dark navy-purple to violet". The daynight frames lift with
+the fill: the noon mean is (140.7,123.9,91.9) where D67's was
+(119,104,90), and midnight (78.5,66.6,48.3) is still darker. The suite is
+green against this build: **454 tests**, clippy and fmt and release and
+wasm clean, the atlas at **136 checks, 0 failures**, and **16 of 16 proofs**
+(15 from the suite run; daynight from a clean re-run after a parallel proof
+run held its ports).
+
+Rejected: raising the game's sun (a higher raw y) to brighten top faces —
+it moves every in-game shadow and the D61 day-night relation at once, and
+the fill achieves the same lift on the faces that need it without touching
+the sun. Keeping D66's carry and only raising the cap's albedo — the old
+ceiling (144,123,134) is below the output of any pale albedo; the mud was
+in the light. Applying the fill to shadowed faces — a shadow is a colour
+(D66), and a carry weighed by turn alone would dissolve cast shadows into
+warm murk; the shadow channel keeps the two states apart, which is the
+whole point. A second, cooler fill for the sky's bounce from above — one
+dusty warm fill carries the read, and a second fill is a second knob to
+tune against the concept rather than a closer match to it.
 
 **D67 — 2026-12-07 — The sky is not a flat wash: a vertical gradient carries
 the approved teal zenith toward the dusty-gold horizon band, and the distance

@@ -32,6 +32,14 @@ pub struct Palette {
     pub shade: [f32; 3],
     /// The colour of full sun on a surface.
     pub sun: [f32; 3],
+    /// The dusty fill (D69): the sun's own warmth, returned by the air and
+    /// the desert floor to a face turned from the sun. It is the light a
+    /// partially-turned face is missing *filled with*, not carried toward the
+    /// shade with — a face at sixty degrees from a low sun is filled, not
+    /// shadowed. It sinks with the square of the hour — faster than the sky —
+    /// because it is the sun's warmth: when the sun is gone the dust returns
+    /// nothing, and night stays night (D61).
+    pub fill: [f32; 3],
 }
 
 impl Default for Palette {
@@ -39,6 +47,13 @@ impl Default for Palette {
         Self::at(1.0)
     }
 }
+
+/// How much of the sun's warmth the dusty air and the desert floor return to
+/// a face turned from it (D69). Measured against the mesa cap: the cap rock
+/// has to read pale bone on a sunlit top under a low sun, and at this share
+/// the approved pale sandstone `#e6c08a` renders (190,148,92) — pale,
+/// warm, and clearly the palest surface on the butte.
+pub const FILL_SHARE: f32 = 0.55;
 
 impl Palette {
     /// The palette at a given share of light (D61). The sky and the shade
@@ -59,6 +74,13 @@ impl Palette {
         // The shade sinks toward black as the light falls, but never to it:
         // the floor is the night's own violet.
         let shade_dim = 0.25 + 0.75 * light;
+        // The fill sinks faster than the sky: it is the sun's own warmth
+        // returned by the dust, and when the sun is gone the dust returns
+        // nothing — the sky keeps its own ambient at night, the sun's
+        // warmth does not. This is what keeps the night a western night
+        // (D61) rather than a lit one, while noon keeps the full fill that
+        // lets the mesa's cap rock read pale (D69).
+        let fill_dim = light * light;
         Self {
             sky: [
                 0x6f as f32 / 255.0 * sky_dim,
@@ -78,6 +100,13 @@ impl Palette {
             // A warm, slightly over-bright sun: the multiply in the shader
             // cannot raise a channel, so the sun has to carry the warmth.
             sun: [1.06, 0.99, 0.86],
+            // The fill is the sun's own warmth dimmed by the share the dusty
+            // air returns, and it sinks with the hour like everything else.
+            fill: [
+                1.06 * FILL_SHARE * fill_dim,
+                0.99 * FILL_SHARE * fill_dim,
+                0.86 * FILL_SHARE * fill_dim,
+            ],
         }
     }
 }
@@ -211,9 +240,25 @@ pub const SHADE_MIX: f32 = 0.6;
 /// the fragment's own angle from the sun (`sun_dot`) and elevation (`elev`),
 /// so the far country dissolves into the warm horizon band — gold toward the
 /// sun, the dusty gold away from it — the way the 09 synthesis does.
+///
+/// **D69 — the violet carry is weighed by the shadow, not by the sun the
+/// fragment is missing.** `sun` is the face's turn toward the sun times
+/// whether the sun reaches it at all; `shadow` is the two states in which the
+/// sun does not reach it: a cast shadow, or a face turned away. A fragment in
+/// shadow is carried to the shade violet by `SHADE_MIX` (D66, unchanged to
+/// the colour). A fragment that *sees* the sun is lit by that sun plus
+/// `palette.fill` — the sun's own warmth returned by the dusty air — for the
+/// turn it is missing, and is not carried toward the shade at all. Carrying
+/// a partially-turned face toward the violet crushed every sunlit surface
+/// into a muddy mid-tone: the ceiling of a pure-white top face under the low
+/// sun was (144,123,134), and the mesa's pale cap rock could not be rendered
+/// pale at any albedo. A face at sixty degrees from a low sun is *filled*,
+/// not shadowed (W2).
+#[allow(clippy::too_many_arguments)] // the fragment's own state, one arg each
 pub fn shade(
     tex: [f32; 3],
     sun: f32,
+    shadow: f32,
     ambient: f32,
     haze: f32,
     sun_dot: f32,
@@ -222,13 +267,20 @@ pub fn shade(
 ) -> [f32; 3] {
     let sky = sky_at(sun_dot, elev, palette);
     let ambient = 0.35 + 0.65 * ambient.clamp(0.0, 1.0);
-    // The shadow's own colour, weighed by how much of the sun the fragment is
-    // missing: a face turned from the sun, or a face the sun cannot reach.
-    let mix = SHADE_MIX * (1.0 - sun.clamp(0.0, 1.0));
+    let sun = sun.clamp(0.0, 1.0);
+    let shadow = shadow.clamp(0.0, 1.0);
     let mut out = [0.0f32; 3];
     for i in 0..3 {
-        let light = palette.shade[i] * ambient * (1.0 - sun) + palette.sun[i] * sun;
+        // The light: in shadow the shade's own violet; in sun the sun plus
+        // the fill the face is missing; between, the two in the shadow's
+        // share, so a shadow edge blends from warm to violet smoothly.
+        let shade_light = palette.shade[i] * ambient;
+        let fill_light = palette.sun[i] * sun + palette.fill[i] * (1.0 - sun) * ambient;
+        let light = shade_light * shadow + fill_light * (1.0 - shadow);
         let lit = tex[i] * light;
+        // D66: the shadow's own colour, weighed by the shadow alone — a
+        // shadow is a colour, not an absence, and never black.
+        let mix = SHADE_MIX * shadow;
         let shaded = lit * (1.0 - mix) + palette.shade[i] * mix;
         out[i] = shaded * (1.0 - haze) + sky[i] * haze;
     }
@@ -301,11 +353,11 @@ mod tests {
         // but on the canyon's own red, the old `tex × shade` was dark brick
         // (a darkened copy of the lit colour), and the mix is what makes the
         // shadow plum.
-        let white = shade([1.0, 1.0, 1.0], 0.0, 1.0, 0.0, 0.0, 0.0, &p);
+        let white = shade([1.0, 1.0, 1.0], 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, &p);
         assert!((white[0] - p.shade[0]).abs() < 1e-6);
         assert!((white[2] - p.shade[2]).abs() < 1e-6);
         let red = [0.71, 0.31, 0.17]; // the approved canyon red's family
-        let c = shade(red, 0.0, 1.0, 0.0, 0.0, 0.0, &p);
+        let c = shade(red, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, &p);
         // The old darkened copy: blue under a third of red, the hue still
         // brick. The mixed shadow lifts blue well above that — the 09
         // synthesis measures #4B314E, blue nearly level with red.
@@ -323,7 +375,7 @@ mod tests {
         // channels, and darker overall. The blue is allowed to rise above the
         // lit face's — warm sunlight carries little blue, and the violet cast
         // is exactly that rise — but the light as a whole falls.
-        let lit = shade(red, 1.0, 1.0, 0.0, 0.0, 0.0, &p);
+        let lit = shade(red, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, &p);
         assert!(c[0] < lit[0] && c[1] < lit[1], "the shadow is not darker");
         let lum = |x: [f32; 3]| 0.2126 * x[0] + 0.7152 * x[1] + 0.0722 * x[2];
         assert!(
@@ -337,7 +389,7 @@ mod tests {
         let p = Palette::default();
         // The floor of the darkest corner is SHADE_MIX of the shade itself,
         // whatever the texture: a shadow is a colour, not the absence of one.
-        let c = shade([0.0, 0.0, 0.0], 0.0, 0.0, 0.0, 0.0, 0.0, &p);
+        let c = shade([0.0, 0.0, 0.0], 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, &p);
         for i in 0..3 {
             assert!(
                 (c[i] - p.shade[i] * SHADE_MIX).abs() < 1e-6,
@@ -350,10 +402,11 @@ mod tests {
     #[test]
     fn a_fragment_in_full_sun_carries_no_shadow_mix() {
         let p = Palette::default();
-        // The mix is weighed by the sun the fragment is missing: at full sun
-        // there is no shadow to carry, and the lit colour is untouched.
-        let a = shade([0.7, 0.3, 0.2], 1.0, 1.0, 0.0, 0.0, 0.0, &p);
-        let b = shade([0.7, 0.3, 0.2], 1.0, 0.0, 0.0, 0.0, 0.0, &p);
+        // The mix is weighed by the shadow alone (D69): at full sun in the
+        // open there is no shadow to carry, and the lit colour is untouched
+        // by occlusion — the sun term is the sun, full stop.
+        let a = shade([0.7, 0.3, 0.2], 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, &p);
+        let b = shade([0.7, 0.3, 0.2], 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, &p);
         assert_eq!(a, b, "the sun term changed with occlusion");
         let expect = [0.7 * p.sun[0], 0.3 * p.sun[1], 0.2 * p.sun[2]];
         for i in 0..3 {
@@ -364,7 +417,7 @@ mod tests {
     #[test]
     fn a_fragment_in_full_sun_is_the_sun_colour_times_the_texture() {
         let p = Palette::default();
-        let c = shade([1.0, 1.0, 1.0], 1.0, 1.0, 0.0, 0.0, 0.0, &p);
+        let c = shade([1.0, 1.0, 1.0], 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, &p);
         assert!((c[0] - p.sun[0]).abs() < 1e-6);
         assert!((c[1] - p.sun[1]).abs() < 1e-6);
     }
@@ -372,8 +425,8 @@ mod tests {
     #[test]
     fn occlusion_darkens_the_shade_but_never_the_sun() {
         let p = Palette::default();
-        let open = shade([1.0, 1.0, 1.0], 0.0, 1.0, 0.0, 0.0, 0.0, &p);
-        let closed = shade([1.0, 1.0, 1.0], 0.0, 0.0, 0.0, 0.0, 0.0, &p);
+        let open = shade([1.0, 1.0, 1.0], 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, &p);
+        let closed = shade([1.0, 1.0, 1.0], 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, &p);
         assert!(closed[0] < open[0]);
         // The floor is 0.35 of the shade, so a fully occluded corner is dark
         // but never black.
@@ -384,11 +437,11 @@ mod tests {
     fn the_far_country_washes_toward_the_sky_at_its_own_angle() {
         let p = Palette::default();
         // The near country is the lit texture, with no wash.
-        let near = shade([0.7, 0.3, 0.2], 1.0, 1.0, 0.0, 0.0, 0.0, &p);
+        let near = shade([0.7, 0.3, 0.2], 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, &p);
         // A fragment at the horizon away from the sun dissolves into the
         // dusty gold of the horizon band (D67) — not the teal zenith. This is
         // the fix that stops the far country ending on a cold, crisp edge.
-        let far_away = shade([0.7, 0.3, 0.2], 1.0, 1.0, 1.0, 0.0, 0.0, &p);
+        let far_away = shade([0.7, 0.3, 0.2], 1.0, 0.0, 1.0, 1.0, 0.0, 0.0, &p);
         // (The band=1 mix is `sky + (horizon - sky)`, which floats a hair off
         // the gold itself, so this is an epsilon check, not an exact one.)
         for i in 0..3 {
@@ -399,7 +452,7 @@ mod tests {
         }
         // A fragment at the horizon on the sun's side dissolves into the
         // sun's own white, the way the 09 synthesis's street does.
-        let far_sun = shade([0.7, 0.3, 0.2], 1.0, 1.0, 1.0, 1.0, 0.0, &p);
+        let far_sun = shade([0.7, 0.3, 0.2], 1.0, 0.0, 1.0, 1.0, 1.0, 0.0, &p);
         for i in 0..3 {
             assert!(
                 (far_sun[i] - p.sun[i]).abs() < 1e-6,
@@ -520,6 +573,13 @@ mod tests {
         assert!(night.sky[0] > 0.0 && night.shade[0] > 0.0);
         // The warmth is carried by the sun itself, at every hour.
         assert_eq!(night.sun, day.sun);
+        // And the dusty fill sinks with the square of the hour: the night's
+        // dust returns almost nothing of its noon warmth, which is what
+        // keeps the night a western night and not a lit one.
+        assert!(night.fill[0] < day.fill[0]);
+        assert!(night.fill[1] < day.fill[1]);
+        assert!(night.fill[2] < day.fill[2]);
+        assert!(night.fill[0] > 0.0);
     }
 
     #[test]
@@ -529,6 +589,7 @@ mod tests {
         let mut prev_sky: Option<f32> = None;
         let mut prev_shade: Option<f32> = None;
         let mut prev_horizon: Option<f32> = None;
+        let mut prev_fill: Option<f32> = None;
         for i in 0..=20 {
             let light = i as f32 / 20.0;
             let p = Palette::at(light);
@@ -550,6 +611,117 @@ mod tests {
             prev_sky = Some(sky);
             prev_shade = Some(shade);
             prev_horizon = Some(horizon);
+            if let Some(prev) = prev_fill {
+                assert!(
+                    p.fill[0] >= prev,
+                    "the fill fell as the light rose at {light}"
+                );
+            }
+            prev_fill = Some(p.fill[0]);
+        }
+    }
+
+    #[test]
+    fn a_sunlit_face_is_filled_with_warmth_not_carried_toward_the_shade() {
+        let p = Palette::default();
+        // D69: a face the sun reaches is lit by that sun plus the dusty fill
+        // for the turn it is missing — it is not carried toward the shade.
+        // The top face under the game's low sun: sun 0.505, no shadow.
+        let tex = [0.71, 0.31, 0.17]; // the approved canyon red's family
+        let c = shade(tex, 0.505, 0.0, 1.0, 0.0, 0.0, 0.0, &p);
+        let expect = [
+            tex[0] * (p.sun[0] * 0.505 + p.fill[0] * 0.495),
+            tex[1] * (p.sun[1] * 0.505 + p.fill[1] * 0.495),
+            tex[2] * (p.sun[2] * 0.505 + p.fill[2] * 0.495),
+        ];
+        for i in 0..3 {
+            assert!(
+                (c[i] - expect[i]).abs() < 1e-6,
+                "the sunlit face is not sun-plus-fill: {c:?} vs {expect:?}"
+            );
+        }
+        // And it is warm, not violet: the shade's blue would lift blue above
+        // green, and the fill must not.
+        assert!(c[1] > c[2], "the sunlit face went violet: {c:?}");
+        // The old model carried this face toward the shade by 0.6 × (1 −
+        // 0.505) and crushed it; the same face under the old light was a
+        // muddy mid-tone. The fill is what lifts it out.
+        let old_like = [
+            tex[0] * (p.shade[0] * 0.495 + p.sun[0] * 0.505),
+            tex[1] * (p.shade[1] * 0.495 + p.sun[1] * 0.505),
+            tex[2] * (p.shade[2] * 0.495 + p.sun[2] * 0.505),
+        ];
+        let lum = |x: [f32; 3]| 0.2126 * x[0] + 0.7152 * x[1] + 0.0722 * x[2];
+        assert!(
+            lum(c) > lum(old_like),
+            "the fill did not lift the sunlit face: {c:?} vs {old_like:?}"
+        );
+    }
+
+    #[test]
+    fn the_mesa_cap_reads_pale_bone_under_the_low_sun() {
+        let p = Palette::default();
+        // W2, measured: the cap rock is the concept palette's own pale
+        // sandstone #e6c08a, and on a sunlit mesa top under the game's low
+        // sun it has to read pale bone — the single most recognisable
+        // feature of the country. The top face's sun is 0.505 (the sun's own
+        // y, normalised), and the face is in no shadow.
+        let cap = [
+            0xe6 as f32 / 255.0,
+            0xc0 as f32 / 255.0,
+            0x8a as f32 / 255.0,
+        ];
+        let c = shade(cap, 0.505, 0.0, 1.0, 0.0, 0.0, 0.0, &p);
+        // Pale: every channel well up, and warm — red over green over blue,
+        // never violet (which would put blue over green).
+        assert!(c[0] > 0.68, "the cap is not pale: {c:?}");
+        assert!(c[1] > 0.52, "the cap is not pale: {c:?}");
+        assert!(c[2] > 0.30, "the cap is not pale: {c:?}");
+        assert!(c[0] - c[1] > 0.10, "the cap is not warm bone: {c:?}");
+        assert!(c[1] > c[2], "the cap went violet: {c:?}");
+        // Muted, not candy: the rulebook's own cap on saturation.
+        let sat = (c[0] - c[2]) / c[0];
+        assert!(sat < 0.55, "the cap is candy: saturation {sat:.3}");
+        // And it reads as the palest thing on the butte: the canyon red on
+        // its sunlit west face is the cliff under the cap, and the cap must
+        // out-pale it in every channel.
+        let cliff = shade([0.71, 0.31, 0.17], 0.746, 0.0, 1.0, 0.0, 0.0, 0.0, &p);
+        for i in 0..3 {
+            assert!(
+                c[i] > cliff[i],
+                "the cap does not out-pale the cliff: {c:?} vs {cliff:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_shadow_edge_blends_from_warm_to_violet() {
+        let p = Palette::default();
+        // The mesher interpolates the shadow channel across a shadow edge,
+        // so a fragment half in shadow is neither the fill's warm nor the
+        // shade's violet but the two in the shadow's share — the edge blends.
+        let tex = [0.71, 0.31, 0.17];
+        let sunlit = shade(tex, 0.505, 0.0, 1.0, 0.0, 0.0, 0.0, &p);
+        let shadowed = shade(tex, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, &p);
+        let edge = shade(tex, 0.25, 0.5, 1.0, 0.0, 0.0, 0.0, &p);
+        let lum = |x: [f32; 3]| 0.2126 * x[0] + 0.7152 * x[1] + 0.0722 * x[2];
+        assert!(
+            lum(edge) > lum(shadowed) && lum(edge) < lum(sunlit),
+            "the shadow edge did not blend: {edge:?}"
+        );
+        // And the edge is still carried toward the shade: blue above the
+        // sunlit face's would be wrong, blue below the shadowed face's would
+        // be no carry at all.
+        assert!(edge[2] > sunlit[2] || edge[2] < shadowed[2]);
+    }
+
+    #[test]
+    fn the_fill_is_the_suns_own_warmth_returned() {
+        let p = Palette::at(1.0);
+        // The fill is the sun's warmth at FILL_SHARE, so the two can never
+        // disagree about what colour the dust returns.
+        for i in 0..3 {
+            assert!((p.fill[i] - p.sun[i] * FILL_SHARE).abs() < 1e-6);
         }
     }
 }

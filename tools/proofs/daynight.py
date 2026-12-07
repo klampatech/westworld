@@ -141,116 +141,124 @@ def main():
     report: dict = {"stage": "daynight", "ports": [night_port, noon_port, turn_port]}
     failures: list[str] = []
 
-    night = Server(night_port, "--hour", "0", "--day-length", "86400")
-    noon = Server(noon_port, "--hour", "12", "--day-length", "86400")
-    turn = Server(turn_port, "--hour", "0", "--day-length", "60")
-    night.wait()
-    noon.wait()
-    turn.wait()
+    night = noon = turn = None
+    try:
+        night = Server(night_port, "--hour", "0", "--day-length", "86400")
+        noon = Server(noon_port, "--hour", "12", "--day-length", "86400")
+        turn = Server(turn_port, "--hour", "0", "--day-length", "60")
+        night.wait()
+        noon.wait()
+        turn.wait()
 
-    with sync_playwright() as p:
-        browser = p.chromium.launch(args=ARGS)
+        with sync_playwright() as p:
+            browser = p.chromium.launch(args=ARGS)
 
-        # ---- midnight: the sky's curve is at the floor.
-        page = browser.new_page(viewport={"width": args.width, "height": args.height})
-        page.goto(f"http://localhost:{night_port}")
-        state = wait_ready(page)
-        time.sleep(1.0)
-        clock = state["clock"]
-        page.screenshot(path=f"{args.out}-midnight.png")
-        report["midnight"] = {"clock": clock, "mean_rgb": mean_rgb(f"{args.out}-midnight.png")}
-        if abs(clock["light"] - NIGHT_FLOOR) > 0.01:
-            failures.append(
-                f"the midnight light is {clock['light']}, expected the floor {NIGHT_FLOOR}"
-            )
-        if not clock["night"]:
-            failures.append("midnight is not night")
-        page.close()
+            # ---- midnight: the sky's curve is at the floor.
+            page = browser.new_page(viewport={"width": args.width, "height": args.height})
+            page.goto(f"http://localhost:{night_port}")
+            state = wait_ready(page)
+            time.sleep(1.0)
+            clock = state["clock"]
+            page.screenshot(path=f"{args.out}-midnight.png")
+            report["midnight"] = {"clock": clock, "mean_rgb": mean_rgb(f"{args.out}-midnight.png")}
+            if abs(clock["light"] - NIGHT_FLOOR) > 0.01:
+                failures.append(
+                    f"the midnight light is {clock['light']}, expected the floor {NIGHT_FLOOR}"
+                )
+            if not clock["night"]:
+                failures.append("midnight is not night")
+            page.close()
 
-        # ---- noon: the sky's curve is at full light.
-        page = browser.new_page(viewport={"width": args.width, "height": args.height})
-        page.goto(f"http://localhost:{noon_port}")
-        state = wait_ready(page)
-        time.sleep(1.0)
-        clock = state["clock"]
-        page.screenshot(path=f"{args.out}-noon.png")
-        report["noon"] = {"clock": clock, "mean_rgb": mean_rgb(f"{args.out}-noon.png")}
-        if abs(clock["light"] - 1.0) > 0.01:
-            failures.append(f"the noon light is {clock['light']}, expected 1.0")
-        if clock["night"]:
-            failures.append("noon is night")
-        page.close()
+            # ---- noon: the sky's curve is at full light.
+            page = browser.new_page(viewport={"width": args.width, "height": args.height})
+            page.goto(f"http://localhost:{noon_port}")
+            state = wait_ready(page)
+            time.sleep(1.0)
+            clock = state["clock"]
+            page.screenshot(path=f"{args.out}-noon.png")
+            report["noon"] = {"clock": clock, "mean_rgb": mean_rgb(f"{args.out}-noon.png")}
+            if abs(clock["light"] - 1.0) > 0.01:
+                failures.append(f"the noon light is {clock['light']}, expected 1.0")
+            if clock["night"]:
+                failures.append("noon is night")
+            page.close()
 
-        # ---- the turning day: the server's clock carries the hour round,
-        # and the frame is darker at midnight than at noon.
-        page = browser.new_page(viewport={"width": args.width, "height": args.height})
-        page.goto(f"http://localhost:{turn_port}")
-        state = wait_ready(page)
-        samples = []
-        frames = []
-        # A day is 60 real seconds; sample the light and the frame four
-        # times across it. The frame is measured at the darkest and the
-        # brightest sample, because the consequence is a picture, not a
-        # number alone.
-        for i in range(4):
-            time.sleep(15.0)
-            s = hud_state(page)
-            samples.append({"hour": s["clock"]["hour"], "light": s["clock"]["light"]})
-            path = f"{args.out}-turning-{i}.png"
-            page.screenshot(path=path)
-            frames.append((s["clock"]["light"], mean_rgb(path)))
-        report["turning_day"] = samples
-        lights = [s["light"] for s in samples]
-        if max(lights) - min(lights) < 0.3:
-            failures.append(f"the turning day's light barely moved: {lights}")
-        darkest = min(frames, key=lambda f: f[0])
-        brightest = max(frames, key=lambda f: f[0])
-        report["turning_frames"] = {
-            "darkest": {"light": darkest[0], "mean_rgb": darkest[1]},
-            "brightest": {"light": brightest[0], "mean_rgb": brightest[1]},
-        }
-        if not (
-            darkest[1][0] < brightest[1][0] and darkest[1][1] < brightest[1][1]
-        ):
-            failures.append(
-                f"the turning day's frame did not darken with the light: "
-                f"{darkest[1]} vs {brightest[1]}"
-            )
-        page.close()
+            # ---- the turning day: the server's clock carries the hour round,
+            # and the frame is darker at midnight than at noon.
+            page = browser.new_page(viewport={"width": args.width, "height": args.height})
+            page.goto(f"http://localhost:{turn_port}")
+            state = wait_ready(page)
+            samples = []
+            frames = []
+            # A day is 60 real seconds; sample the light and the frame four
+            # times across it. The frame is measured at the darkest and the
+            # brightest sample, because the consequence is a picture, not a
+            # number alone.
+            for i in range(4):
+                time.sleep(15.0)
+                s = hud_state(page)
+                samples.append({"hour": s["clock"]["hour"], "light": s["clock"]["light"]})
+                path = f"{args.out}-turning-{i}.png"
+                page.screenshot(path=path)
+                frames.append((s["clock"]["light"], mean_rgb(path)))
+            report["turning_day"] = samples
+            lights = [s["light"] for s in samples]
+            if max(lights) - min(lights) < 0.3:
+                failures.append(f"the turning day's light barely moved: {lights}")
+            darkest = min(frames, key=lambda f: f[0])
+            brightest = max(frames, key=lambda f: f[0])
+            report["turning_frames"] = {
+                "darkest": {"light": darkest[0], "mean_rgb": darkest[1]},
+                "brightest": {"light": brightest[0], "mean_rgb": brightest[1]},
+            }
+            if not (
+                darkest[1][0] < brightest[1][0] and darkest[1][1] < brightest[1][1]
+            ):
+                failures.append(
+                    f"the turning day's frame did not darken with the light: "
+                    f"{darkest[1]} vs {brightest[1]}"
+                )
+            page.close()
 
-        browser.close()
+            browser.close()
 
-    # The midnight frame is measurably darker than the noon frame: the
-    # consequence is real, and it is the server's. The measurement is the
-    # picture (Pillow), not the page's drawing buffer.
-    midnight = report.get("midnight", {}).get("mean_rgb")
-    noon_rgb = report.get("noon", {}).get("mean_rgb")
-    if midnight and noon_rgb:
-        report["frame_difference"] = {
-            "midnight_mean": midnight,
-            "noon_mean": noon_rgb,
-        }
-        if not (midnight[0] < noon_rgb[0] and midnight[1] < noon_rgb[1]):
-            failures.append(
-                f"the midnight frame is not darker than the noon frame: "
-                f"{midnight} vs {noon_rgb}"
-            )
-    else:
-        failures.append("the frames could not be read")
+        # The midnight frame is measurably darker than the noon frame: the
+        # consequence is real, and it is the server's. The measurement is the
+        # picture (Pillow), not the page's drawing buffer.
+        midnight = report.get("midnight", {}).get("mean_rgb")
+        noon_rgb = report.get("noon", {}).get("mean_rgb")
+        if midnight and noon_rgb:
+            report["frame_difference"] = {
+                "midnight_mean": midnight,
+                "noon_mean": noon_rgb,
+            }
+            if not (midnight[0] < noon_rgb[0] and midnight[1] < noon_rgb[1]):
+                failures.append(
+                    f"the midnight frame is not darker than the noon frame: "
+                    f"{midnight} vs {noon_rgb}"
+                )
+        else:
+            failures.append("the frames could not be read")
 
-    if args.report:
-        with open(args.report, "w", encoding="utf-8") as handle:
-            json.dump(report, handle, indent=2)
-    print(json.dumps(report, indent=2))
-    for f in failures:
-        print("FAIL: " + f, file=sys.stderr)
-    if failures:
-        return 1
-    print(
-        f"wrote {args.out}-midnight.png, {args.out}-noon.png, "
-        f"{args.out}-turning.png; report at {args.report}"
-    )
-    return 0
+        if args.report:
+            with open(args.report, "w", encoding="utf-8") as handle:
+                json.dump(report, handle, indent=2)
+        print(json.dumps(report, indent=2))
+        for f in failures:
+            print("FAIL: " + f, file=sys.stderr)
+        if failures:
+            return 1
+        print(
+            f"wrote {args.out}-midnight.png, {args.out}-noon.png, "
+            f"{args.out}-turning.png; report at {args.report}"
+        )
+        return 0
+    finally:
+        # The proof refuses to run against a port something already answers
+        # on, so it must not leave one answering when it is done either.
+        for server in (night, noon, turn):
+            if server is not None:
+                server.stop()
 
 
 if __name__ == "__main__":

@@ -16,7 +16,7 @@
 //!   way is culled away, leaving the player looking at the inside of the
 //!   world.
 //!
-//! The vertex layout is nine floats:
+//! The vertex layout is ten floats:
 //!
 //! ```text
 //! position   x, y, z          world blocks
@@ -24,7 +24,15 @@
 //! tile       u, v             the tile's inner rectangle, in atlas uv
 //! sun        0..=1            how much of the sun this corner sees
 //! ambient    0..=1            occlusion times sky light
+//! shadow     0..=1            how much the cast shadow covers this corner
 //! ```
+//!
+//! The `shadow` channel is D69's: the violet carry of the shade is weighed
+//! by it, not by the sun the corner is missing. A corner the sun cannot
+//! reach — a cast shadow, or a face turned away — carries 1; a corner the
+//! sun fills carries 0. The two are interpolated independently across a
+//! shadow edge, so the edge blends from the fill's warm to the shade's
+//! violet instead of snapping.
 //!
 //! `q` is in *world* blocks and the shader takes `fract(q)` inside the tile,
 //! so one quad can cover a whole merged run of blocks and still show the
@@ -37,7 +45,7 @@ use westworld_core::{block_def, is_opaque, BlockId, DetailBox, CHUNK_H, CHUNK_W}
 use crate::world::ChunkStore;
 
 /// Floats in one vertex.
-pub const VERTEX_FLOATS: usize = 9;
+pub const VERTEX_FLOATS: usize = 10;
 /// Bytes in one vertex.
 pub const VERTEX_BYTES: usize = VERTEX_FLOATS * 4;
 
@@ -553,6 +561,9 @@ fn emit_quad(
         let ao = (corner >> 1) as f32 / 3.0;
         let lit = (corner & 1) == 1;
         let sun_term = if lit { face_sun } else { 0.0 };
+        // D69: the cast shadow's own channel. A corner the sun cannot reach
+        // is carried toward the shade; a corner it fills is not.
+        let shadow = if lit { 0.0 } else { 1.0 };
         let ambient = ao * (mask.sky as f32 / 15.0);
         let tile = mask.tile;
         mesh.vertices.extend_from_slice(&[
@@ -565,6 +576,7 @@ fn emit_quad(
             tile.1 as f32 / atlas.height as f32,
             sun_term,
             ambient,
+            shadow,
         ]);
     }
     mesh.indices
@@ -630,6 +642,8 @@ fn mesh_detail_box(
         ];
         let lit = face_sun > 0.0 && padded.sunlit(centre, sun);
         let sun_term = if lit { face_sun } else { 0.0 };
+        // D69: the cast shadow's own channel, as above.
+        let shadow = if lit { 0.0 } else { 1.0 };
         let ambient = sky as f32 / 15.0;
 
         // D40: an axis-aligned face lying on a block boundary with a solid
@@ -687,6 +701,7 @@ fn mesh_detail_box(
                 tile.y as f32 / atlas.height as f32,
                 sun_term,
                 ambient,
+                shadow,
             ]);
         }
         mesh.indices

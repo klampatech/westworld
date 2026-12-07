@@ -318,11 +318,15 @@ impl Landform {
     /// The strata band a block at this height belongs to (W3).
     ///
     /// The band index depends only on the height and a slow warp, so a band
-    /// is continuous across a cliff face and across a chunk border.
+    /// is continuous across a cliff face and across a chunk border. The warp
+    /// is a gentle uniform tilt plus a slow noise: together they displace
+    /// every band boundary by a couple of blocks across a cliff face, so the
+    /// strata read as geology that has been tilted and eroded rather than as
+    /// a layer cake of perfectly level painted stripes (W3).
     pub fn strata(&self, x: i32, y: i32, z: i32) -> BlockId {
-        let warp = fbm(self.seed ^ 0x0D44, x as f64 * 0.004, z as f64 * 0.004, 2) * 7.0
-            + x as f64 * 0.02
-            + z as f64 * 0.011;
+        let warp = fbm(self.seed ^ 0x0D44, x as f64 * 0.005, z as f64 * 0.005, 2) * 13.0
+            + x as f64 * 0.16
+            + z as f64 * 0.10;
         let band = ((y as f64 + warp) / 3.0).floor() as i64;
         // The band *sequence* is a function of the band index alone, so the
         // same band is the same rock everywhere.

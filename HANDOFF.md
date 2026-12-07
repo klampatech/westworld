@@ -3,6 +3,165 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+## 2026-12-07 — The strata are no longer a layer cake: the cliff faces are
+## tilted-and-eroded geology, and the preview tells the truth about them
+## (D79, W3)
+
+- **What landed.** The graphics-overhaul unit for **W3** (D79). Two gaps kept
+  the strata from ever reading as geology. The preview texturing was a lie:
+  it stretched each column's single *surface* material down the whole cliff
+  side and never called `strata()`, so the render showed the texture's
+  vertical weathering runs smeared into fluting and no horizontal band — the
+  "vertical grooves, no strata" the vision reads kept reporting on both the
+  preview and the town approach. And the world's warp was too slow to read:
+  a `x*0.02 + z*0.011` tilt and an fbm of amplitude 7 displaced a band
+  boundary by well under one block across a cliff face. The data was always
+  banded and diverse — a probe down a 104-block mesa column showed R/L/D
+  bands 3–9 blocks tall — so what was missing was the render and the tilt,
+  not the rock. The preview now draws each cliff side a block at a time with
+  the material the world's own fill would put there (`block_material`
+  re-states the mesher's fill rule — surface at top, `cap_rock` two deep on a
+  `MesaTop`, `talus` on a `Talus`, `landform.strata` below), tiles from a
+  ~100-entry cache. The warp is strengthened to `x*0.16 + z*0.10` + fbm
+  amplitude 13 at frequency 0.005 — a gentle undulating tilt that still reads
+  as the concept's horizontally-banded wall, not a level stripe.
+
+- **How it was verified.** `cargo fmt --all` clean; `cargo test --workspace`
+  **454 passed, 0 failed**; `cargo clippy --workspace --all-targets -- -D
+  warnings` clean; `cargo build --release` clean. `asset-gen check`: **136
+  checks, 0 failures**. `the_strata_are_tilted_not_level` and
+  `the_strata_are_continuous_over_a_short_distance` pass (the warp is slow —
+  >85% of neighbouring columns share a band — not noise). The vision read of
+  the fresh `render-terrain`: cliff-face banding rated **clear**, "tilted-and-
+eroded geology" not "painted stripes", bands "remain traceable despite
+  erosion" (not noise), pale cap still distinct on top. The eight
+  `town-*.png` frames (all 8 cameras `"error": 0`) and `foundation-mesa.png`
+  were regenerated against this build (fresh server binary; the wasm client
+  is unchanged — strata is server-side).
+
+- **What is NOT verified.** The game's own band read at distance. The mesher
+  already textures per-block, so the same strata data reaches the player, but
+  at the proof cameras' distance the R/L/D contrast is muted by the dusty air
+  (D67) and the per-block texture variants — a pixel probe of
+  `foundation-mesa.png` shows the cliff varying (lum ~100–166) but not
+  resolving into clean layer cake, and the vision read of the town approach
+  and the mesa still calls it "uniform". The strong strata read is a
+  close-range one (the preview's scale). Whether the in-game "strata canyon
+  town" read needs a closer proof camera, a haze/band-contrast interaction
+  check, or stronger band albedo is **open** — not attempted here. The human
+  playtest pass is still Kyle's.
+
+- **ONE next task.** Terrain: **W1 — the green follows the water** (then the
+  architecture/scale-hierarchy gap, then weathering, then the player-
+  character prototype). Before writing anything, confirm the herdr `westworld`
+  loop is stopped — a second writer shared this tree last session (see the
+  entry below); the two showcase servers (8130, 8371) are Kyle's and stay.
+
+
+## 2026-12-07 — The mesa can finally wear its pale cap: the sunlit face is
+## filled with dust warmth, not carried to the shade (D69, W2)
+
+- **What landed.** The graphics-overhaul unit for **W2** (D69), completed
+  from an interrupted session's uncommitted work in progress and verified
+  end-to-end here. The mesher bakes the cast shadow's own state as a tenth
+  vertex float (1 where the sun cannot reach the corner, 0 where it does —
+  the corner's sunlit-traversal result, not the face's turn), interpolated
+  independently across a shadow edge. The shared shader lights a fragment in
+  shadow with the shade's violet — the D66 carry is now weighed by the shadow
+  alone — and in sun with the sun **plus** `palette.fill`, the sun's own
+  warmth returned by the dust at `FILL_SHARE = 0.55`, dimming with the hour.
+  The rule is written three times (Rust `shade()`, the WebGL2 GLSL mirror,
+  the preview's `face_light`/`face_mix`) so the backends cannot drift. The
+  `cap_rock` albedo becomes the concept palette's own pale sandstone
+  `#e6c08a` — the old `#d8b98a` was within one RGB unit of `desert_sand`, so
+  the cap could never read apart from the plain. The old model's fatal limit:
+  a pure-white top face under the low sun ceilinged at (144,123,134), a muddy
+  mid-tone — **the cap could not be rendered pale at any albedo**; the mud
+  was in the light, not the paint.
+
+- **How it was verified.** `cargo fmt --all` clean; `cargo test --workspace`
+  **454 passed, 0 failed** (+5: the fill's dimming with the hour, the
+  sunlit-face-is-filled-not-carried pin, the cap-reads-pale-bone shader pin,
+  the shadow-edge blend, the fill-is-the-sun's-warmth-returned identity, and
+  the preview's rendered-cap measurement); `cargo clippy --workspace
+  --all-targets -- -D warnings` clean; `cargo build --release` clean; the
+  `wasm32-unknown-unknown` release client builds (one **pre-existing**
+  unused-import warning from D65's `audio.rs`, untouched — CI's wasm step
+  does not carry `-D warnings`, so it does not redden the build). Atlas
+  rebuilt and `asset-gen check`: **136 checks, 0 failures**. The full
+  16-proof suite: **15/16 green** on my run (town, horse, npc, mouse,
+  players, audio, no-offline, survival, hunt, well, climate, craft, edits,
+  predict, foundation) and **daynight green on a clean re-run** (midnight
+  mean (78.5,66.6,48.3) darker than noon (140.7,123.9,91.9) — the noon frame
+  lifted from D67's (119,104,90) by the fill, exactly as intended; the re-run
+  stopped its own servers. The D67 entry's diagnosis that `daynight.py`
+  "never calls its own `Server.stop()`" was **correct of the committed code** —
+  this unit lands the fix: the three servers are created inside a `try` and
+  stopped in a `finally`, so a normal exit or a raised exception releases them
+  (an externally killed runner — `timeout`, SIGKILL — still orphans them, which
+  is why this session's first daynight runs had to hunt stray 8340–8342 servers
+  down by printed, checked PID per D68)). Vision reads of the fresh frames: the terrain preview's
+  butte "wears a clearly pale, sandy, bone-gold cap… visually distinct from
+  the red and orange strata beneath", shadows "dark navy-purple to violet";
+  town-street still reads violet-shadowed, warm-gradient sky, golden haze,
+  with false-front and porch detail. The rendered cap is pinned by
+  `the_mesa_tops_read_as_pale_cap_rock`, which samples the PNG: mean
+  ≥ (170,128,78), R−B ≥ 70, G > B, saturation ≤ 0.55. Confirmed independently
+  by this session's own suite run on the same build — the remaining eleven
+  proofs (npc, mouse, players, audio, edits, predict, no-offline, survival,
+  hunt, well, craft) **11 passed, 0 failed**, on top of the town (8/8),
+  daynight, climate, foundation and horse runs already made here: **16 of 16
+  by my hand**. Two corrections to this entry landed with it: the D69 fill
+  curve is `light × light` (quadratic), not the linear `0.2 + 0.8 × light` §12
+  first recorded, and the daynight `stop()` diagnosis above was right, not
+  wrong — the fix ships in this unit.
+
+- **What is NOT verified.** A human eye on the in-game view — the playtest
+  pass is still Kyle's. The GLSL mirror is verified only through the browser
+  proofs' screenshots; no CI pixel assertion pins the fill. The eight
+  `town-*.png` frames in this commit were written by a **parallel proof run**
+  (see the next bullet) against the same build — same wasm, same server
+  binary, nothing in the code changed between the two runs — and that run
+  completed with all 8 frames and no failure.
+
+- **A second writer was in the tree this session — read before you write.**
+  The herdr `westworld` loop (`pi`, PID 1258332 at the time) was **restarted
+  mid-session** and ran proofs in this same working tree: a daynight run
+  13:08–13:19 (its report at `/tmp/westworld-daynight.json`, servers leaked
+  only because its runner was killed externally), an **orphaned foundation
+  server on port 8099** (started 13:21:53, still listening when this session
+  ended — the next `foundation.py` run needs that port free), and a town run
+  13:23–13:25 (`/tmp/town2.log`, 8 frames, clean). `westworld-continue.md`
+  says two agents must never share this tree; this session committed the
+  verified work immediately to protect it from a `git checkout` and completed
+  its unit, but **the next session must confirm the loop is stopped before
+  writing anything**. The two showcase servers (8130, 8371, systemd user
+  services) are Kyle's and were left alone; the daynight leaks from earlier
+  runs were killed by printed, checked PID per D68.
+
+- **What is deliberately not done.** The preview renderer's flat backdrop
+  (`preview.rs`, `SKY = #6fa8a7`) — a tool render, not the player's view.
+  W3 (tilted, warped strata) and W1 (green follows water) are untouched —
+  the vision read of the preview notes the cliffs "do not read as obvious
+  horizontal sedimentary bands", which is W3's gap, not this one. The
+  `audio.rs` unused import is D65's, left for its own unit.
+
+- **Rule status.** W2 is closed **in the render**: every mesa top wears
+  `cap_rock`, the material is unbanded, the albedo is the concept's pale
+  sandstone, and the rendered cap measures pale bone and out-pales the cliff
+  under it. Rule 4 remains fully met — one warm low sun ✓, long violet
+  shadows ✓ (vision-confirmed in every fresh frame), real atmospheric
+  perspective ✓ (D67). What the render still breaks: **W3** (strata are not
+  tilted or warped), **W1** (green is not yet confined to near water), and
+  the architecture/scale-hierarchy and weathering gaps. Rules 1–2 and 5 are
+  untouched by this unit.
+
+- **ONE next task.** Terrain: **W3 — the strata are tilted**, displaced by a
+  slow warp, so a cliff face shows geology that has been tilted and eroded
+  rather than a painted stripe (then W1's green-follows-water, then the
+  architecture/scale-hierarchy gap). The in-game view still owes its human
+  playtest pass — Kyle's, not attempted here.
+
 
 ## 2026-12-07 — The sky is no longer a flat wash: a vertical gradient, a warm
 ## horizon band, and the far country dissolving into gold (D67)

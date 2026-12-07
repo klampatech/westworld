@@ -228,6 +228,7 @@ fn raster_triangle(
             let tile = [mix(5), mix(6)];
             let sun = mix(7).clamp(0.0, 1.0);
             let ambient = mix(8).clamp(0.0, 1.0);
+            let shadow = mix(9).clamp(0.0, 1.0);
             let pos = [mix(0), mix(1), mix(2)];
             let dist = ((pos[0] - frame.eye[0]).powi(2)
                 + (pos[1] - frame.eye[1]).powi(2)
@@ -254,7 +255,7 @@ fn raster_triangle(
                 (pos[1] - frame.eye[1]) / dist
             };
             let tex = sample_atlas(atlas, atlas_w, atlas_h, q, tile);
-            let c = shade(tex, sun, ambient, haze, sun_dot, elev, palette);
+            let c = shade(tex, sun, shadow, ambient, haze, sun_dot, elev, palette);
             let o = di * 4;
             image.pixels[o] = (c[0].clamp(0.0, 1.0) * 255.0) as u8;
             image.pixels[o + 1] = (c[1].clamp(0.0, 1.0) * 255.0) as u8;
