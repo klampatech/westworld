@@ -28,7 +28,7 @@ use crate::ray::{ray_cast, Hit};
 use crate::render::webgl2::WebGl2Renderer;
 use crate::render::{Palette, Renderer};
 use crate::sound_plan::{
-    family_at, hoof_name, step_name, town_gain, wind_gain, HOOF_STRIDE, STEP_STRIDE,
+    family_at, hoof_name, position_of, step_name, town_gain, wind_gain, HOOF_STRIDE, STEP_STRIDE,
 };
 use crate::stream::MESH_BUDGET;
 use westworld_core::{BlockDef, BlockId};
@@ -698,9 +698,15 @@ fn frame(app: &Rc<RefCell<App>>, now: f64) {
                         Ok(chunk) => {
                             let mut app = app.borrow_mut();
                             app.game.on_chunk_changed(chunk);
-                            if let Some(audio) = app.audio.clone() {
-                                audio.play(&sound, 0.6);
-                            }
+                            // The sound is made at the block it touched, so
+                            // it is heard from there (D65) — not from the
+                            // middle of the head.
+                            play_at(
+                                &app,
+                                &sound,
+                                0.6,
+                                [x as f32 + 0.5, y as f32 + 0.5, z as f32 + 0.5],
+                            );
                         }
                         Err(e) => {
                             web_sys::console::error_1(&JsValue::from_str(&format!(
@@ -1076,11 +1082,11 @@ fn spawn_mount(cell: &Rc<RefCell<App>>, body: String) {
                 if let Some(yaw) = answer.get("yaw").and_then(|y| y.as_f64()) {
                     app.game.yaw = yaw as f32;
                 }
-                // A horse that is mounted says so.
+                // A horse that is mounted says so — from the horse, where
+                // the whinny actually is (D65), not from the middle of the
+                // head.
                 if id.is_some() {
-                    if let Some(audio) = app.audio.clone() {
-                        audio.play("whinny", 0.5);
-                    }
+                    play_at(app, "whinny", 0.5, position);
                 }
                 app.mount_refusal.clear();
             }
@@ -1123,6 +1129,21 @@ fn spawn_eat(cell: &Rc<RefCell<App>>, body: String) {
             }
         }
     });
+}
+
+/// Play a one-shot at a place in the world (D65). The gain and the pan are
+/// the pure function's — `sound_plan::position_of` reads the sound's distance
+/// and side off the eye and the yaw — and a sound past the far edge is not
+/// played at all. The player's own footsteps and the beds stay mono and
+/// centred: your own feet are where your head is.
+fn play_at(app: &App, name: &str, gain: f32, pos: [f32; 3]) {
+    let Some(audio) = app.audio.clone() else {
+        return;
+    };
+    let Some((scale, pan)) = position_of(app.game.eye(), app.game.yaw, pos) else {
+        return;
+    };
+    audio.play_panned(name, gain * scale, pan);
 }
 
 /// Ask the server to swing at the nearest animal. The server decides (D30):
@@ -1354,19 +1375,22 @@ pub fn edit_at_crosshair(place: bool) {
     let Some(app) = APP.with(|slot| slot.borrow().clone()) else {
         return;
     };
-    let body = {
+    let (x, y, z, block) = {
         let app = app.borrow();
         let Some(hit) = app.target else {
             return;
         };
-        let (x, y, z, block) = if place {
+        if place {
             let Some((id, _)) = app.hotbar.get(app.selected) else {
                 return;
             };
             (hit.place[0], hit.place[1], hit.place[2], *id)
         } else {
             (hit.block[0], hit.block[1], hit.block[2], 0u16)
-        };
+        }
+    };
+    let body = {
+        let app = app.borrow();
         serde_json::json!({
             "client": app.client,
             "x": x,
@@ -1399,9 +1423,14 @@ pub fn edit_at_crosshair(place: bool) {
                 Ok(chunk) => {
                     let mut app = app.borrow_mut();
                     app.game.on_chunk_changed(chunk);
-                    if let Some(audio) = app.audio.clone() {
-                        audio.play(&sound, 0.6);
-                    }
+                    // The sound is made at the block it touched, so it is
+                    // heard from there (D65).
+                    play_at(
+                        &app,
+                        &sound,
+                        0.6,
+                        [x as f32 + 0.5, y as f32 + 0.5, z as f32 + 0.5],
+                    );
                 }
                 Err(e) => {
                     app.borrow_mut().last_refusal =

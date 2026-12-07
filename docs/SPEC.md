@@ -1151,6 +1151,53 @@ This spec is ready to be built when:
 
 Each decision is atomic: when, what, why, and what was rejected.
 
+**D65 — 2026-12-06 — A sound made at a place in the world is heard from
+there: one-shots go through a stereo panner, and the placement is a pure
+function.**
+
+D53 made every sound synthesised and D24 made the client own nothing about
+what a sound *is* — but every play was mono and centred, so a block breaking
+to the player's right sounded the same as one breaking to the left, and a
+horse's whinny came from the middle of the head. The fix follows the same
+split the rest of the client uses: the decisions live in `sound_plan.rs` as
+pure functions where the test count can see them, and the WebAudio graph in
+`audio.rs` only builds nodes. `position_of(eye, yaw, pos)` reads a sound's
+distance and side off the listener's eye and yaw — the same convention the
+camera uses, so the world turns with the head — and answers `None` past
+`POSITION_FAR = 24` blocks (the sound is not played at all), else a gain
+scale (full inside `POSITION_NEAR = 2`, quadratic falloff between, the shape
+the town bed already uses) and a stereo pan (a soft knee at
+`PAN_RADIUS = 6`, clamped to the ears). Block edits — both the frame-loop
+path and `edit_at_crosshair`, which the proofs drive — play at the block
+they touched; the mount whinny plays at the horse. The three functions are
+tested natively: full near and gone past the far edge, centred ahead and
+panned to the side, and the world-turns-with-the-head case (facing west,
+north is on the right).
+
+The proof is the record, not a listening test: a headless browser has no
+ears, so `Audio::play_panned` counts what went through the panner and the
+last pan, and `tools/proofs/audio.py` now asserts that a break was played
+positionally (`panned_after_break >= 1`) with a pan inside -1..1. Green:
+`panned_after_break: 1`, `console_errors: []`.
+
+**Rejected: the HRTF `PannerNode` with a tracked listener.** It would give
+elevation and front/back cues, but the listener-position API is a
+deprecated-parameter mess across browsers, headless Chromium cannot verify
+what an HRTF render sounds like, and in a blocky first-person world the
+side-and-distance reading carries almost everything a player needs. A
+stereo pan plus a distance curve is honest, deterministic and testable.
+
+**Rejected: positioning the beds.** The handoff's own rule stands — a mono
+bed and unpositioned one-shots are enough for Phase 0 — and the two beds
+already carry placement where it matters: the wind's gain follows the
+altitude and the town's follows the distance to the street, both as pure
+functions. A panned wind would be a wind that moves with the head, which is
+not what wind is.
+
+**Rejected: positioning the player's own footsteps and landing.** Your own
+feet are where your head is; panning them would put every step slightly off
+centre for no information. They stay on the mono path.
+
 **D64 — 2026-12-06 — The title screen is click-through: the click that takes
 the pointer is never swallowed by a decoration.**
 

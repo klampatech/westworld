@@ -25,6 +25,7 @@ web-sys = { version = "0.3", features = [
     "MouseEvent", "WheelEvent", "Node", "NodeList",
     "AudioContext", "AudioContextState", "AudioBuffer", "AudioNode",
     "AudioBufferSourceNode", "AudioDestinationNode", "GainNode", "AudioParam",
+    "StereoPannerNode",
 ] }
 serde = { workspace = true }
 serde_json = { workspace = true }
