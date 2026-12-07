@@ -48,6 +48,19 @@ where the build actually is.
   green), and `loop.sh`'s jump measurement flaked once under the load of a
   dozen stale servers (green on re-run, untouched code).
 
+- **CI ran green on the fix, confirmed 2026-12-06 20:56 CST.** Runs
+  [47736821397](https://github.com/klampatech/westworld/actions/runs/47736821397)
+  (push, 12m 33s) and
+  [47736825964](https://github.com/klampatech/westworld/actions/runs/47736825964)
+  (PR, 11m 25s), both on head `b6b4b89` — the fix commit itself: rustfmt,
+  clippy `-D warnings`, the 441 workspace tests, the release server, the wasm
+  client, `asset-gen check`, and **all sixteen browser proofs** — town, horse,
+  npc, mouse, players, audio, edits, predict, no-offline, survival, hunt,
+  well, climate, craft, daynight, foundation — green in headless Chromium;
+  the pictures uploaded as the `proof-pictures` artifact. Recorded here by
+  the repo's own convention: a CI result is written down with its run number,
+  not left as "wait for CI".
+
 - **What is NOT verified.** Still no human has looked at the UI or the render.
   The proofs measure behaviour, not looks: nobody has seen the title screen,
   the pause menu, the inventory, the compass or the violet shadows in a real
@@ -62,13 +75,16 @@ where the build actually is.
   they squatted a proof port (8340–8342 and 8450); the dev servers on 8099,
   8130 and 8350/8351/8360/8361 were left alone.
 
-- **The ONE next task.** Push this fix, wait for PR #9's CI to run green, and
-  hand it to Kyle. If CI is green and the PR is merged, the next task is the
+- **The ONE next task.** *The push and the CI wait are done — CI ran green
+  on `b6b4b89`, the runs above.* The ONE next task is to **hand PR #9 to
+  Kyle for review and merge**; the merge is his and his alone, and this
+  session did not start the next unit on purpose: stacking new work on an
+  open PR changes what Kyle reviews. After the merge, the next task is the
   one the 2026-12-06 entry named: **positional audio** — a mono bed and
-  unpositioned one-shots are enough for Phase 0, and a panner is a decision of
-  its own. Before any of that, if a human is available: one playtest pass over
-  the UI and the render, because that is the one verification no headless
-  proof can do.
+  unpositioned one-shots are enough for Phase 0, and a panner is a decision
+  of its own. Before any of that, if a human is available: one playtest pass
+  over the UI and the render, because that is the one verification no
+  headless proof can do.
 
 
 ## 2026-12-06 — The missing UI: title screen, pause menu, inventory, compass, debug toggle
