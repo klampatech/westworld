@@ -1168,6 +1168,61 @@ This spec is ready to be built when:
 
 Each decision is atomic: when, what, why, and what was rejected.
 
+**D79 — 2026-12-07 — The strata are tilted-and-eroded geology, not a layer
+cake of painted stripes, and the preview finally tells the truth about the
+cliff faces (W3).**
+
+Rulebook W3 asks that band boundaries not be perfectly level: the bands are
+displaced by a slow warp so a cliff face shows geology that has been tilted
+and eroded — the difference between a layer cake and a rock. The generator
+has always warped its strata, and the world fill has always laid the banded
+`red_sandstone` / `strata_light` / `strata_dark` sequence down every cliff
+body below the cap — a probe down a 104-block mesa column shows R/L/D bands
+3–9 blocks tall, diverse and continuous. But two things kept W3 from ever
+being seen. First, the preview texturing was a lie: it stretched each
+column's single *surface* material down the whole cliff side and never
+called `strata()`, so the render showed the texture's vertical weathering
+runs smeared into fluting and no horizontal band at all — a tool artifact
+that hid the very thing it was meant to prove. Second, the world's warp was
+too slow to read: a linear tilt of `x*0.02 + z*0.011` and an fbm of
+amplitude 7 displaced a band boundary by well under one block across a cliff
+face, so even drawn perfectly the bands would have read level.
+
+The fix is two parts. The preview now draws each cliff side a block at a
+time, with the material the world's own fill would put there —
+`block_material` re-states the mesher's fill rule (the surface at the top,
+`cap_rock` two deep on a `MesaTop`, `talus` on a `Talus`,
+`landform.strata` below) — and each block's position-hashed tile is drawn
+from a cache of at most about a hundred tiles (four variants per material).
+The world's warp is strengthened: the linear tilt becomes `x*0.16 + z*0.10`
+and the fbm amplitude 13 at frequency 0.005, so a band boundary is displaced
+by a couple of blocks across a cliff face — a gentle, undulating tilt that
+still reads as the concept's "clearly horizontally banded" wall, but no
+longer as a level stripe. What was rejected: the preview's stretched-surface
+sides (they hide W3 and show fluting); perfectly level bands (the
+rulebook's painted stripe); and a steep or vertical tilt (the concept is
+horizontal banding — the bands must still read as stacked layers, which the
+vision read confirms they do).
+
+Measured: `the_strata_are_tilted_not_level` and
+`the_strata_are_continuous_over_a_short_distance` (neighbouring columns
+share a band >85% of the time — the warp is slow, not noise) pass; the suite
+is **454 tests** green, clippy `-D warnings` and fmt clean, the atlas at
+**136 checks, 0 failures**. The vision read of the fresh preview: the cliff
+faces show banding rated **clear**, "tilted-and-eroded geology" rather than
+"painted stripes", the bands "remain traceable despite erosion" (not noise),
+and the pale cap is still distinct on top. The eight `town-*.png` frames and
+`foundation-mesa.png` were regenerated against this build (all 8 town cameras
+`"error": 0`). The game's mesher already textures per-block, so the same
+strata data flows through to the player; at the proof cameras' distance the
+band contrast is muted by the dusty air (D67) and the per-block texture
+variants, so the strong strata read is a close-range one — the preview's
+scale is where W3 is unambiguous.
+
+(Numbering note: D70–D78 live on the `feat/western-layer-expansion` branch's
+`docs/WESTERN-LAYER.md` and are not merged here; this log continues at D79
+so the numbers stay unique across branches.)
+
 **D69 — 2026-12-07 — A sunlit face is filled with the dust's warmth, not
 carried toward the shade: the cast shadow has its own channel, and the
 mesa's cap rock can finally render pale.**

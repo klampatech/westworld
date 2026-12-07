@@ -3,6 +3,61 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+## 2026-12-07 — The strata are no longer a layer cake: the cliff faces are
+## tilted-and-eroded geology, and the preview tells the truth about them
+## (D79, W3)
+
+- **What landed.** The graphics-overhaul unit for **W3** (D79). Two gaps kept
+  the strata from ever reading as geology. The preview texturing was a lie:
+  it stretched each column's single *surface* material down the whole cliff
+  side and never called `strata()`, so the render showed the texture's
+  vertical weathering runs smeared into fluting and no horizontal band — the
+  "vertical grooves, no strata" the vision reads kept reporting on both the
+  preview and the town approach. And the world's warp was too slow to read:
+  a `x*0.02 + z*0.011` tilt and an fbm of amplitude 7 displaced a band
+  boundary by well under one block across a cliff face. The data was always
+  banded and diverse — a probe down a 104-block mesa column showed R/L/D
+  bands 3–9 blocks tall — so what was missing was the render and the tilt,
+  not the rock. The preview now draws each cliff side a block at a time with
+  the material the world's own fill would put there (`block_material`
+  re-states the mesher's fill rule — surface at top, `cap_rock` two deep on a
+  `MesaTop`, `talus` on a `Talus`, `landform.strata` below), tiles from a
+  ~100-entry cache. The warp is strengthened to `x*0.16 + z*0.10` + fbm
+  amplitude 13 at frequency 0.005 — a gentle undulating tilt that still reads
+  as the concept's horizontally-banded wall, not a level stripe.
+
+- **How it was verified.** `cargo fmt --all` clean; `cargo test --workspace`
+  **454 passed, 0 failed**; `cargo clippy --workspace --all-targets -- -D
+  warnings` clean; `cargo build --release` clean. `asset-gen check`: **136
+  checks, 0 failures**. `the_strata_are_tilted_not_level` and
+  `the_strata_are_continuous_over_a_short_distance` pass (the warp is slow —
+  >85% of neighbouring columns share a band — not noise). The vision read of
+  the fresh `render-terrain`: cliff-face banding rated **clear**, "tilted-and-
+eroded geology" not "painted stripes", bands "remain traceable despite
+  erosion" (not noise), pale cap still distinct on top. The eight
+  `town-*.png` frames (all 8 cameras `"error": 0`) and `foundation-mesa.png`
+  were regenerated against this build (fresh server binary; the wasm client
+  is unchanged — strata is server-side).
+
+- **What is NOT verified.** The game's own band read at distance. The mesher
+  already textures per-block, so the same strata data reaches the player, but
+  at the proof cameras' distance the R/L/D contrast is muted by the dusty air
+  (D67) and the per-block texture variants — a pixel probe of
+  `foundation-mesa.png` shows the cliff varying (lum ~100–166) but not
+  resolving into clean layer cake, and the vision read of the town approach
+  and the mesa still calls it "uniform". The strong strata read is a
+  close-range one (the preview's scale). Whether the in-game "strata canyon
+  town" read needs a closer proof camera, a haze/band-contrast interaction
+  check, or stronger band albedo is **open** — not attempted here. The human
+  playtest pass is still Kyle's.
+
+- **ONE next task.** Terrain: **W1 — the green follows the water** (then the
+  architecture/scale-hierarchy gap, then weathering, then the player-
+  character prototype). Before writing anything, confirm the herdr `westworld`
+  loop is stopped — a second writer shared this tree last session (see the
+  entry below); the two showcase servers (8130, 8371) are Kyle's and stay.
+
+
 ## 2026-12-07 — The mesa can finally wear its pale cap: the sunlit face is
 ## filled with dust warmth, not carried to the shade (D69, W2)
 

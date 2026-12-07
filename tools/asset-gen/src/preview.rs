@@ -5,8 +5,8 @@
 //! produce a lump. The art direction is enforced at the level of a whole
 //! *scene* here, and the picture is looked at.
 
-use westworld_core::block_def;
-use westworld_world::World;
+use westworld_core::{block_def, block_id};
+use westworld_world::{ColumnKind, World};
 
 use crate::atlas::Atlas;
 use crate::materials::TILE;
@@ -165,6 +165,7 @@ pub fn render_terrain(atlas: &Atlas, world: &mut World, opts: &RenderOptions) ->
     // The heightmap and the surface block of every column in the region.
     let mut heights = vec![0u32; n * n];
     let mut surfaces = vec![0u16; n * n];
+    let mut kinds = vec![ColumnKind::Plain; n * n];
     let mut max_height = 0u32;
     let mut min_height = u32::MAX;
     for lz in 0..n {
@@ -173,6 +174,7 @@ pub fn render_terrain(atlas: &Atlas, world: &mut World, opts: &RenderOptions) ->
             let col = world.landform().column(x, z);
             heights[lz * n + lx] = col.top;
             surfaces[lz * n + lx] = col.surface;
+            kinds[lz * n + lx] = col.kind;
             max_height = max_height.max(col.top);
             min_height = min_height.min(col.top);
         }
@@ -264,6 +266,29 @@ pub fn render_terrain(atlas: &Atlas, world: &mut World, opts: &RenderOptions) ->
         false
     };
 
+    // The material the world's own fill would put at this block — the mesher's
+    // rule, written again here (W3), so the preview textures the cliff sides
+    // with the same banded strata the player will see instead of one surface
+    // tile stretched down the whole face.
+    let mut block_material =
+        |x: i32, y: i32, z: i32, top: u32, kind: ColumnKind, surface: u16| -> u16 {
+            let yu = y as u32;
+            if yu < 4 {
+                block_id("dark_stone")
+            } else if yu == top {
+                surface
+            } else if kind == ColumnKind::MesaTop && yu + 1 >= top {
+                block_id("cap_rock")
+            } else if kind == ColumnKind::Talus && yu + 2 >= top {
+                block_id("talus")
+            } else {
+                world.landform().strata(x, y, z)
+            }
+        };
+    // Tiles are position-hashed but only four variants deep per material, so
+    // the whole region draws from a cache of at most a hundred tiles.
+    let mut tile_cache: std::collections::HashMap<u32, Vec<u8>> = std::collections::HashMap::new();
+
     // Painter's order: far to near. With the mirrored x, that is ascending
     // `z - x`.
     let mut order: Vec<(usize, usize)> = (0..n)
@@ -274,6 +299,7 @@ pub fn render_terrain(atlas: &Atlas, world: &mut World, opts: &RenderOptions) ->
     for (lx, lz) in order {
         let top = heights[lz * n + lx];
         let surface = surfaces[lz * n + lx];
+        let kind = kinds[lz * n + lx];
         let def = block_def(surface);
         if def.material.is_empty() {
             continue;
@@ -303,39 +329,75 @@ pub fn render_terrain(atlas: &Atlas, world: &mut World, opts: &RenderOptions) ->
         // country rather than as a tower.
         let skirt = min_height.saturating_sub(2);
 
-        // The west face, down to the neighbour's ground.
+        // The west face, down to the neighbour's ground — drawn a block at a
+        // time, each block with its own strata material (W3), the way the
+        // mesher textures the cliff the player will see.
         let west = at(lx as i32 - 1, lz as i32).unwrap_or(skirt);
         if west < top {
-            let yb = west as f64 + 1.0;
-            let o = project(x, y, z);
-            let u = {
-                let a = project(x, y, z + 1.0);
-                [a[0] - o[0], a[1] - o[1]]
-            };
-            let v = {
-                let a = project(x, yb, z);
-                [a[0] - o[0], a[1] - o[1]]
-            };
             let light = face_light(sun, [-1.0, 0.0, 0.0], lit);
             let mix = face_mix(sun, [-1.0, 0.0, 0.0], lit);
-            canvas.quad(o, u, v, &tex, light, mix);
+            let wx = lx as i32 - half + cx;
+            let wz = lz as i32 - half + cz;
+            let yb = west as f64 + 1.0;
+            let mut fy = y;
+            while fy > yb {
+                let block_y = (fy - 1.0) as i32;
+                let mat = block_material(wx, block_y, wz, top, kind, surface);
+                let mdef = block_def(mat);
+                let mtile = atlas
+                    .manifest
+                    .tile_at(&mdef.material, wx, block_y, wz)
+                    .expect("the strata material is in the atlas");
+                tile_cache
+                    .entry(mtile.index)
+                    .or_insert_with(|| atlas.tile_pixels(&mtile));
+                let face_tex = &tile_cache[&mtile.index];
+                let o = project(x, fy, z);
+                let u = {
+                    let a = project(x, fy, z + 1.0);
+                    [a[0] - o[0], a[1] - o[1]]
+                };
+                let v = {
+                    let a = project(x, fy - 1.0, z);
+                    [a[0] - o[0], a[1] - o[1]]
+                };
+                canvas.quad(o, u, v, face_tex, light, mix);
+                fy -= 1.0;
+            }
         }
-        // The south face.
+        // The south face, a block at a time with its own strata material (W3).
         let south = at(lx as i32, lz as i32 + 1).unwrap_or(skirt);
         if south < top {
-            let yb = south as f64 + 1.0;
-            let o = project(x, y, z + 1.0);
-            let u = {
-                let a = project(x + 1.0, y, z + 1.0);
-                [a[0] - o[0], a[1] - o[1]]
-            };
-            let v = {
-                let a = project(x, yb, z + 1.0);
-                [a[0] - o[0], a[1] - o[1]]
-            };
             let light = face_light(sun, [0.0, 0.0, 1.0], lit);
             let mix = face_mix(sun, [0.0, 0.0, 1.0], lit);
-            canvas.quad(o, u, v, &tex, light, mix);
+            let wx = lx as i32 - half + cx;
+            let wz = lz as i32 - half + cz;
+            let yb = south as f64 + 1.0;
+            let mut fy = y;
+            while fy > yb {
+                let block_y = (fy - 1.0) as i32;
+                let mat = block_material(wx, block_y, wz, top, kind, surface);
+                let mdef = block_def(mat);
+                let mtile = atlas
+                    .manifest
+                    .tile_at(&mdef.material, wx, block_y, wz)
+                    .expect("the strata material is in the atlas");
+                tile_cache
+                    .entry(mtile.index)
+                    .or_insert_with(|| atlas.tile_pixels(&mtile));
+                let face_tex = &tile_cache[&mtile.index];
+                let o = project(x, fy, z + 1.0);
+                let u = {
+                    let a = project(x + 1.0, fy, z + 1.0);
+                    [a[0] - o[0], a[1] - o[1]]
+                };
+                let v = {
+                    let a = project(x, fy - 1.0, z + 1.0);
+                    [a[0] - o[0], a[1] - o[1]]
+                };
+                canvas.quad(o, u, v, face_tex, light, mix);
+                fy -= 1.0;
+            }
         }
         // The top face.
         let o = project(x, y, z);
