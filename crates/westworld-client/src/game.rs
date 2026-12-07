@@ -15,7 +15,7 @@ use westworld_sim::{
     eye_height, PlayerInput, PlayerState, Sim, HORSE_WALK_SPEED, NPC_STRIDE, WALK_SPEED,
 };
 
-use crate::math::{look_at, multiply, perspective, view_direction, Mat4};
+use crate::math::{cross, look_at, multiply, normalize, perspective, view_direction, Mat4};
 use crate::mesh::{mesh_chunk, Mesh, Sun};
 use crate::model_mesh::{mesh_model, seat, Pose};
 use crate::predict::{Plan, Predictor};
@@ -615,9 +615,20 @@ impl Game {
     pub fn frame_at(&self, aspect: f32, ease: [f32; 3]) -> Frame {
         let edge = (WANT_RADIUS + 1) as f32 * CHUNK_W as f32;
         let eye = self.eye();
+        let eye = [eye[0] + ease[0], eye[1] + ease[1], eye[2] + ease[2]];
+        // The camera's basis, the same one `look_at` builds the view matrix
+        // from: forward is where the eye looks, right is perpendicular to it
+        // and to the world's up, and up completes the triple.
+        let forward = self.forward();
+        let right = normalize(cross(forward, [0.0, 1.0, 0.0]));
+        let up = cross(right, forward);
         Frame {
             view_proj: self.view_proj_at(aspect, ease),
-            eye: [eye[0] + ease[0], eye[1] + ease[1], eye[2] + ease[2]],
+            eye,
+            right,
+            up,
+            forward,
+            sun_dir: self.sun.dir,
             haze_start: edge * 0.5,
             haze_end: edge,
         }

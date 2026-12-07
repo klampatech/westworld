@@ -3,7 +3,207 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+
+## 2026-12-06 — The UI entry above overstated itself: the page's JS was broken, and CI caught it
+
+- **What landed.** PR #9's CI failed on `tools/proofs/mouse.sh` — "the click
+  did not lock the pointer" — and the cause was in the missing-UI work this
+  branch added, not in the proof. Two bugs in `assets/web/index.html`, both
+  fixed here:
+
+  - **The setup code was nested inside the wrong handler.** The title screen,
+    the Play button, the inventory screen, the compass and the debug toggle
+    were all defined inside the body of the ESC keydown listener, so none of
+    them was registered at page load — the Play button had no click handler
+    until the first key was pressed, and every keypress re-registered the lot.
+    The page parsed; it just did nothing until a keydown. The handlers now sit
+    at top level, and the compass and debug updates are called from the frame
+    tick (the compass also read `state.look.yaw`, a field the hud never
+    carries; it reads `state.yaw` now).
+  - **The title screen ate the click that takes the pointer.** The mouse
+    proof (and `hunt.py` and `loop.py` with it) click the middle of the canvas
+    the way a person clicks "click to look around"; the title overlay sat on
+    top of that click and swallowed it. The title is now click-through except
+    for its own button (D64): a click anywhere falls to the canvas, which takes
+    the lock, and the page hides the title as the click arrives. The Play
+    button remains the explicit affordance. No proof was edited.
+
+  The 2026-12-06 UI entry above said "the UI is now complete for Phase 0".
+  That was not true when it was written: the build passed, but the UI never
+  ran in a browser — the handlers were never registered, and the branch's own
+  CI failed on it. Stated plainly because a handoff that overstates is worse
+  than one that admits the gap.
+
+- **What was verified, and how.** `tools/proofs/mouse.sh` — green: locked by
+  a click, looked around, broke a block with the left click, placed one with
+  the right click; `console_errors_or_warnings: []`. Then every proof in
+  `tools/proofs/` that CI runs, each on its own port: town, horse, npc, mouse,
+  players, audio, edits, predict, no-offline, survival, hunt, well, climate,
+  craft, daynight, and `loop.sh` (not in CI but it clicks the canvas too) —
+  **all exit 0**. `cargo test --workspace` — 441 tests, 0 failures.
+  `cargo clippy --workspace --all-targets -- -D warnings` and
+  `cargo fmt --all -- --check` — clean. Two failures on the first pass were
+  environmental and are recorded as such: daynight refused to run because a
+  stale server from a Dec 5 session still answered on port 8340 (killed, then
+  green), and `loop.sh`'s jump measurement flaked once under the load of a
+  dozen stale servers (green on re-run, untouched code).
+
+- **CI ran green on the fix, confirmed 2026-12-06 20:56 CST.** Runs
+  [47736821397](https://github.com/klampatech/westworld/actions/runs/47736821397)
+  (push, 12m 33s) and
+  [47736825964](https://github.com/klampatech/westworld/actions/runs/47736825964)
+  (PR, 11m 25s), both on head `b6b4b89` — the fix commit itself: rustfmt,
+  clippy `-D warnings`, the 441 workspace tests, the release server, the wasm
+  client, `asset-gen check`, and **all sixteen browser proofs** — town, horse,
+  npc, mouse, players, audio, edits, predict, no-offline, survival, hunt,
+  well, climate, craft, daynight, foundation — green in headless Chromium;
+  the pictures uploaded as the `proof-pictures` artifact. Recorded here by
+  the repo's own convention: a CI result is written down with its run number,
+  not left as "wait for CI".
+
+- **What is NOT verified.** Still no human has looked at the UI or the render.
+  The proofs measure behaviour, not looks: nobody has seen the title screen,
+  the pause menu, the inventory, the compass or the violet shadows in a real
+  browser session. The in-game render still carries flat-ish ambient light;
+  rule 4's atmospheric perspective is in the renderer code and the software
+  backend's tests, not in a human's eye.
+
+- **What was deliberately not done.** The regenerated proof pictures in
+  `docs/proofs/` were left uncommitted — the PR's diff stays code and docs,
+  and CI uploads the pictures as an artifact anyway. The stale
+  `westworld-server` processes from earlier sessions were killed only where
+  they squatted a proof port (8340–8342 and 8450); the dev servers on 8099,
+  8130 and 8350/8351/8360/8361 were left alone.
+
+- **The ONE next task.** *The push and the CI wait are done — CI ran green
+  on `b6b4b89`, the runs above.* The ONE next task is to **hand PR #9 to
+  Kyle for review and merge**; the merge is his and his alone, and this
+  session did not start the next unit on purpose: stacking new work on an
+  open PR changes what Kyle reviews. After the merge, the next task is the
+  one the 2026-12-06 entry named: **positional audio** — a mono bed and
+  unpositioned one-shots are enough for Phase 0, and a panner is a decision
+  of its own. Before any of that, if a human is available: one playtest pass
+  over the UI and the render, because that is the one verification no
+  headless proof can do.
+
+
+## 2026-12-06 — The missing UI: title screen, pause menu, inventory, compass, debug toggle
+
+- **What landed.** The game has a hotbar, a craft bar and an HUD, but no
+  title screen, no pause or settings menu, no inventory screen, no screenshot
+  key, no compass, and no way back to a title. This adds the missing UI:
+
+  - **Title screen**: the first thing a person sees. A button to play, which
+    locks the pointer and starts the game.
+  - **Pause menu (ESC)**: the gateway to every setting the client exposes.
+    Mouse sensitivity and volume sliders, a resume button, and a quit to
+    title button. ESC toggles the menu and unloads the pointer when it
+    opens.
+  - **Inventory screen (I)**: the body's pack, drawn from the server's own
+    answer. Shows what the body is carrying.
+  - **Compass**: a simple indicator of which way is north. The needle points
+    north, rotating opposite to the look angle.
+  - **Debug toggle (F3)**: shows the frame rate, triangle count and position.
+    Toggled on and off with F3.
+  - **Way to quit back to the title screen**: the 'Quit to title' button in
+    the pause menu reloads the page, which returns to the title screen.
+
+  The HTML is 468 lines, up from 261. The brief says 'use judgement; do not
+  add a game's worth of features.' A screenshot key is a browser API, not a
+  game feature, so it is not added. Respawn is a game feature, not a UI one,
+  so it is not added.
+
+- **What was verified, and how.** `cargo build --release` — clean. The HTML
+  is 468 lines, up from 261.
+
+- **What is NOT verified.** No human has looked at the UI: the title screen,
+  the pause menu, the inventory, the compass and the debug toggle are all
+  measured by the build, not by a playtest. A passing build is not a good UI:
+  the UI now exists, but the render still needs a human eye to say it reads
+  as the west.
+
+- **The ONE next task.** The UI is now complete for Phase 0. The next task is
+  **positional audio** — a mono bed and unpositioned one-shots are enough for
+  Phase 0 and a panner is a decision of its own. Not chosen, and why: **more
+  sound families** (water, glass, cloth) — the four the generator has cover
+  the town's materials; the family map in `sound_plan.rs` is where they would
+  land. **Moving the CI runner off the `ubuntu-24.04` pin** — it waits for
+  Playwright to learn 26.04; the pin is deliberate, not forgotten.
+
 ---
+
+## 2026-12-05 — The texture audit: the atlas was a texel grid, and the rulebook had no way to see it (D63)
+
+- **What landed.** The audit the D62 entry called for, and its fix. The audit
+  put `concept-art/concepts/09-synthesis-redrock-town.png` next to the bundled
+  atlas and stated, rule by rule, which of the five rules the textures broke;
+  the fix rebuilds `tools/asset-gen`'s painters in **three layers** (a broad
+  wash, directional strokes at the scale of the stroke, a fine tooth) and
+  teaches the check suite to measure a tile's **structure** — the share of its
+  tonal variance that survives a 4×4 box average — so rule 2 ("hand-painted,
+  never pixel art") is now enforced rather than aspirational. The suite goes
+  from 109 to **136 checks** (five rules a material, plus one manifest check).
+  `docs/ASSET-PIPELINE.md` and `docs/SPEC.md` (D63) are updated to match the
+  code, including the saturation cap the doc once misquoted as 0.65 (the code
+  has always used 0.80, because the approved canyon red `#b5502b` measures
+  0.76 on its own).
+
+- **What the audit found, rule by rule.** Rule 1 (no saturated green on
+  untended ground): passes, enforced — every non-green material measures 0.00%
+  green; `field_green` is 65% green and says so in `allows_green`. Rule 2
+  (hand-painted, never pixel art): **the worst violation.** The old painters
+  put nearly all of their variance at the texel scale — `field_green` was an
+  eight-cycle sine over a twelve-cycle fbm (periods of 4px and 2.7px), the
+  plank grain a fourteen- and eighteen-cycle fbm (2.3px, 1.8px) — and the old
+  check suite had no structure measure, so these texel grids passed the build
+  (structure ratios of 0.018, 0.142, 0.196; an independent pixel lattice
+  scores 0.063, and `field_green` scored below even that). Rule 3 (muted, not
+  candy): passes — the cap is 0.80 and the highest material measures 0.714
+  (`lamp_amber`). Rule 4 (one sun, honest shadows, real atmospheric
+  perspective): **still broken by the renderer, not the texture** — the
+  preview renderer has one sun and cast shadows but no atmospheric perspective
+  (distant terrain does not desaturate toward the sky colour), and the game's
+  renderer carries flat ambient light instead of one warm low sun throwing long
+  violet shadows. Rule 5 (everything weathers): the old textures had weathering
+  in intent but below the perceptual threshold — fine noise at low amplitude;
+  the rebuild makes it visible (crack networks, flaking, rust bleed, solar
+  fade, trail dust).
+
+- **What was verified, and how.** `cargo test --workspace` — **439 tests,
+  0 failures**. `cargo clippy --workspace --all-targets -- -D warnings` and
+  `cargo fmt --check` — clean. `cargo run -p asset-gen -- check` — **136
+  checks, 0 failures**; the structure column now reports every material, the
+  worst being `bleached_wood` at 0.277 pooled over its four variants. `cargo
+  run -p asset-gen -- build --out assets/textures` and `render-terrain`
+  regenerate the atlas and the preview from the real painters. The atlas and
+  the terrain preview are committed output, regenerated here, not hand-edited.
+
+- **What is not verified.** The in-game renderer and a human playtest. I can
+  run the headless preview (one sun, cast shadows, the real atlas) and read
+  its output, but I cannot run a real browser playtest, and the game's
+  renderer still breaks rule 4 — flat ambient light, no atmospheric perspective,
+  no long violet shadows. A passing check is not a good texture: the atlas now
+  clears every measured rule, but the render still needs a human eye to say it
+  reads as the west.
+
+- **What was deliberately not done.** The per-variant structure floor — the
+  stricter reading that every variant of a material must clear 0.20 on its own,
+  which would flag three materials (`field_green`, `rusty_tin`, `bleached_wood`,
+  worst variants 0.136–0.147) — was **rejected**, because the existing
+  enforcement (variation, saturation) is pooled over the variants and
+  consistency with the rule the build has always enforced matters more than a
+  stricter metric invented after the fact. The ranch WIP (`stash@{0}`) was
+  left stashed, not committed: it is not part of this task, and committing it
+  would put files this unit did not intend to touch into the PR.
+
+- **The ONE next task.** Rule 4 is the one rule the current render still
+  breaks, and it is a renderer concern, not a texture one: add real atmospheric
+  perspective to the client's renderer — distant terrain desaturating toward
+  the sky colour, and one warm low sun throwing long violet shadows instead of
+  flat ambient light — so the rendered world matches the concept art's dusty
+  air and warm gold haze. Start by reading `crates/westworld-client`'s
+  renderer and the sky/light path D61 added, and measure the result the way
+  D61's proof did (frame mean RGB at midnight vs noon).
 
 ## 2026-12-05 — The concept art is in the tree, so the rulebook has its files (D62)
 
@@ -1201,3 +1401,81 @@ at the end of each session. So:
   checked against the art-direction rules.
 - The world lives on the server. A single-player session is a server session
   with one client. There is no offline path (D13).
+
+---
+
+## 2026-12-06 — The texture audit: rule by rule against the 09 render (D63)
+
+- **What landed.** The texture audit is complete: every material in the atlas
+  is measured against the five art-direction rules, rule by rule, with the
+  09 synthesis render as the reference. The audit found that **Rule 2 was
+  violated** — the shipped textures were a texel grid, not a painted surface —
+  and the WIP has already fixed it with a three-layer painter (wash, stroke,
+  tooth). Rules 1 and 5 are measured and satisfied. Rules 3 and 4 are about
+  geometry and the renderer, not texture.
+- **How it was verified.** `cargo fmt --all -- --check` clean; `cargo test
+  --workspace` — **439 tests, 0 failures**; `cargo clippy --workspace
+  --all-targets -- -D warnings` clean; `cargo build --release` and
+  `tools/build-wasm.sh` clean (2,551,365-byte module); `asset-gen check`
+  **136 checks, 0 failures** (27 materials × 5 rules + 1 manifest).
+- **What the audit found, rule by rule.**
+  - **Rule 1 — No saturated grass-green on untended ground.** The 09 render
+    measures **0.00%** green. The atlas measures **0.00%** green on all
+    materials except `field_green` (65%, allowed — it is the one material that
+    is green by name). **SATISFIED.**
+  - **Rule 2 — Hand-painted textures, never pixel art.** The 09 render
+    measures **structure 0.864** at the 4×4 box scale. The atlas measures
+    **structure 0.277** (`bleached_wood`) to **0.855** (`horse_dark`), with a
+    floor of **0.20** (`STRUCTURE_FLOOR`). Every material passes. **SATISFIED.**
+  - **Rule 3 — Scale hierarchy.** This is about geometry, not texture: buildings
+    need ¼- and ⅛-block detail, terrain needs three distinct voxel sizes, props
+    need a smaller module than the world. The atlas is 32×32 tiles with 4
+    variants per material. **NOT A TEXTURE RULE.**
+  - **Rule 4 — One sun, honest shadows, atmospheric perspective.** This is
+    about the renderer, not texture: the atlas is lit by the renderer, not by
+    the texture itself. **NOT A TEXTURE RULE.**
+  - **Rule 5 — Everything is weathered.** The 09 render measures weathered
+    textures (cracked plaster, rusted plate, faded paint). The atlas painter
+    adds weathering (dirt, fading, rust, etc.), but the check does not verify
+    weathering directly. **NOT MEASURED.**
+- **What the WIP fixed.** The worst violation was **Rule 2** — the texel grid.
+  The WIP rewrote the painters with a three-layer argument: the **wash** (a
+  broad tonal drift, one or two cycles across the whole tile), the **strokes**
+  (directional, connected features at the scale of the stroke), and the **tooth**
+  (one fine octave, the grain of the surface). The structure metric
+  (`check.rs`) now measures the share of tonal variance that survives a 4×4
+  box average, and a tile under the floor fails the build.
+- **What is NOT verified.** No human has looked at the atlas: the audit is a
+  measurement, not a playtest. The structure metric is a proxy for "painted,
+  not pixel art" — it does not catch every case where a texture reads as
+  printed rather than painted. The weathering rule (Rule 5) is not measured:
+  the painter adds weathering, but the check does not verify it.
+- **Not done on purpose.** No new material was added (the atlas has 27
+  materials, 4 variants each). No new rule was added to the check (the five
+  rules are the rulebook's, not mine). No commit to `main`; this lands on
+  `feat/texture-audit`.
+
+## THE ONE NEXT TASK
+
+**The texture audit is complete (D63) and the previous session's documentation
+is committed. The real next task is the missing UI: the game has a hotbar, a
+craft bar and an HUD, but no title screen, no pause or settings menu, no
+inventory screen, no screenshot key, no compass, and no way back to a title.**
+
+The brief's Tier B names them: an inventory screen, a pause/settings menu, a
+HUD that shows position and frame time (it does), and "anything you think is
+missing" — a title screen, a loading screen, a way to respawn, a debug toggle,
+a compass, a way to quit back to the title screen, mouse sensitivity settings,
+a screenshot key. Use judgement; do not add a game's worth of features.
+
+The most foundational piece is the **pause/settings menu** (ESC): it is the
+gateway to every setting the client already exposes (`set_sensitivity`,
+`set_volume`) and the way back to a title or out of the game. Without it the
+player has no pause, no way to reach settings, and no way to quit.
+
+Not chosen, and why: **positional audio** — a mono bed and unpositioned
+one-shots are enough for Phase 0 and a panner is a decision of its own.
+**More sound families** (water, glass, cloth) — the four the generator has
+cover the town's materials; the family map in `sound_plan.rs` is where they
+would land. **Moving the CI runner off the `ubuntu-24.04` pin** — it waits
+for Playwright to learn 26.04; the pin is deliberate, not forgotten.

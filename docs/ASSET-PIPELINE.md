@@ -24,8 +24,8 @@ So the rulebook became a palette, a set of painters, and a set of checks:
 | Rule | How it is enforced |
 |---|---|
 | No saturated grass-green on untended ground | Measured per material. A material that is not explicitly allowed to be green fails the build if *any* of its pixels are saturated green. |
-| Hand-painted textures, never pixel art | Measured as "not flat": every material must carry real tonal variation relative to its own brightness. |
-| Muted, not candy | Mean saturation is capped at 0.65, calibrated against the art direction's own measured hero palette. |
+| Hand-painted textures, never pixel art | Measured two ways. **Variation**: every material must carry real tonal variation relative to its own brightness. **Structure**: the share of that variation that survives a step back (a 4×4 box average) must clear `STRUCTURE_FLOOR = 0.20` — an independent pixel lattice keeps one sixteenth of its variance at that scale, a tile painted in strokes and washes keeps most of it. A tile under the floor is a texel grid, however much tonal variation it carries. |
+| Muted, not candy | Mean saturation is capped at `SATURATION_CAP = 0.80`, calibrated against the art direction's own measured hero palette: the approved canyon red `#b5502b` measures 0.76 on its own, so a lower cap would fail the very colour the direction is built on. |
 | Scale hierarchy | A modelling concern — see below. |
 | One sun, honest shadows | A lighting concern — see below. |
 
@@ -50,7 +50,7 @@ tools/asset-gen/          the source
   src/check.rs            the rulebook, measured
   src/preview.rs          the review sheet
 assets/textures/          the committed output
-  atlas.png               256x256, 16 tiles of 32x32
+  atlas.png               512x512, 108 tiles of 32x32 (27 materials x 4 variants)
   atlas.json              which tile is which material
 assets/preview/
   atlas.html              the review sheet — open this
@@ -71,8 +71,9 @@ defaults" the rulebook argues against, one layer down from where anyone
 would have noticed it. The manifest lists each material's tiles; the game
 never hardcodes an index.
 
-The atlas is a 512×512 grid of 32×32 tiles — 256 slots for 21 materials,
-room to grow without a format change.
+The atlas is a 512×512 grid of 32×32 tiles on a 36-pixel cell (a 2-pixel
+gutter on each side, D41) — 196 slots for 27 materials, room to grow without
+a format change.
 
 ### Tileability is not optional
 
@@ -181,8 +182,9 @@ change anything else in this pipeline.
   two hundred materials are free.
 - **Audio.** Out of scope here. The spec says original audio, and the same
   "generated or commissioned, but original" rule applies.
-- **Mipmapping and atlas padding.** The current atlas has no edge padding,
-  so mipmaps would bleed between tiles. The fix is either padding or
+- **Mipmapping.** The atlas carries a 2-pixel gutter on each tile (D41), so
+  the gutter's own edge pixels are sampled linearly and mipmaps would still
+  bleed between tiles at coarse levels. The fix is either padding or
   nearest filtering with a half-texel UV inset. This is a renderer
   decision, not an asset decision, and it is not yet made.
 

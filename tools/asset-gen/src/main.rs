@@ -120,15 +120,16 @@ fn build(out: &Path) {
 
 fn print_report(report: &check::Report) {
     println!(
-        "{:<22} {:>7} {:>9} {:>6} {:>6}",
-        "material", "green", "variation", "sat", "seam"
+        "{:<22} {:>7} {:>9} {:>9} {:>6} {:>6}",
+        "material", "green", "variation", "structure", "sat", "seam"
     );
     for m in &report.materials {
         println!(
-            "{:<22} {:>6.2}% {:>9.4} {:>6.3} {:>6.2}{}",
+            "{:<22} {:>6.2}% {:>9.4} {:>9.3} {:>6.3} {:>6.2}{}",
             m.name,
             m.green * 100.0,
             m.variation,
+            m.structure,
             m.saturation,
             m.seam,
             if m.allows_green {

@@ -1151,6 +1151,92 @@ This spec is ready to be built when:
 
 Each decision is atomic: when, what, why, and what was rejected.
 
+**D64 — 2026-12-06 — The title screen is click-through: the click that takes
+the pointer is never swallowed by a decoration.**
+
+The missing-UI work (title screen, pause menu, inventory, compass, debug
+toggle) shipped with two defects that the branch's own CI caught on
+`tools/proofs/mouse.sh`: the page's setup code was nested inside the body of
+the ESC keydown listener, so no handler was registered until the first
+keypress; and the title overlay covered the middle of the canvas, eating the
+trusted click that every click-to-look game (and this repo's mouse, hunt and
+loop proofs) uses to take the pointer lock. The fix keeps both features and
+changes the contract between them: the title screen is `pointer-events: none`
+except for its own Play button. A click anywhere else falls through to the
+canvas — which takes the lock in the client's own mousedown handler — and the
+page hides the title as the click arrives, so "click anywhere to start" and
+"click Play to start" are the same gesture. The handlers move to top level and
+the compass and debug readouts are driven from the frame tick.
+
+**Rejected: editing the proofs to click the Play button first.** The proofs
+click the middle of the canvas because that is what a person does on a page
+that says "click to look around"; teaching every proof a new ritual would
+paper over a page defect, and the next proof would meet the same overlay.
+
+**Rejected: a full-screen opaque title that intercepts clicks.** It would
+make the title harder to miss and break the pointer-lock contract for no
+gain — the title is the first thing a person sees either way, and dismissing
+it with any click is the genre's own grammar.
+
+**Rejected: removing the title screen.** The brief asked for a title screen;
+it stays, with the Play button as the explicit affordance.
+
+**D63 — 2026-12-05 — A texture is painted in three layers, and the share of
+its variance that survives a step back is measured.**
+
+The rulebook is five rules, and three of them are about the texture: no
+saturated green, hand-painted rather than pixel art, muted rather than candy.
+The check suite measured all three, but rule 2's measure was weak: "not flat"
+— tonal variation relative to a material's own brightness — could not tell a
+coherent structure from a texel grid, because a fine sine grid is as "varied"
+as a stroke. So the worst offenders passed the build. The old
+painters put nearly all of their variance at the texel scale: field_green was
+an eight-cycle sine over a twelve-cycle fbm, and the plank grain was a
+fourteen- and eighteen-cycle fbm — periods of 4px, 2.7px, 2.3px and 1.8px,
+each at or below the scale of the box average the rule now measures. Measured
+over the first tile of each material, the structure ratio (the share of tonal
+variance that survives a 4×4 box average) came out **0.018** for field_green,
+**0.142** for bleached_wood and **0.196** for weathered_planks. An independent
+pixel lattice — the theoretical floor for uncorrelated noise — scores one
+sixteenth (0.063) at that scale, and field_green scored below even that, because
+a 4px box average erases a 4px-period pattern outright.
+
+The fix has two halves. The painters now build every material in **three
+layers**: a **wash** (a broad tonal drift, one or two cycles across the whole
+tile — a swatch without the drift reads as printed, not as painted), a
+**stroke** (directional, connected features at the scale of the *stroke*, three
+to eight pixels on a thirty-two-pixel tile, each modulated by a slow pressure
+so the brush lifts at the end), and a **tooth** (one fine octave, small enough
+that it reads as grain rather than pattern). The wash and the tooth are
+multiplied into every material's output in `paint`, so no painter can opt out;
+each `Kind` only supplies the strokes on top. And `check.rs` now measures each
+material's **structure** the same way and fails the build on any material under
+`STRUCTURE_FLOOR = 0.20` — set above three times the independent-lattice
+baseline, so a texture that is merely noisy-but-varied still fails. The suite
+goes from 109 checks to 136, and every material now clears the floor: the
+worst is bleached_wood at 0.277.
+
+**Rejected: a per-variant structure floor.** The stricter reading — every
+variant of a material must clear the floor on its own — would flag three
+materials whose worst variant scores under 0.20. But the existing enforcement
+(variation, saturation) is pooled over the variants, and consistency with the
+rule the build has always enforced matters more than a stricter metric invented
+after the fact. If the per-variant reading is ever wanted, it is a rule
+change, made in the open, not a number smuggled in under a rebuild.
+
+**Rejected: the saturation cap the pipeline doc once claimed.** `docs/ASSET-
+PIPELINE.md` said mean saturation is capped at 0.65; the code has always used
+`SATURATION_CAP = 0.80`, because the approved canyon red `#b5502b` measures
+0.76 on its own and a 0.65 cap would fail the very colour the direction is
+built on. The doc has been corrected to match the code, and the cap stays at
+0.80.
+
+**Rejected: rebuilding the noise layer.** The fix builds on the existing
+primitives — `tile_noise`, and the `tile_fbm`/`tile_ridge` layered on it — so
+the wrap-at-edges, tileability invariant documented in `docs/ASSET-PIPELINE.md`
+keeps holding. A texture that does not tile has a visible seam every time two
+blocks sit side by side, and no amount of structure hides that.
+
 **D62 — 2026-12-05 — The concept art is in the tree, so the rulebook has
 something to point at.**
 

@@ -6,6 +6,27 @@
 //! texture. `check.rs` measures the result; a material that breaks a rule
 //! fails the build.
 //!
+//! Every tile is painted in **three layers**, and the layer order is the
+//! whole argument of rule 2 ("brush-stroke irregularity, not a texel grid"):
+//!
+//! 1. **The wash** — a broad tonal drift, one or two cycles across the whole
+//!    tile. A hand does not hold steady pressure, and a swatch without the
+//!    drift reads as printed, not as painted (the 08 material proof's own
+//!    swatches darken toward one edge; none is a flat field).
+//! 2. **The strokes** — the material's structure: directional, connected
+//!    features at the scale of the *stroke* (three to eight pixels on a
+//!    thirty-two-pixel tile), each modulated by a slow pressure so its
+//!    strength varies along its length and the brush lifts at the end.
+//! 3. **The tooth** — one fine octave, small enough that it reads as the
+//!    grain of the surface rather than as the pattern itself.
+//!
+//! The rule the layers exist to satisfy is measured, not judged: `check.rs`
+//! computes each material's **structure** — the share of its tonal variance
+//! that survives a step back, as a 4×4 box average — and a tile whose
+//! structure falls under [`crate::check::STRUCTURE_FLOOR`] is a texel grid,
+//! and fails the build. An independent pixel lattice keeps one sixteenth of
+//! its variance at that scale; only strokes and washes keep more.
+//!
 //! Every painter is **tileable** and **deterministic**: the same material and
 //! variant always produce the same pixels, on every machine.
 
@@ -20,6 +41,16 @@ pub const TILE: usize = 32;
 /// material makes a cliff face a wall of identical bricks, so the game picks
 /// between variants by hashing the block's world position.
 pub const VARIANTS: u32 = 4;
+
+/// The amplitude of the wash: the broad tonal drift, as a share of the
+/// tile's own brightness. Broad enough that the drift survives a step back,
+/// which is the point — the drift is what a painted surface has and a noise
+/// field does not.
+const WASH: f64 = 0.14;
+
+/// The amplitude of the tooth: the fine octave. Small on purpose — the tooth
+/// is the grain of the surface, never the pattern itself.
+const TOOTH: f64 = 0.045;
 
 /// How a material is painted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -306,6 +337,34 @@ fn seed_for(m: &Material, variant: u32) -> u64 {
     h ^ (variant as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
 }
 
+/// The wash: the broad tonal drift, in `[-1, 1]`. One or two cycles across
+/// the whole tile, which is what makes it survive a step back — the drift is
+/// the first thing a painted surface has and a noise field does not.
+fn wash(seed: u64, u: f64, v: f64) -> f64 {
+    tile_fbm(seed ^ 0x5A77_3B19, u, v, 1, 1, 2)
+}
+
+/// The tooth: the fine octave, in `[-1, 1]`. One octave at eight cycles, at
+/// an amplitude small enough that it reads as the grain of the surface rather
+/// than as the pattern.
+fn tooth(seed: u64, u: f64, v: f64) -> f64 {
+    tile_fbm(seed ^ 0xA53E_77C1, u, v, 8, 8, 1)
+}
+
+/// A stroke field: anisotropic noise whose fast axis is `across` and slow axis
+/// is `along`, so the features are elongated along `along` — a stroke, not a
+/// blotch — times a slow pressure of its own, so the stroke's strength varies
+/// along its length and the brush lifts at the end.
+///
+/// The pressure is a broad field (one to two cycles), which is why the stroke
+/// layer counts as structure: a stroke that fades out halfway across the tile
+/// is variance at the scale of the block, not at the scale of the texel.
+fn stroke(seed: u64, u: f64, v: f64, along: u32, across: u32) -> f64 {
+    let line = tile_fbm(seed, u, v, along, across, 2);
+    let pressure = 0.35 + 0.65 * (0.5 + 0.5 * tile_fbm(seed ^ 0x1F77_42D3, u, v, 1, 2, 2));
+    line * pressure
+}
+
 /// Paint one tile of a material: `TILE` x `TILE` RGBA pixels, row-major from
 /// the top.
 pub fn paint(m: &Material, variant: u32) -> Vec<u8> {
@@ -316,7 +375,7 @@ pub fn paint(m: &Material, variant: u32) -> Vec<u8> {
         for px in 0..TILE {
             let u = (px as f64 + 0.5) / TILE as f64;
             let v = (py as f64 + 0.5) / TILE as f64;
-            let c = match m.kind {
+            let mut c = match m.kind {
                 Kind::Rock => paint_rock(base, seed, u, v, true),
                 Kind::CapRock => paint_rock(base, seed, u, v, false),
                 Kind::Sand => paint_sand(base, seed, u, v),
@@ -333,6 +392,11 @@ pub fn paint(m: &Material, variant: u32) -> Vec<u8> {
                 Kind::Hide => paint_hide(base, seed, u, v),
                 Kind::Cloth => paint_cloth(base, seed, u, v),
             };
+            // The two layers every material hangs on: the broad drift and the
+            // fine grain, in that order, both multiplicative — a hand pressing
+            // harder darkens the pigment, it does not whiten it.
+            c = scale(c, 1.0 + WASH * wash(seed, u, v));
+            c = scale(c, 1.0 + TOOTH * tooth(seed, u, v));
             let i = (py * TILE + px) * 4;
             out[i] = clamp8(c[0]);
             out[i + 1] = clamp8(c[1]);
@@ -344,63 +408,77 @@ pub fn paint(m: &Material, variant: u32) -> Vec<u8> {
 }
 
 /// Sandstone. `banded` adds the micro-banding that makes a cliff face read
-/// as geology; the cap rock is painted without it (W2).
+/// as geology; the cap rock is painted without it (W2) — a weathered surface
+/// rather than a section through rock, so it gets the cracked-plaster read
+/// instead: broad patches, a crack network, and a dusty bloom.
 fn paint_rock(base: [f64; 3], seed: u64, u: f64, v: f64, banded: bool) -> [f64; 3] {
-    let blotch = tile_fbm(seed, u, v, 3, 4, 4);
-    let grain = tile_fbm(seed ^ 0x11, u, v, 14, 14, 3);
-    let mut c = scale(base, 1.0 + 0.15 * blotch + 0.07 * grain);
+    let mut c = base;
     if banded {
-        // Bands run horizontally, so the noise is stretched along u.
-        let band = tile_fbm(seed ^ 0x22, u, v, 2, 9, 3);
-        c = scale(c, 1.0 + 0.11 * band);
+        // The strata: horizontal strokes at two rates, the second at a
+        // different period so the banding is not one sine. A band boundary is
+        // where the stroke fades, which is why the pressure varies along the
+        // stroke.
+        c = scale(c, 1.0 + 0.13 * stroke(seed ^ 0x22, u, v, 2, 7));
+        c = scale(c, 1.0 + 0.07 * stroke(seed ^ 0x2C, u, v, 3, 5));
     }
-    // Cracks: the ridged noise's valleys, thresholded to thin lines.
-    let crack = tile_ridge(seed ^ 0x33, u, v, 5, 5);
-    if crack > 0.94 {
-        c = scale(c, 0.74);
+    // A crack network at two scales: the wide crack is a thresholded ridge,
+    // so its dark core is deepest where the ridge is deepest and the crack
+    // thins where it shallows — the crack is thicker where the rock was
+    // weaker.
+    let crack = tile_ridge(seed ^ 0x33, u, v, 3, 3);
+    if crack > 0.86 {
+        c = scale(c, 0.58 + 0.30 * crack);
     }
-    // Weathering: darker runs down the face, and a paler dusty bloom.
-    let run = tile_fbm(seed ^ 0x44, u, v, 9, 2, 3);
-    if run > 0.3 {
-        c = scale(c, 0.88);
+    let hair = tile_ridge(seed ^ 0x3B, u, v, 7, 7);
+    if hair > 0.92 {
+        c = scale(c, 0.78);
     }
-    let bloom = tile_fbm(seed ^ 0x55, u, v, 4, 4, 3);
-    if bloom > 0.45 {
-        c = mix(c, [0.93, 0.86, 0.76], (bloom - 0.45) * 0.5);
+    // Weathering: darker runs down the face (vertical strokes), and a pale
+    // dusty bloom in the broad patches.
+    let run = stroke(seed ^ 0x44, u, v, 5, 2);
+    if run > 0.15 {
+        c = scale(c, 1.0 - 0.16 * run);
+    }
+    let bloom = tile_fbm(seed ^ 0x55, u, v, 2, 2, 2);
+    if bloom > 0.25 {
+        c = mix(c, [0.93, 0.86, 0.76], (bloom - 0.25) * 0.45);
     }
     c
 }
 
 fn paint_sand(base: [f64; 3], seed: u64, u: f64, v: f64) -> [f64; 3] {
-    let blotch = tile_fbm(seed, u, v, 3, 3, 4);
-    let grain = tile_fbm(seed ^ 0x11, u, v, 18, 18, 2);
-    // Wind ripples: a warped sine, which tiles because the phase is a whole
-    // number of cycles across the tile.
-    let warp = tile_fbm(seed ^ 0x22, u, v, 3, 3, 2);
-    // The phase advances a whole number of cycles across the tile, so the
-    // ripple wraps.
-    let ripple = ((v * 5.0 + warp * 0.6) * TAU).sin() * 0.035;
-    let mut c = scale(base, 1.0 + 0.10 * blotch + 0.06 * grain + ripple);
-    // A few darker pebbles and a few pale ones.
-    let pebble = tile_noise(seed ^ 0x33, u, v, 11, 11);
-    if pebble > 0.72 {
-        c = scale(c, 0.86);
-    } else if pebble < -0.78 {
-        c = mix(c, [0.95, 0.9, 0.82], 0.35);
+    // Broad patches of tone: the sand has its own weather.
+    let mut c = scale(base, 1.0 + 0.09 * tile_fbm(seed, u, v, 2, 2, 2));
+    // Wind ripples: a warped sine, which tiles because the phase advances a
+    // whole number of cycles across the tile. The ripple is the stroke of the
+    // sand — the wind laid it down in coherent bands, not in pixels.
+    let warp = tile_fbm(seed ^ 0x22, u, v, 2, 2, 2);
+    let ripple = ((v * 4.0 + warp * 0.8) * TAU).sin();
+    c = scale(c, 1.0 + 0.055 * ripple);
+    // Pebbles: coarse lattice cells, each with its own tone, and a dark rim
+    // on the low side that reads as a shadow under the pebble.
+    let cell = tile_noise(seed ^ 0x33, u, v, 5, 5);
+    let tone = tile_noise(seed ^ 0x77, u, v, 3, 3);
+    if cell > 0.15 {
+        c = scale(c, 1.0 + 0.13 * tone);
+        if cell < 0.30 {
+            c = scale(c, 0.84);
+        }
     }
     c
 }
 
 fn paint_gravel(base: [f64; 3], seed: u64, u: f64, v: f64) -> [f64; 3] {
     let mut c = paint_sand(base, seed, u, v);
-    // Pebbles: cells of a coarse lattice, each with its own tone.
-    let cell = tile_noise(seed ^ 0x66, u, v, 7, 7);
-    let tone = tile_noise(seed ^ 0x77, u, v, 13, 13);
-    if cell > 0.25 {
-        c = scale(c, 1.0 + 0.16 * tone);
-        // A dark rim on the low side reads as a shadow under the pebble.
-        if cell < 0.34 {
-            c = scale(c, 0.82);
+    // Pebbles, harder: a coarse lattice at four to five cycles, each cell with
+    // its own tone and a shadow under its low side. A wash floor is made of
+    // stones, and a stone is eight pixels wide, not one.
+    let cell = tile_noise(seed ^ 0x66, u, v, 4, 4);
+    let tone = tile_noise(seed ^ 0x77, u, v, 5, 5);
+    if cell > 0.10 {
+        c = scale(c, 1.0 + 0.18 * tone);
+        if cell < 0.28 {
+            c = scale(c, 0.80);
         }
     }
     c
@@ -412,10 +490,12 @@ fn paint_plank(base: [f64; 3], seed: u64, u: f64, v: f64) -> [f64; 3] {
     let within = v * BOARDS - board;
     // Each board has its own tone, so the wall is not one flat colour.
     let tone = tile_noise(seed ^ 0x11, 0.37, (board + 0.5) / BOARDS, 1, 4);
-    let mut c = scale(base, 1.0 + 0.10 * tone);
-    // Grain runs along the board.
-    let grain = tile_fbm(seed ^ 0x22, u, v, 2, 26, 3);
-    c = scale(c, 1.0 + 0.12 * grain);
+    let mut c = scale(base, 1.0 + 0.12 * tone);
+    // Grain: strokes along the board at two rates. The grain is the plank's
+    // structure — long coherent lines the saw left behind — and the pressure
+    // varies along the board, so a line fades out before the board ends.
+    c = scale(c, 1.0 + 0.14 * stroke(seed ^ 0x22, u, v, 2, 9));
+    c = scale(c, 1.0 + 0.06 * stroke(seed ^ 0x28, u, v, 3, 13));
     // The gap between boards.
     if within < 0.07 {
         c = scale(c, 0.55);
@@ -428,55 +508,64 @@ fn paint_plank(base: [f64; 3], seed: u64, u: f64, v: f64) -> [f64; 3] {
     if nail_u < 0.022 && nail_v < 0.12 {
         c = scale(c, 0.62);
     }
-    // Sun fade and a stain.
-    let fade = tile_fbm(seed ^ 0x33, u, v, 3, 3, 3);
-    if fade > 0.35 {
-        c = mix(c, [0.86, 0.8, 0.7], (fade - 0.35) * 0.45);
+    // Sun fade: broad patches of bleach, and a stain where the water sat.
+    let fade = tile_fbm(seed ^ 0x33, u, v, 2, 2, 2);
+    if fade > 0.15 {
+        c = mix(c, [0.86, 0.8, 0.7], (fade - 0.15) * 0.45);
     }
-    let stain = tile_fbm(seed ^ 0x44, u, v, 2, 2, 3);
-    if stain < -0.45 {
+    let stain = tile_fbm(seed ^ 0x44, u, v, 2, 3, 2);
+    if stain < -0.30 {
         c = scale(c, 0.84);
     }
     c
 }
 
 fn paint_bark(base: [f64; 3], seed: u64, u: f64, v: f64) -> [f64; 3] {
-    // Ridges run up the trunk.
-    let ridge = tile_fbm(seed, u, v, 10, 2, 3);
-    let furrow = tile_ridge(seed ^ 0x11, u, v, 9, 2);
-    let mut c = scale(base, 1.0 + 0.16 * ridge);
-    if furrow > 0.86 {
-        c = scale(c, 0.66);
+    // Ridges run up the trunk: vertical strokes at two rates, each with its
+    // own pressure, so no two ridges are the same depth.
+    let mut c = scale(base, 1.0 + 0.15 * stroke(seed, u, v, 5, 2));
+    c = scale(c, 1.0 + 0.08 * stroke(seed ^ 0x2C, u, v, 7, 3));
+    // Furrows: the dark valleys between ridges, deepest where the ridge is
+    // shallowest.
+    let furrow = tile_ridge(seed ^ 0x11, u, v, 5, 2);
+    if furrow > 0.84 {
+        c = scale(c, 0.66 + 0.20 * furrow);
     }
-    let flake = tile_fbm(seed ^ 0x22, u, v, 5, 5, 2);
-    if flake > 0.4 {
-        c = mix(c, [0.72, 0.62, 0.52], (flake - 0.4) * 0.5);
+    // Flaking: pale patches where the bark has come away.
+    let flake = tile_fbm(seed ^ 0x22, u, v, 3, 3, 2);
+    if flake > 0.20 {
+        c = mix(c, [0.72, 0.62, 0.52], (flake - 0.20) * 0.5);
     }
     c
 }
 
 fn paint_foliage(base: [f64; 3], seed: u64, u: f64, v: f64) -> [f64; 3] {
-    let clump = tile_fbm(seed, u, v, 5, 5, 3);
-    let needle = tile_fbm(seed ^ 0x11, u, v, 16, 16, 2);
-    let mut c = scale(base, 1.0 + 0.14 * clump + 0.10 * needle);
+    // Clumps: coherent patches at the scale of a branch.
+    let clump = tile_fbm(seed, u, v, 4, 4, 2);
+    // Needles: directional strokes, the needle lying along the twig it grew
+    // from, with the pressure of the clump behind it.
+    let needle = stroke(seed ^ 0x11, u, v, 3, 8);
+    let mut c = scale(base, 1.0 + 0.12 * clump + 0.10 * needle);
     // Gaps between the clumps read as shadow, not as black.
-    if clump < -0.3 {
+    if clump < -0.25 {
         c = scale(c, 0.68);
-    } else if clump > 0.4 {
-        c = mix(c, [0.62, 0.66, 0.48], (clump - 0.4) * 0.5);
+    } else if clump > 0.30 {
+        c = mix(c, [0.62, 0.66, 0.48], (clump - 0.30) * 0.5);
     }
     c
 }
 
 fn paint_metal(base: [f64; 3], seed: u64, u: f64, v: f64) -> [f64; 3] {
-    let sheet = tile_fbm(seed, u, v, 3, 3, 3);
+    let sheet = tile_fbm(seed, u, v, 2, 2, 2);
     let mut c = scale(base, 1.0 + 0.10 * sheet);
-    // Rust bleeds down the sheet.
-    let rust = tile_fbm(seed ^ 0x11, u, v, 8, 2, 3);
-    if rust > 0.05 {
-        c = mix(c, [0.62, 0.33, 0.2], (rust - 0.05) * 0.75);
+    // Rust bleeds down the sheet: vertical strokes, broad where the bleed
+    // started and finer below, which is why the pressure varies along it.
+    let rust = stroke(seed ^ 0x11, u, v, 4, 2);
+    if rust > -0.20 {
+        c = mix(c, [0.62, 0.33, 0.2], (rust + 0.20) * 0.55);
     }
-    // A seam and its rivets.
+    // A seam and its rivets: a rolled sheet has a seam, and geometry is
+    // allowed to be straight.
     if (v - 0.5).abs() < 0.03 {
         c = scale(c, 0.7);
     }
@@ -489,25 +578,28 @@ fn paint_metal(base: [f64; 3], seed: u64, u: f64, v: f64) -> [f64; 3] {
 }
 
 fn paint_glass(base: [f64; 3], seed: u64, u: f64, v: f64) -> [f64; 3] {
-    let dust = tile_fbm(seed, u, v, 3, 3, 3);
-    let mut c = scale(base, 1.0 + 0.07 * dust);
+    // Dust gathers in coherent bands — a pane is cleaned from the bottom up,
+    // and the grime stays where the hand does not reach.
+    let dust = tile_fbm(seed, u, v, 2, 3, 2);
+    let mut c = scale(base, 1.0 + 0.09 * dust);
     // A glint that runs diagonally and still tiles: the phase advances one
     // whole cycle across the tile in both directions.
     let glint = ((u + v) * TAU).sin();
-    if glint > 0.9 {
-        c = mix(c, [0.97, 0.97, 0.94], 0.45);
+    if glint > 0.85 {
+        c = mix(c, [0.97, 0.97, 0.94], 0.4);
     }
     // Dust gathered in the pane, as a smooth bump that wraps.
     let grime = 0.5 - 0.5 * (v * TAU).cos();
-    if grime > 0.55 {
-        c = mix(c, [0.74, 0.68, 0.6], (grime - 0.55) * 0.9);
+    if grime > 0.40 {
+        c = mix(c, [0.74, 0.68, 0.6], (grime - 0.40) * 0.9);
     }
     c
 }
 
 fn paint_lamp(base: [f64; 3], seed: u64, u: f64, v: f64) -> [f64; 3] {
-    let flicker = tile_fbm(seed, u, v, 4, 4, 3);
-    // The glow is brightest at the middle.
+    let flicker = tile_fbm(seed, u, v, 2, 2, 2);
+    // The glow is brightest at the middle: a radial field, the most coherent
+    // structure a lamp has.
     let dx = u - 0.5;
     let dy = v - 0.5;
     let glow = (1.0 - (dx * dx + dy * dy) * 2.2).clamp(0.0, 1.0);
@@ -522,11 +614,12 @@ fn paint_lamp(base: [f64; 3], seed: u64, u: f64, v: f64) -> [f64; 3] {
 }
 
 fn paint_water(base: [f64; 3], seed: u64, u: f64, v: f64) -> [f64; 3] {
-    let warp = tile_fbm(seed, u, v, 3, 3, 3);
-    // Ripples: whole numbers of cycles, so the tile wraps.
+    let warp = tile_fbm(seed, u, v, 2, 2, 2);
+    // Ripples: whole numbers of cycles, so the tile wraps. The ripple is the
+    // water's structure — the wind laid it down in coherent bands.
     let ripple =
         ((u * 3.0 + warp * 0.9) * TAU).sin() * 0.06 + ((v * 4.0 + warp * 0.7) * TAU).sin() * 0.04;
-    let depth = tile_fbm(seed ^ 0x11, u, v, 2, 2, 3);
+    let depth = tile_fbm(seed ^ 0x11, u, v, 2, 2, 2);
     let mut c = scale(base, 1.0 + ripple + 0.10 * depth);
     // A pale sky reflection in bands.
     let glint = ((u * 2.0 + v * 3.0 + warp) * TAU).sin();
@@ -537,53 +630,74 @@ fn paint_water(base: [f64; 3], seed: u64, u: f64, v: f64) -> [f64; 3] {
 }
 
 fn paint_adobe(base: [f64; 3], seed: u64, u: f64, v: f64) -> [f64; 3] {
-    let plaster = tile_fbm(seed, u, v, 3, 3, 4);
-    let mut c = scale(base, 1.0 + 0.12 * plaster);
-    // Cracks in the plaster.
-    let crack = tile_ridge(seed ^ 0x11, u, v, 4, 4);
-    if crack > 0.93 {
-        c = scale(c, 0.72);
+    let plaster = tile_fbm(seed, u, v, 2, 2, 2);
+    let mut c = scale(base, 1.0 + 0.10 * plaster);
+    // A crack network at two scales, the wide crack with a dark core that is
+    // deepest where the ridge is deepest: the 08 swatch's cracked plaster,
+    // and the reason the crack is a thresholded ridge and not a line.
+    let crack = tile_ridge(seed ^ 0x11, u, v, 2, 2);
+    if crack > 0.82 {
+        c = scale(c, 0.58 + 0.28 * crack);
     }
-    // Straw flecks.
-    let straw = tile_noise(seed ^ 0x22, u, v, 17, 17);
-    if straw > 0.7 {
-        c = mix(c, [0.88, 0.78, 0.56], 0.4);
+    let hair = tile_ridge(seed ^ 0x18, u, v, 5, 5);
+    if hair > 0.92 {
+        c = scale(c, 0.78);
+    }
+    // Straw flecks: strokes in the matting's own direction, pale against the
+    // plaster.
+    let straw = stroke(seed ^ 0x22, u, v, 2, 8);
+    if straw > 0.10 {
+        c = mix(c, [0.88, 0.78, 0.56], (straw - 0.10) * 0.5);
     }
     // A patch where the plaster has come away.
-    let patch = tile_fbm(seed ^ 0x33, u, v, 3, 3, 2);
-    if patch > 0.5 {
-        c = scale(c, 0.86);
+    let patch = tile_fbm(seed ^ 0x33, u, v, 2, 2, 2);
+    if patch > 0.20 {
+        c = scale(c, 1.0 - 0.12 * patch);
     }
     c
 }
 
 fn paint_field(base: [f64; 3], seed: u64, u: f64, v: f64) -> [f64; 3] {
-    // Furrows: whole numbers of cycles across the tile.
-    let furrow = (v * 8.0 * TAU).sin();
-    let crop = tile_fbm(seed, u, v, 12, 12, 2);
-    let mut c = scale(base, 1.0 + 0.10 * furrow + 0.10 * crop);
+    // The soil between the rows: broad patches, the field's own weather. This
+    // is the layer the eye reads from across the valley — a field is a
+    // patchwork of tones before it is a pattern of lines — so it carries the
+    // most weight of any layer here.
+    let soil = tile_fbm(seed ^ 0x33, u, v, 2, 2, 2);
+    // The rows a field is planted on. The furrow is a carrier — six cycles
+    // across the tile — but its depth varies along the row and its phase
+    // wanders with the soil, so it is a row of crops and not a printed grid.
+    let depth = 0.40 + 0.60 * (0.5 + 0.5 * tile_fbm(seed ^ 0x44, u, v, 2, 2, 2));
+    let wander = tile_fbm(seed, u, v, 2, 2, 2);
+    let furrow = ((v * 6.0 + wander * 0.8) * TAU).sin();
+    // Crops: strokes along the furrow, the pressure varying along the row, so
+    // the crop thins where the soil gave out.
+    let crop = stroke(seed ^ 0x11, u, v, 2, 6);
+    let mut c = scale(
+        base,
+        1.0 + 0.13 * soil + (0.10 * crop + 0.06 * furrow) * depth,
+    );
     // Bare soil between the rows.
-    if furrow < -0.55 {
-        c = mix(c, [0.55, 0.42, 0.3], 0.55);
+    if furrow < -0.45 {
+        c = mix(c, [0.55, 0.42, 0.3], 0.5);
     }
     c
 }
 
-/// An animal's coat. The hair lies along the body, so the noise is stretched
-/// along `v`; the dappling is the low-frequency tone a groomed coat has, and
-/// the dust is the trail.
+/// An animal's coat. The hair lies along the body, so the strokes run along
+/// `v` at two rates; the dappling is the low-frequency tone a groomed coat
+/// has, and the dust is the trail.
 fn paint_hide(base: [f64; 3], seed: u64, u: f64, v: f64) -> [f64; 3] {
-    let hair = tile_fbm(seed, u, v, 14, 3, 3);
-    let dapple = tile_fbm(seed ^ 0x11, u, v, 4, 4, 3);
-    let mut c = scale(base, 1.0 + 0.11 * hair + 0.10 * dapple);
+    let mut c = scale(base, 1.0 + 0.12 * stroke(seed, u, v, 8, 2));
+    c = scale(c, 1.0 + 0.07 * stroke(seed ^ 0x2C, u, v, 5, 3));
     // The undercoat shows where the dappling is deepest.
-    if dapple < -0.45 {
+    let dapple = tile_fbm(seed ^ 0x11, u, v, 3, 3, 2);
+    if dapple < -0.30 {
         c = scale(c, 0.84);
     }
-    // Trail dust: a paler bloom that a horse picks up and never loses.
-    let dust = tile_fbm(seed ^ 0x22, u, v, 3, 3, 3);
-    if dust > 0.4 {
-        c = mix(c, [0.80, 0.70, 0.60], (dust - 0.4) * 0.4);
+    // Trail dust: a pale bloom that a horse picks up and never loses.
+    let dust = tile_fbm(seed ^ 0x22, u, v, 2, 2, 2);
+    if dust > 0.20 {
+        c = mix(c, [0.80, 0.70, 0.60], (dust - 0.20) * 0.4);
     }
     c
 }
@@ -592,19 +706,23 @@ fn paint_hide(base: [f64; 3], seed: u64, u: f64, v: f64) -> [f64; 3] {
 /// It tiles because both thread directions have a whole number of cycles
 /// across the tile.
 fn paint_cloth(base: [f64; 3], seed: u64, u: f64, v: f64) -> [f64; 3] {
-    let warp = tile_noise(seed, u, v, 16, 2);
-    let weft = tile_noise(seed ^ 0x11, u, v, 2, 16);
-    let wear = tile_fbm(seed ^ 0x22, u, v, 4, 4, 3);
-    let mut c = scale(base, 1.0 + 0.08 * warp + 0.08 * weft + 0.09 * wear);
-    // Sun fade on the high side, a darker crease on the low side.
-    if wear > 0.42 {
-        c = mix(c, [0.86, 0.80, 0.72], (wear - 0.42) * 0.4);
-    } else if wear < -0.5 {
+    // The weave: threads at eight cycles, which is a thread every four pixels
+    // — fine, but coherent, and the wear below is what carries the structure.
+    let warp = tile_noise(seed, u, v, 8, 2);
+    let weft = tile_noise(seed ^ 0x11, u, v, 2, 8);
+    let wear = tile_fbm(seed ^ 0x22, u, v, 2, 2, 2);
+    let mut c = scale(base, 1.0 + 0.08 * warp + 0.08 * weft + 0.11 * wear);
+    // Sun fade on the high side, a darker crease on the low side: broad
+    // patches, because a garment fades where the sun reached it, not per
+    // pixel.
+    if wear > 0.20 {
+        c = mix(c, [0.86, 0.8, 0.72], (wear - 0.20) * 0.45);
+    } else if wear < -0.35 {
         c = scale(c, 0.84);
     }
     // A scuff: a thin dark line, as a rein or a buckle leaves.
-    let scuff = tile_ridge(seed ^ 0x33, u, v, 5, 5);
-    if scuff > 0.95 {
+    let scuff = tile_ridge(seed ^ 0x33, u, v, 4, 4);
+    if scuff > 0.93 {
         c = scale(c, 0.76);
     }
     c
@@ -664,5 +782,73 @@ mod tests {
     fn a_material_can_be_looked_up_by_name() {
         assert!(material("cap_rock").is_some());
         assert!(material("no_such_material").is_none());
+    }
+
+    /// The structure of a painted material: the share of its tonal variance
+    /// that survives a step back, as a 4×4 box average, pooled over its
+    /// variants — the same computation `check.rs` enforces. An independent
+    /// pixel lattice keeps one sixteenth of its variance at that scale; a
+    /// material painted in strokes and washes keeps most of it.
+    fn structure(grids: &[Vec<f64>]) -> f64 {
+        const K: usize = 4;
+        let mut blocks = Vec::new();
+        let mut lum = Vec::new();
+        for g in grids {
+            lum.extend_from_slice(g);
+            let side = (g.len() as f64).sqrt() as usize;
+            for by in 0..side / K {
+                for bx in 0..side / K {
+                    let mut s = 0.0;
+                    for y in 0..K {
+                        for x in 0..K {
+                            s += g[(by * K + y) * side + bx * K + x];
+                        }
+                    }
+                    blocks.push(s / (K * K) as f64);
+                }
+            }
+        }
+        let lmean = lum.iter().sum::<f64>() / lum.len() as f64;
+        let bmean = blocks.iter().sum::<f64>() / blocks.len() as f64;
+        let total = lum.iter().map(|l| (l - lmean) * (l - lmean)).sum::<f64>() / lum.len() as f64;
+        let bvar = blocks
+            .iter()
+            .map(|b| (b - bmean) * (b - bmean))
+            .sum::<f64>()
+            / blocks.len() as f64;
+        if total > 1e-9 {
+            bvar / total
+        } else {
+            0.0
+        }
+    }
+
+    fn luminance_grid(p: &[u8]) -> Vec<f64> {
+        p.chunks(4)
+            .map(|px| {
+                (0.2126 * px[0] as f64 + 0.7152 * px[1] as f64 + 0.0722 * px[2] as f64) / 255.0
+            })
+            .collect()
+    }
+
+    #[test]
+    fn no_material_is_a_fine_grid() {
+        // Rule 2, measured: every material must carry its structure at the
+        // scale of the block, not at the scale of the texel. The metric is
+        // the one the build enforces (`check.rs`): the share of a material's
+        // tonal variance that survives a step back, pooled over its variants.
+        // An independent pixel lattice scores one sixteenth here, so the
+        // floor is set above the worst a texel grid can score.
+        for m in MATERIALS.iter() {
+            let grids: Vec<Vec<f64>> = (0..VARIANTS)
+                .map(|v| luminance_grid(&paint(m, v)))
+                .collect();
+            let s = structure(&grids);
+            assert!(
+                s >= crate::check::STRUCTURE_FLOOR,
+                "{} scores {s:.3}: a texel grid fails rule 2",
+                m.name
+            );
+        }
     }
 }
