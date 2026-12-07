@@ -662,6 +662,23 @@ or by a test, so it cannot silently rot:
   fourth death. The pictures are `docs/proofs/climate-*.png`; the harness is
   `tools/proofs/climate.sh`.
 
+* **The mesa wears its pale cap, and the proof is a measurement of the
+  render** (**D69**, 2026-12-07). The cap rock was always in the world —
+  `cap_rock` two blocks deep on every mesa top — but the shade model carried
+  every partially-turned face toward the violet, and the cap could not render
+  pale: the ceiling of a white top face under the low sun was (144,123,134),
+  a muddy mid-tone no albedo could lift. The cast shadow now has its own
+  vertex channel; a sunlit face is lit by the sun plus the dust's returned
+  warmth (`FILL_SHARE` 0.55, dimming with the hour), and only the shadow is
+  carried toward the shade. The cap's albedo becomes the concept's own pale
+  sandstone `#e6c08a`. The rendered butte top measures pale bone — mean
+  ≥ (170,128,78), warm R−B ≥ 70, never violet, out-paling the cliff beneath
+  it — pinned by a test that samples the PNG, and the vision read of the
+  fresh frames reports "a clearly pale, sandy, bone-gold cap… visually
+  distinct from the red and orange strata beneath" with the shadows still
+  violet. **454 tests**, clippy/fmt/release/wasm clean, the atlas at 136
+  checks 0 failures, and 16 of 16 proofs green against this build.
+
 ---
 
 ## 8. Phased plan
@@ -1150,6 +1167,71 @@ This spec is ready to be built when:
 ## 12. Decisions log
 
 Each decision is atomic: when, what, why, and what was rejected.
+
+**D69 — 2026-12-07 — A sunlit face is filled with the dust's warmth, not
+carried toward the shade: the cast shadow has its own channel, and the
+mesa's cap rock can finally render pale.**
+
+Rulebook W2 asks for every mesa to wear a pale, bone-coloured cap rock. The
+generator has always laid it — `cap_rock` two blocks deep on every
+`MesaTop`, pinned by `a_mesa_top_is_flat_and_wears_cap_rock` — and the
+dedicated unbanded material existed, but the *render* could never show it,
+and the reason was the light, not the paint. D66's carry weighed the violet
+mix by the sun the fragment is missing (`1 - sun`), which conflates two
+different states: the face's **turn** toward the sun, and whether the sun
+**reaches** it at all. A face at sixty degrees from a low sun is still
+sunlit — in the 09 synthesis and in any desert, such a face is filled with
+the warmth the air and the ground return, not tinted violet. Under the old
+model the ceiling of a pure-white top face under the game's low sun was
+(144,123,134) — a muddy mid-tone — and no pale albedo could render pale.
+The cap's own albedo compounded it: `#d8b98a` sat within one RGB unit of
+`desert_sand`'s `#d9b48a`, so even rendered, the cap could never read apart
+from the plain it stands on.
+
+The fix is two parts. First, the mesher bakes the sun's reach as its own
+channel: a tenth vertex float, 1 where the sun cannot reach the corner and
+0 where it does — the corner's own sunlit voxel-traversal result, not the
+face's turn — interpolated independently across a shadow edge, so the edge
+blends from the fill's warm to the shade's violet instead of snapping. The
+shared shader lights a fragment in shadow with the shade's own violet — the
+carry is now `SHADE_MIX × shadow`, D66's colour unchanged — and in sun with
+the sun **plus** `palette.fill` for the turn it is missing: the sun's own
+warmth returned by the dust at `FILL_SHARE = 0.55`, dimmed by the hour
+(`0.2 + 0.8 × light`) so night stays night. The rule is written three times
+— the Rust `shade()`, the WebGL2 GLSL mirror, the preview's
+`face_light`/`face_mix` — so the backends cannot drift. Second, the cap
+rock's albedo becomes the concept palette's own pale sandstone `#e6c08a`
+(palette-report.json: intended `#e6c08a`, measured `#e4c28b` across 16% of
+the strata-mesa render).
+
+Measured: the terrain preview's butte top now reads pale bone —
+`the_mesa_tops_read_as_pale_cap_rock` samples the rendered cap and pins a
+mean ≥ (170,128,78), warm R−B ≥ 70, green above blue (never violet),
+saturation ≤ 0.55, and out-paling the sunlit canyon-red cliff under it in
+every channel; in the shader the cap under the low sun is (190,148,92),
+pale and warm and the palest surface on the butte
+(`the_mesa_cap_reads_pale_bone_under_the_low_sun`). The vision read of the
+fresh preview reports "a clearly pale, sandy, bone-gold cap across its top,
+visually distinct from the red and orange strata beneath", with the cast
+shadow still "dark navy-purple to violet". The daynight frames lift with
+the fill: the noon mean is (140.7,123.9,91.9) where D67's was
+(119,104,90), and midnight (78.5,66.6,48.3) is still darker. The suite is
+green against this build: **454 tests**, clippy and fmt and release and
+wasm clean, the atlas at **136 checks, 0 failures**, and **16 of 16 proofs**
+(15 from the suite run; daynight from a clean re-run after a parallel proof
+run held its ports).
+
+Rejected: raising the game's sun (a higher raw y) to brighten top faces —
+it moves every in-game shadow and the D61 day-night relation at once, and
+the fill achieves the same lift on the faces that need it without touching
+the sun. Keeping D66's carry and only raising the cap's albedo — the old
+ceiling (144,123,134) is below the output of any pale albedo; the mud was
+in the light. Applying the fill to shadowed faces — a shadow is a colour
+(D66), and a carry weighed by turn alone would dissolve cast shadows into
+warm murk; the shadow channel keeps the two states apart, which is the
+whole point. A second, cooler fill for the sky's bounce from above — one
+dusty warm fill carries the read, and a second fill is a second knob to
+tune against the concept rather than a closer match to it.
 
 **D67 — 2026-12-07 — The sky is not a flat wash: a vertical gradient carries
 the approved teal zenith toward the dusty-gold horizon band, and the distance
