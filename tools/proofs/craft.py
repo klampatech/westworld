@@ -130,6 +130,29 @@ def wait_ready(page, timeout=60.0):
     raise AssertionError(f"the page never booted; last state: {hud_state(page)}")
 
 
+def settle(page, timeout=20.0):
+    """Wait for the streamer to finish delivering the chunks around the body.
+
+    A teleport starts an asynchronous fetch, and a scan that reads the held
+    chunks before they arrive reads air: a fixed sleep after a teleport raced
+    this in CI, and the walk came back empty on a loaded machine. Wait until
+    nothing is in flight and the held set has stopped growing.
+    """
+    # A moment of grace first: right after a teleport the streamer has not
+    # asked for the new chunks yet, and "nothing in flight" then means "not
+    # asked", not "arrived".
+    time.sleep(0.4)
+    deadline = time.time() + timeout
+    last = (-1, -1)
+    while time.time() < deadline:
+        s = hud_state(page)
+        now = (s.get("chunks", 0), s.get("meshed", 0))
+        if s.get("in_flight", 1) == 0 and now == last:
+            return
+        last = now
+        time.sleep(0.2)
+
+
 def pack(port, client):
     return get(f"http://localhost:{port}/survival?client={client}")["pack"]
 
@@ -183,7 +206,7 @@ def find_hardpan(page, spawn, radius=96, step=24):
                 "([x, y, z]) => window.__westworld.teleport(x, y, z)",
                 [x0 + dx + 0.5, 80.0, z0 + dz + 0.5],
             )
-            time.sleep(1.2)
+            settle(page)
             found = page.evaluate(
                 """([px, py, pz]) => {
                     const out = [];
@@ -201,7 +224,7 @@ def find_hardpan(page, spawn, radius=96, step=24):
                     "([x, y, z]) => window.__westworld.teleport(x, y, z)",
                     [spawn[0], 80.0, spawn[2]],
                 )
-                time.sleep(1.0)
+                settle(page)
                 return found[0]
     return None
 
