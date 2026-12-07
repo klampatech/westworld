@@ -1582,6 +1582,80 @@ as the implementation (a PNG cannot be tested, diffed or resized, and the
 game is 3D in a browser at any resolution); letting a mock's colours bypass
 the palette (the rulebook is the point).
 
+**D81 — 2026-12-07 — The character treatment is three rendered candidates,
+measured; the render decides, and the choice between them is a human's.**
+
+Concept render 07 asked explicitly for "NOT a square-headed Minecraft
+character" and got one anyway — the model does not obey a negative about the
+thing it does best. So the treatment cannot be argued about; it has to be
+**rendered**. Three candidates, one scene, one camera, one sun: **(A)** a
+voxelised minifig (cubes only, Minecraft's own 1:4 head-to-silhouette),
+**(B)** a non-voxel rigged figure (human 1:7.5, smooth surfaces, a skinned
+glTF), **(C)** a stylised low-poly figure (natural 1:6.7, faceted,
+simplified). The number that decides is the **head-to-silhouette ratio**,
+read off the render's own geometry rather than off an impression: **A
+0.227, B 0.123, C 0.138**. The spread is the point — a tenth of a ratio is
+the distance between a person and a toy.
+
+The pipeline matters as much as the picture. `tools/props/character-prototype.py`
+builds all three **from source** and renders them headless and reproducibly
+anywhere Blender runs — which is the script the asset pipeline's first real
+script is supposed to be (D76), and it proves **D21's requirement 2** rather
+than asserting it: the script remeshes the rigged figure to blocks (176
+verts, 364 tris at a 0.06 m voxel) and exports that as glTF, so a non-voxel
+treatment is demonstrably consumable by the voxel pipeline.
+
+What this settles: the minifig is **out**, on evidence — its own ratio is
+0.227 and the concept render already proved the model will not hand back a
+non-minifig when asked. What it does **not** settle: which of B and C the
+country wants. That is a human's call, and the three renders are the
+instrument of it.
+
+The lesson the first pass taught, recorded in the script so it is not
+relearned: **the render is the instrument, so the render has to be right.**
+Three things were wrong. Blender's cone puts `radius1` at the **bottom**, so
+every limb was tapered backwards (thick at the knee, thin at the hip) and
+read as a sausage. Abutting body parts left two coincident rings that
+z-fought into a dark seam down the chest. And `matrix_world` is stale until a
+depsgraph update — which had made the first measurement itself wrong (0.229
+reported for a figure whose ratio is 0.227 by construction). **A decision
+read off a stale number is not a decision.**
+
+**D82 — 2026-12-07 — The type system: the sign painter, the letterpress, and
+the workman's readout.**
+
+The client draws **no text on the canvas** — every glyph in the game is DOM
+(`#title`, `#inventory`, `#note`, `#hotbar`, `#craftbar`, `#status`,
+`#debug`) — so a typeface is a webfont and nothing else. That makes the type
+decision cheap to make and cheap to change, which is worth knowing before
+committing to it.
+
+Three faces, three jobs, and the job is what picks the face:
+
+- **Rye** (OFL) — the **sign painter's** face: the title screen and painted
+  signage. A wood-type western display. It **ships now**, as a 22 KB
+  Latin-only subset woff2 inlined as a data URI: the server serves assets by
+  *explicit route* (`/atlas.png`, `/models/horse.json`, …), so a font file
+  would mean a new route and a new handler for one file, and one file is not
+  worth a route.
+- **IM Fell English** and **IM Fell English SC** (OFL) — the **letterpress**:
+  the postings on the board, deeds, newspapers, wanted posters. A
+  seventeenth-century English type revival, which is what an 1870s broadside
+  actually is. It ships **with the surfaces that use it** (Phase 1c's board),
+  not before — a font with no home is dead weight, and the title screen is
+  the only surface with a home today.
+- **The HUD stays monospace.** A readout is not a document. The hotbar, the
+  status line and the debug panel are a workman's tool and they keep the
+  workman's face.
+
+Rejected: Minecraft's own font (not ours, and not OFL); one face for
+everything (the sign painter and the letterpress are different trades, and
+no single face is both a painted sign and a printed notice); a CDN font (the
+game runs offline, and a runtime third-party fetch is a dependency the
+country does not owe anyone). The specimen is
+`concept-art/characters/type-specimen.png` — a **render**, per D78's rule:
+the specimen is the reference and the shipped screen is built from the spec.
+
 **D69 — 2026-12-07 — A sunlit face is filled with the dust's warmth, not
 carried toward the shade: the cast shadow has its own channel, and the
 mesa's cap rock can finally render pale.**

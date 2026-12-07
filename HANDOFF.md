@@ -3,6 +3,61 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+## 2026-12-07 — The character treatment, measured and rendered; and a type
+## system with a sign painter, a letterpress and a workman's readout (D81–D82)
+
+- **What landed.** Two decisions (**D81**, **D82** — the next free D-number
+  is now **D83**) and the first real script of the 3D asset pipeline.
+  **`tools/props/character-prototype.py`** builds three character candidates
+  **from source** and renders them headless and reproducibly:
+  **A** a voxelised minifig (cubes only), **B** a non-voxel rigged figure
+  (skinned glTF), **C** a stylised low-poly figure. It also **proves D21's
+  requirement 2** rather than asserting it — the rigged figure is remeshed
+  to **blocks** (176 verts, 364 tris at a 0.06 m voxel) and exported as
+  glTF, so a non-voxel treatment is demonstrably consumable by the voxel
+  pipeline. Four renders are in `concept-art/characters/`: the three
+  candidates, a side-by-side comparison sheet, and the type specimen. On the
+  type side, `assets/web/index.html` now embeds **Rye** (the sign painter's
+  face) as a 22 KB Latin-only subset woff2 inlined as a data URI, and sets
+  it on the title screen and the section headings.
+
+- **How it was verified.** The three figures were rendered on the MacBook
+  with Blender 5.3.0 in `--background --factory-startup` mode and **looked
+  at**, not just produced: three passes were needed before the renders were
+  fit to judge. The measurements the decision rests on are **printed by the
+  script** from the geometry it just built — head-to-silhouette ratio **A
+  0.227, B 0.123, C 0.138** — and they are reproducible by re-running the
+  script, which is the point of a script rather than a screenshot. Three
+  defects were found by looking and fixed in the script, each recorded there
+  so it is not relearned: **Blender's cone puts `radius1` at the BOTTOM**,
+  so every limb was tapered backwards and read as a sausage; abutting body
+  parts left coincident rings that z-fought into a dark seam down the chest;
+  and **`matrix_world` is stale until a depsgraph update**, which had made
+  the first measurement itself wrong. `cargo fmt --all -- --check` is
+  **clean**; the diff contains **no `.rs` file** — one Python script, one
+  HTML file, the renders and the documentation — so the build, the test
+  suite and clippy cannot be affected by it, and this branch's CI run is
+  the test run.
+
+- **What it settles, and what it does not.** The **minifig is out**, on
+  evidence: its ratio is 0.227 and concept render 07 already proved the
+  image model will not hand back a non-minifig when asked. Which of **B** and
+  **C** the country wants is **not** settled here — that is Kyle's call, and
+  the three renders are the instrument of it. `_AWAITING_KYLE_`: which
+  treatment (B or C) becomes the shipped character, and therefore which of
+  the two pipelines the rest of the cast follows.
+
+- **What is still open.** The **score** is not done: the MiniMax Music API
+  was retired for non-paying accounts (HTTP 410, "no longer available to
+  new users", 2026-08-20), so the open-source route is being used instead
+  — `facebook/musicgen-small` on m5's CPU, in
+  `~/.hermes/scripts/westworld-score.sh`. The install chain is the hard
+  part: `audiocraft` pins `torchaudio<2.1.2`, which predates Python 3.13
+  wheels, so the pin is a resolver complaint rather than a runtime one and
+  the missing pieces are installed individually. **PR #15** (the D70–D78
+  scope expansion) is still green and still waiting on the W2 merge order;
+  this branch stacks on it.
+
 ## 2026-12-07 — The strata are no longer a layer cake: the cliff faces are
 ## tilted-and-eroded geology, and the preview tells the truth about them
 ## (D79, W3)
