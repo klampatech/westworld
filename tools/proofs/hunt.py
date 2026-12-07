@@ -271,10 +271,17 @@ def main() -> int:
             failures.append(f"the swing left no meat: {after['survival']['pack']}")
 
         # The meal: eating takes the meat out and puts the hunger bar back.
-        # The bar is run down first, so the meal is measurably a meal.
+        # The bar is run down first, so the meal is measurably a meal. The
+        # eat is a round trip to the server, and a fixed sleep here raced it
+        # in CI: the meal is polled for, up to four seconds, not slept for.
         page.keyboard.press("KeyF")
-        time.sleep(0.6)
         after_eat = hud_state(page)
+        deadline = time.time() + 4.0
+        while time.time() < deadline:
+            if not after_eat["survival"]["pack"] or after_eat.get("eat_refusal"):
+                break
+            time.sleep(0.2)
+            after_eat = hud_state(page)
         report["stages"]["meal"] = {
             "pack": after_eat["survival"]["pack"],
             "hunger": after_eat["survival"]["hunger"],

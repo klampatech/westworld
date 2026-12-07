@@ -140,14 +140,18 @@ def settle(page, timeout=20.0):
     """
     # A moment of grace first: right after a teleport the streamer has not
     # asked for the new chunks yet, and "nothing in flight" then means "not
-    # asked", not "arrived".
+    # asked", not "arrived". And the body is still falling from the teleport
+    # height, so the wait also asks for the body to have landed — by then the
+    # streamer has seen the new place and asked for what is around it.
     time.sleep(0.4)
     deadline = time.time() + timeout
-    last = (-1, -1)
+    last = (-1, -1, None)
     while time.time() < deadline:
         s = hud_state(page)
-        now = (s.get("chunks", 0), s.get("meshed", 0))
-        if s.get("in_flight", 1) == 0 and now == last:
+        pos = s.get("position")
+        landed = pos is not None and last[2] is not None and abs(pos[1] - last[2]) < 0.05
+        now = (s.get("chunks", 0), s.get("meshed", 0), pos[1] if pos else None)
+        if s.get("in_flight", 1) == 0 and landed and now[:2] == last[:2]:
             return
         last = now
         time.sleep(0.2)
@@ -190,6 +194,22 @@ def scan(page, px, py, pz, radius=40):
     )
 
 
+def scan_hardpan(page, px, py, pz):
+    """One read of the held chunks for a hardpan cell (block 7) in the window."""
+    return page.evaluate(
+        """([px, py, pz]) => {
+            const out = [];
+            for (let x = Math.floor(px) - 8; x <= Math.floor(px) + 8; x++)
+              for (let z = Math.floor(pz) - 8; z <= Math.floor(pz) + 8; z++)
+                for (let y = Math.floor(py) - 8; y <= Math.floor(py) + 4; y++) {
+                  if (window.__westworld.block_at(x, y, z) === 7) out.push([x, y, z]);
+                }
+            return out;
+        }""",
+        [px, py, pz],
+    )
+
+
 def find_hardpan(page, spawn, radius=96, step=24):
     """Walk the body out to the alkali hardpan and bring a cell back.
 
@@ -207,18 +227,14 @@ def find_hardpan(page, spawn, radius=96, step=24):
                 [x0 + dx + 0.5, 80.0, z0 + dz + 0.5],
             )
             settle(page)
-            found = page.evaluate(
-                """([px, py, pz]) => {
-                    const out = [];
-                    for (let x = Math.floor(px) - 8; x <= Math.floor(px) + 8; x++)
-                      for (let z = Math.floor(pz) - 8; z <= Math.floor(pz) + 8; z++)
-                        for (let y = Math.floor(py) - 8; y <= Math.floor(py) + 4; y++) {
-                          if (window.__westworld.block_at(x, y, z) === 7) out.push([x, y, z]);
-                        }
-                    return out;
-                }""",
-                [x0 + dx + 0.5, 70.0, z0 + dz + 0.5],
-            )
+            # The scan reads the chunks the client holds, and a late chunk is
+            # a miss: scan, and if the window answers with nothing at all,
+            # give the streamer a moment and scan again before walking on.
+            found = scan_hardpan(page, x0 + dx + 0.5, 70.0, z0 + dz + 0.5)
+            if not found:
+                time.sleep(0.8)
+                settle(page)
+                found = scan_hardpan(page, x0 + dx + 0.5, 70.0, z0 + dz + 0.5)
             if found:
                 page.evaluate(
                     "([x, y, z]) => window.__westworld.teleport(x, y, z)",
