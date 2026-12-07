@@ -175,6 +175,15 @@ def main() -> int:
         report["break"] = played_prefix(a, "break_")
         if report["break"] < 1:
             failures.append("breaking a block played no break sound")
+        # The break sound is made at the block it touched (D65), so it goes
+        # through the panner: a headless browser has no ears, so the proof is
+        # the record — it was played positionally, and the pan is a real one.
+        report["panned_after_break"] = a.get("panned", 0)
+        if report["panned_after_break"] < 1:
+            failures.append("the break sound was not played through the panner")
+        last_pan = a.get("last_pan")
+        if last_pan is None or not (-1.0 <= last_pan <= 1.0):
+            failures.append(f"the last pan was {last_pan}, outside -1..1")
         page.evaluate("() => window.__westworld.edit_at_crosshair(true)")
         time.sleep(0.8)
         a = audio(page)

@@ -17,7 +17,7 @@ use js_sys::{ArrayBuffer, Uint8Array};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::JsValue;
 use wasm_bindgen_futures::JsFuture;
-use web_sys::{AudioBuffer, AudioBufferSourceNode, AudioContext, GainNode};
+use web_sys::{AudioBuffer, AudioBufferSourceNode, AudioContext, GainNode, StereoPannerNode};
 
 use crate::net::{fetch_bytes, fetch_text};
 
@@ -33,6 +33,11 @@ pub struct Audio {
     played: RefCell<HashMap<String, u32>>,
     /// The last sound started, and what it was for.
     last: RefCell<String>,
+    /// How many positional one-shots have been started, and the pan the last
+    /// one was given. A headless browser has no ears, so the proof of
+    /// positioning is this record, not a listening test.
+    panned: Cell<u32>,
+    last_pan: Cell<f32>,
     volume: Cell<f32>,
     /// How many sounds the manifest named and how many decoded. A sound
     /// that failed to decode is a silent game with no error, which is the
@@ -54,6 +59,8 @@ impl Audio {
             beds: RefCell::new(HashMap::new()),
             played: RefCell::new(HashMap::new()),
             last: RefCell::new(String::new()),
+            panned: Cell::new(0),
+            last_pan: Cell::new(0.0),
             volume: Cell::new(0.8),
             expected: Cell::new(0),
         })
@@ -124,6 +131,45 @@ impl Audio {
             .borrow_mut()
             .entry(name.to_string())
             .or_insert(0) += 1;
+        *self.last.borrow_mut() = name.to_string();
+        true
+    }
+
+    /// Play a one-shot at a place in the world (D65): the same path as
+    /// `play`, but through a stereo panner, so a sound made at a block or a
+    /// horse sits to the side it is actually on. The gain and the pan are
+    /// decided by `sound_plan::position_of`, a pure function; this only
+    /// builds the nodes. `pan` is -1 the left ear to +1 the right.
+    pub fn play_panned(&self, name: &str, gain: f32, pan: f32) -> bool {
+        let Some(buffer) = self.buffers.borrow().get(name).cloned() else {
+            return false;
+        };
+        let Ok(source) = self.context.create_buffer_source() else {
+            return false;
+        };
+        let Ok(node) = self.context.create_gain() else {
+            return false;
+        };
+        let Ok(panner) = self.context.create_stereo_panner() else {
+            return false;
+        };
+        source.set_buffer(Some(&buffer));
+        node.gain().set_value(gain);
+        panner.pan().set_value(pan.clamp(-1.0, 1.0));
+        if source.connect_with_audio_node(&node).is_err()
+            || node.connect_with_audio_node(&panner).is_err()
+            || panner.connect_with_audio_node(&self.master).is_err()
+            || source.start().is_err()
+        {
+            return false;
+        }
+        *self
+            .played
+            .borrow_mut()
+            .entry(name.to_string())
+            .or_insert(0) += 1;
+        self.panned.set(self.panned.get() + 1);
+        self.last_pan.set(pan);
         *self.last.borrow_mut() = name.to_string();
         true
     }
@@ -202,6 +248,11 @@ impl Audio {
             "expected": self.expected.get(),
             "played": counts,
             "beds": beds.keys().cloned().collect::<Vec<_>>(),
+            // The positioning record (D65): how many one-shots went through
+            // the panner, and the pan the last one was given. tools/proofs/
+            // audio.py measures this; a headless browser has no ears.
+            "panned": self.panned.get(),
+            "last_pan": self.last_pan.get(),
             // The level each running bed is at, read back from the page's
             // own graph: the proof measures the wind and the town without
             // trusting the client's word for what it planned. Keyed by name,

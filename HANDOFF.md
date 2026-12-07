@@ -4,6 +4,68 @@ Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
 
+## 2026-12-06 — Positional audio: a sound made at a place is heard from there (D65)
+
+- **What landed.** PR #9 merged (`b3a4dff`), and this branch does the ONE
+  task the 2026-12-06 entry named: **positional audio**, on the split the
+  handoff set — the placement is a decision, and decisions are pure functions
+  tested natively; the WebAudio graph only builds nodes.
+
+  - `sound_plan.rs` gains `position_of(eye, yaw, pos)`: the listener's
+    distance and side reading of a one-shot, in the camera's own convention
+    (yaw 0 looks along -z, +x to the right, positive yaw turns left), so the
+    world turns with the head. `None` past `POSITION_FAR = 24` blocks — the
+    sound is not played at all; else a gain scale (full inside
+    `POSITION_NEAR = 2`, quadratic between, the town bed's own shape) and a
+    stereo pan (soft knee at `PAN_RADIUS = 6`, clamped).
+  - `audio.rs` gains `play_panned(name, gain, pan)` — the same path as
+    `play`, through a `StereoPannerNode` — and the stats now carry `panned`
+    and `last_pan`, because a headless browser has no ears and the proof of
+    positioning is the record of what was played, not a listening test.
+  - The call sites that matter: block edits play at the block they touched
+    (both the frame-loop path and `edit_at_crosshair`), and the mount whinny
+    plays at the horse. The beds stay mono (the wind's gain follows the
+    altitude, the town's the distance — placement where it matters already),
+    and the player's own footsteps stay centred: your own feet are where your
+    head is. All three rejections are in D65.
+
+- **What was verified, and how.** Three new native tests in `sound_plan`
+  (full near and gone past the far edge; centred ahead and panned to the
+  side; the world-turns-with-the-head case). `cargo test --workspace` —
+  **444 tests, 0 failures**. `cargo clippy --workspace --all-targets -D
+  warnings` and `cargo fmt --all -- --check` — clean. Proofs, each on its own
+  port: **audio** green with the new assertion — `panned_after_break: 1`,
+  pan inside -1..1, `console_errors: []`; **mouse, edits, horse, hunt,
+  players, town, npc, predict, no-offline, survival, well, climate, craft,
+  daynight, loop — all exit 0**. Two hiccups, both environmental and both
+  re-run green: `loop.sh`'s gallop speed flaked once under load (5.68 vs the
+  6.0 floor; green on re-run at 6.57, and the change touches no movement —
+  hoofbeats are still mono `play`), and daynight refused to run until stale
+  servers from an earlier session were killed off port 8340.
+
+- **What is NOT verified.** Ears. No human has *heard* the pan: the proof
+  measures that a break went through the panner with a real pan value, not
+  that it sounds right. The pan is a stereo image with no elevation cue and
+  no front/back cue (D65's rejected HRTF reading) — a sound dead ahead and a
+  sound dead behind both pan to zero; only the distance curve tells them
+  apart. Whether that reads as "the whinny was over there" is a human
+  question, and it joins the playtest pass still owed from the UI entry.
+
+- **What was deliberately not done.** No positional hoofbeats, no positional
+  NPC or other-player sounds: the engine does not yet play sounds *from*
+  other bodies at all (only the player's own actions and the mount whinny
+  make sound), and inventing the broadcast first would be a second unit of
+  work, not this one. No listener tracking or Doppler — D65 rejects them for
+  Phase 0. The regenerated proof pictures stay uncommitted, as before.
+
+- **The ONE next task.** Open the PR for this branch and get CI green, as
+  with PR #9. After that, the next task the log names is the **human
+  playtest pass** — the UI, the render against reading 09, and now the pan —
+  because it is the one verification no headless proof can do; failing that,
+  the next feature unit is sounds from other bodies (an NPC's footstep, a
+  neighbour's edit), which needs the server to publish them first.
+
+
 ## 2026-12-06 — The UI entry above overstated itself: the page's JS was broken, and CI caught it
 
 - **What landed.** PR #9's CI failed on `tools/proofs/mouse.sh` — "the click
