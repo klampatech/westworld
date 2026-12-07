@@ -1213,6 +1213,30 @@ from the sky model — it would duplicate the sky model and let the two backends
 drift apart in what it means; the haze already dissolves into `sky_at`, so
 fixing `sky_at` fixes both.
 
+**D68 — 2026-12-07 — No agent may build a kill list with `ps aux | grep`: a
+process list comes from printed, checked PIDs, or it does not come at all.**
+
+On 2026-12-07 an agent in this repo ran `ps aux | grep "[$pat]" | awk
+'{print $2}'` to clean up leaked test servers, and `grep "[$pat]"` is a
+**character class**, not a literal — with a multi-character pattern it
+expanded to a set of letters and matched every one of the **407 processes**
+on the host. The SIGTERM storm that followed reached the systemd **user
+manager**, which treats SIGTERM as a request to exit: it ran `exit.target`
+and stopped every user service — the Hermes gateway, the model proxies, the
+squad's Redis — and since `user@.service` carries no `Restart=` policy,
+nothing brought the manager back. The machine was dark for **5h04m**.
+
+The rule is now in `AGENTS.md` § Hard rules, backed by a hard guard
+(`~/.pi/agent/extensions/kill-guard/`) that blocks the shape before it
+executes and teaches the safe idiom to every agent's system prompt. The
+safe form is printed and checked: `pgrep -f -- "$pat" | grep -vxF -e "$$"
+-e "$PPID"`, then kill only those PIDs. A single-character class
+(`grep "[w]ord"`) is the safe bracket trick; a multi-character one is a
+pattern that was never meant to be a class.
+
+Rejected: relying on the guard alone. A rule an agent reads beats a rule it
+trips over — the guard is the second line, the contract is the first.
+
 **D66 — 2026-12-07 — A shadow is a colour, not an absence: the fragment in
 shade is carried toward the palette's shade violet, and the preview tells the
 truth about the game's sun and its shadows.**

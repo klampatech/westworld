@@ -57,6 +57,18 @@ to hit, not results you inherited.
   `specialists-browser`, and `specialists-web` are *candidate* sources for
   reuse, not things to lift wholesale. Verify the API surface before you
   build on it.
+- **Never build a kill list with `ps aux | grep`.** On 2026-12-07 an agent
+  running `ps aux | grep "[$pat]" | awk '{print $2}'` to clean up leaked test
+  servers took down the whole host: `grep "[$pat]"` is a **character class**,
+  not a literal, so with a multi-character pattern it matched every one of the
+  407 processes on the box and SIGTERM'd all of them — including the systemd
+  user manager, which tore down every user service and left the machine dark
+  for five hours. Use `pgrep -f -- "$pat" | grep -vxF -e "$$" -e "$PPID"` and
+  kill only PIDs you have printed and checked, or `pkill -f` with a plain
+  literal pattern. A single-character class (`grep "[w]ord"`) is safe; a
+  multi-character one is not. Never `pkill -u`, never `kill -1`. A hard guard
+  blocks the dangerous shapes in `~/.pi/agent/extensions/kill-guard/` — but a
+  rule you read beats a rule you trip over.
 - **Never claim a milestone is done without a human having run the thing.**
   "Compiles" is not "works". "Tests pass" is not "fun".
 - **Assets are generated, not painted.** Textures, models and audio are

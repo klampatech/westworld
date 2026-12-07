@@ -91,6 +91,45 @@ where the build actually is.
   (UI, render against 09, the pan) — Kyle's, not attempted here.
 
 
+## 2026-12-07 — An agent's kill list took the host down: the rule is now in
+## the contract (D68)
+
+- **What landed.** A hard rule in `AGENTS.md` § Hard rules, and a decision
+  (**D68**) in `docs/SPEC.md` § 12. No agent may build a kill list with
+  `ps aux | grep`. On 2026-12-07 an agent in this repo ran
+  `ps aux | grep "[$pat]" | awk '{print $2}'` to clean up leaked test
+  servers. `grep "[$pat]"` is a **character class**, not a literal — with a
+  multi-character pattern it expanded to a set of letters and matched every
+  one of the **407 processes** on the host. The SIGTERM storm reached the
+  systemd **user manager**, which treats SIGTERM as a request to exit: it
+  ran `exit.target`, stopped every user service — the Hermes gateway, the
+  model proxies, the squad's Redis — and because `user@.service` carries no
+  `Restart=` policy, nothing brought the manager back. **5h04m** of silence.
+
+- **How it was verified.** The shape is blocked before it runs, not
+  afterwards: a guard in `~/.pi/agent/extensions/kill-guard/` blocks it at
+  `tool_call` for every pi agent on the box (27/27 unit cases; a live agent
+  was blocked and then self-corrected to `pgrep -af --`), and the Hermes
+  approval engine has a matching hardline for the session wipe
+  (`pkill -u kyle` / `killall -u kyle`) plus an approval-tier rule for a
+  process list built from a bracket class (20/20 behaviour checks).
+
+- **What is NOT verified.** Nothing in this repo's build changed — this is a
+  docs-only PR, and no game code was touched, so there is no test run to
+  report. The rule is a contract, not a mechanism: it changes what an agent
+  is *told*, and the guard is what changes what it can *do*.
+
+- **Deliberately not done.** No guard was added to this repo's own tooling.
+  The kill-guard lives on the host, in the pi extension every agent loads,
+  and in the Hermes approval engine — one guard, shared, rather than a second
+  copy per repo.
+
+- **Rule status.** Rule 4 is untouched. This is about how agents work, not
+  about what the game is.
+
+- **ONE next task.** Unchanged by this PR — the atmosphere unit (D67) landed
+  in PR #12 while this PR was open; the next unit is the next session's call.
+
 ## 2026-12-07 — A shadow is a colour, not an absence: violet shadows (D66),
 ## and the preview tells the truth about the game's light
 
