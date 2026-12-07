@@ -89,26 +89,51 @@ impl Palette {
 const GLOW_SHARPNESS: f32 = 4.0;
 const DISC_SHARPNESS: f32 = 64.0;
 
-/// The colour of the sky at a given angular distance from the sun.
+/// How the sky's warmth is distributed with height (D67). `elev` is the sine
+/// of the view ray's elevation — 1 at the zenith, 0 at the horizon — and the
+/// warm band is the complement of that, raised to this power. Measured off the
+/// 09 synthesis: the cyan holds from the zenith through the middle sky, and
+/// the dusty gold sits on the horizon as a band, not a wash over the whole
+/// dome. The power keeps the band in the lower sky — a straight ramp would
+/// warm the middle sky too and lose the cyan overhead.
+const HORIZON_BAND_EXP: f32 = 2.5;
+
+/// How warm the sky is at a given ray elevation: 0 at the zenith (the approved
+/// teal), 1 at the horizon (the dusty gold). The vertical gradient the 09
+/// synthesis's sky has and a flat wash does not — the far country dissolves
+/// into this band, so the horizon is warm on the sun's side and away from it
+/// alike, which is what stops the sky reading as a flat clear blue.
+pub fn horizon_band(elev: f32) -> f32 {
+    let h = 1.0 - elev.clamp(0.0, 1.0);
+    h.powf(HORIZON_BAND_EXP)
+}
+
+/// The colour of the sky at a given angular distance from the sun and ray
+/// elevation.
 ///
-/// The sky is the approved teal (D25), washed toward the sun: gold at a
-/// moderate angle, warming to the sun's own white at the disc. This is the
-/// 09 synthesis's sky — a teal base with a warm glow around the sun — written
-/// once, so the two backends cannot drift apart in what it means. `sun_dot` is
-/// the cosine of the angle between the view ray and the sun, in `0..=1`.
-pub fn sky_at(sun_dot: f32, palette: &Palette) -> [f32; 3] {
+/// The sky is the approved teal (D25) with two washes on top of it, measured
+/// off the 09 synthesis: a *vertical* gradient that warms from the teal zenith
+/// toward the dusty-gold horizon band (D67), and the *sun's* wash — gold at a
+/// moderate angle, warming to the sun's own white at the disc. `sun_dot` is
+/// the cosine of the angle between the view ray and the sun, in `0..=1`;
+/// `elev` is the sine of the ray's elevation, 1 at the zenith and 0 at the
+/// horizon.
+pub fn sky_at(sun_dot: f32, elev: f32, palette: &Palette) -> [f32; 3] {
     let d = sun_dot.clamp(0.0, 1.0);
+    let band = horizon_band(elev);
     // The wash fades with angular distance: gold reaches well up the sky, the
     // white is a tight disc.
     let glow = d.powf(GLOW_SHARPNESS);
     let disc = d.powf(DISC_SHARPNESS);
     let mut out = [0.0f32; 3];
-    // The wash's own colour: gold at a moderate angle, warming to the
-    // sun's white at the disc. The sky is the teal, washed toward that
-    // colour by the glow.
     for (i, &sky) in palette.sky.iter().enumerate() {
+        // The vertical gradient: teal at the zenith, washed toward the dusty
+        // gold as the ray falls toward the horizon.
+        let base = sky + (palette.horizon[i] - sky) * band;
+        // The sun's wash on top: gold at a moderate angle, the sun's own white
+        // at the disc.
         let wash = palette.horizon[i] + (palette.sun[i] - palette.horizon[i]) * disc;
-        out[i] = sky + (wash - sky) * glow;
+        out[i] = base + (wash - base) * glow;
     }
     out
 }
@@ -183,18 +208,19 @@ pub const SHADE_MIX: f32 = 0.6;
 /// This is the shader, written in Rust so that the software backend and the
 /// GLSL cannot drift apart in what they *mean* — and so the arithmetic can
 /// be tested without a GPU. The wash the distance dissolves into is the sky at
-/// the fragment's own angular distance from the sun (`sun_dot`), so the far
-/// country goes gold toward the sun and teal away from it, the way the 09
-/// synthesis does.
+/// the fragment's own angle from the sun (`sun_dot`) and elevation (`elev`),
+/// so the far country dissolves into the warm horizon band — gold toward the
+/// sun, the dusty gold away from it — the way the 09 synthesis does.
 pub fn shade(
     tex: [f32; 3],
     sun: f32,
     ambient: f32,
     haze: f32,
     sun_dot: f32,
+    elev: f32,
     palette: &Palette,
 ) -> [f32; 3] {
-    let sky = sky_at(sun_dot, palette);
+    let sky = sky_at(sun_dot, elev, palette);
     let ambient = 0.35 + 0.65 * ambient.clamp(0.0, 1.0);
     // The shadow's own colour, weighed by how much of the sun the fragment is
     // missing: a face turned from the sun, or a face the sun cannot reach.
@@ -275,11 +301,11 @@ mod tests {
         // but on the canyon's own red, the old `tex × shade` was dark brick
         // (a darkened copy of the lit colour), and the mix is what makes the
         // shadow plum.
-        let white = shade([1.0, 1.0, 1.0], 0.0, 1.0, 0.0, 0.0, &p);
+        let white = shade([1.0, 1.0, 1.0], 0.0, 1.0, 0.0, 0.0, 0.0, &p);
         assert!((white[0] - p.shade[0]).abs() < 1e-6);
         assert!((white[2] - p.shade[2]).abs() < 1e-6);
         let red = [0.71, 0.31, 0.17]; // the approved canyon red's family
-        let c = shade(red, 0.0, 1.0, 0.0, 0.0, &p);
+        let c = shade(red, 0.0, 1.0, 0.0, 0.0, 0.0, &p);
         // The old darkened copy: blue under a third of red, the hue still
         // brick. The mixed shadow lifts blue well above that — the 09
         // synthesis measures #4B314E, blue nearly level with red.
@@ -297,7 +323,7 @@ mod tests {
         // channels, and darker overall. The blue is allowed to rise above the
         // lit face's — warm sunlight carries little blue, and the violet cast
         // is exactly that rise — but the light as a whole falls.
-        let lit = shade(red, 1.0, 1.0, 0.0, 0.0, &p);
+        let lit = shade(red, 1.0, 1.0, 0.0, 0.0, 0.0, &p);
         assert!(c[0] < lit[0] && c[1] < lit[1], "the shadow is not darker");
         let lum = |x: [f32; 3]| 0.2126 * x[0] + 0.7152 * x[1] + 0.0722 * x[2];
         assert!(
@@ -311,7 +337,7 @@ mod tests {
         let p = Palette::default();
         // The floor of the darkest corner is SHADE_MIX of the shade itself,
         // whatever the texture: a shadow is a colour, not the absence of one.
-        let c = shade([0.0, 0.0, 0.0], 0.0, 0.0, 0.0, 0.0, &p);
+        let c = shade([0.0, 0.0, 0.0], 0.0, 0.0, 0.0, 0.0, 0.0, &p);
         for i in 0..3 {
             assert!(
                 (c[i] - p.shade[i] * SHADE_MIX).abs() < 1e-6,
@@ -326,8 +352,8 @@ mod tests {
         let p = Palette::default();
         // The mix is weighed by the sun the fragment is missing: at full sun
         // there is no shadow to carry, and the lit colour is untouched.
-        let a = shade([0.7, 0.3, 0.2], 1.0, 1.0, 0.0, 0.0, &p);
-        let b = shade([0.7, 0.3, 0.2], 1.0, 0.0, 0.0, 0.0, &p);
+        let a = shade([0.7, 0.3, 0.2], 1.0, 1.0, 0.0, 0.0, 0.0, &p);
+        let b = shade([0.7, 0.3, 0.2], 1.0, 0.0, 0.0, 0.0, 0.0, &p);
         assert_eq!(a, b, "the sun term changed with occlusion");
         let expect = [0.7 * p.sun[0], 0.3 * p.sun[1], 0.2 * p.sun[2]];
         for i in 0..3 {
@@ -338,7 +364,7 @@ mod tests {
     #[test]
     fn a_fragment_in_full_sun_is_the_sun_colour_times_the_texture() {
         let p = Palette::default();
-        let c = shade([1.0, 1.0, 1.0], 1.0, 1.0, 0.0, 0.0, &p);
+        let c = shade([1.0, 1.0, 1.0], 1.0, 1.0, 0.0, 0.0, 0.0, &p);
         assert!((c[0] - p.sun[0]).abs() < 1e-6);
         assert!((c[1] - p.sun[1]).abs() < 1e-6);
     }
@@ -346,8 +372,8 @@ mod tests {
     #[test]
     fn occlusion_darkens_the_shade_but_never_the_sun() {
         let p = Palette::default();
-        let open = shade([1.0, 1.0, 1.0], 0.0, 1.0, 0.0, 0.0, &p);
-        let closed = shade([1.0, 1.0, 1.0], 0.0, 0.0, 0.0, 0.0, &p);
+        let open = shade([1.0, 1.0, 1.0], 0.0, 1.0, 0.0, 0.0, 0.0, &p);
+        let closed = shade([1.0, 1.0, 1.0], 0.0, 0.0, 0.0, 0.0, 0.0, &p);
         assert!(closed[0] < open[0]);
         // The floor is 0.35 of the shade, so a fully occluded corner is dark
         // but never black.
@@ -358,27 +384,42 @@ mod tests {
     fn the_far_country_washes_toward_the_sky_at_its_own_angle() {
         let p = Palette::default();
         // The near country is the lit texture, with no wash.
-        let near = shade([0.7, 0.3, 0.2], 1.0, 1.0, 0.0, 0.0, &p);
+        let near = shade([0.7, 0.3, 0.2], 1.0, 1.0, 0.0, 0.0, 0.0, &p);
         // A fragment at the horizon away from the sun dissolves into the
-        // approved teal.
-        let far_away = shade([0.7, 0.3, 0.2], 1.0, 1.0, 1.0, 0.0, &p);
-        assert_eq!(far_away, p.sky);
+        // dusty gold of the horizon band (D67) — not the teal zenith. This is
+        // the fix that stops the far country ending on a cold, crisp edge.
+        let far_away = shade([0.7, 0.3, 0.2], 1.0, 1.0, 1.0, 0.0, 0.0, &p);
+        // (The band=1 mix is `sky + (horizon - sky)`, which floats a hair off
+        // the gold itself, so this is an epsilon check, not an exact one.)
+        for i in 0..3 {
+            assert!(
+                (far_away[i] - p.horizon[i]).abs() < 1e-6,
+                "the far country did not dissolve into the horizon gold: {far_away:?}"
+            );
+        }
         // A fragment at the horizon on the sun's side dissolves into the
         // sun's own white, the way the 09 synthesis's street does.
-        let far_sun = shade([0.7, 0.3, 0.2], 1.0, 1.0, 1.0, 1.0, &p);
-        assert_eq!(far_sun, p.sun);
+        let far_sun = shade([0.7, 0.3, 0.2], 1.0, 1.0, 1.0, 1.0, 0.0, &p);
+        for i in 0..3 {
+            assert!(
+                (far_sun[i] - p.sun[i]).abs() < 1e-6,
+                "the far country did not dissolve into the sun's white: {far_sun:?}"
+            );
+        }
         assert_ne!(near, far_away);
     }
 
     #[test]
     fn the_sky_is_teal_away_from_the_sun_and_white_at_it() {
         let p = Palette::default();
-        // Away from the sun the sky is the approved teal; at the sun it is the
-        // sun's own warm white. The wash is monotonic in between: turning
-        // toward the sun never darkens the sky.
-        let away = sky_at(0.0, &p);
-        let mid = sky_at(0.5, &p);
-        let at = sky_at(1.0, &p);
+        // The sun's wash, measured at the zenith (elev 1.0) where the horizon
+        // band is zero and cannot muddy it: away from the sun the sky is the
+        // approved teal; at the sun it is the sun's own warm white. The wash
+        // is monotonic in between: turning toward the sun never darkens the
+        // sky.
+        let away = sky_at(0.0, 1.0, &p);
+        let mid = sky_at(0.5, 1.0, &p);
+        let at = sky_at(1.0, 1.0, &p);
         assert_eq!(away, p.sky);
         assert_eq!(at, p.sun);
         // The sun's white is brighter than the teal in every channel, and the
@@ -392,6 +433,50 @@ mod tests {
         assert!(
             at[0] - away[0] > at[2] - away[2],
             "the red did not rise faster than the blue"
+        );
+    }
+
+    #[test]
+    fn the_sky_warms_from_the_teal_zenith_to_the_gold_horizon() {
+        let p = Palette::default();
+        // D67: the sky is not a flat wash. Away from the sun, the zenith is
+        // the approved teal and the horizon is the dusty gold — the vertical
+        // gradient measured off 09 (cyan above, gold-peach at the horizon).
+        let zenith = sky_at(0.0, 1.0, &p);
+        let horizon = sky_at(0.0, 0.0, &p);
+        // The zenith is the teal exactly (the band is zero there); the horizon
+        // is the gold to within a float's hair (the band=1 mix).
+        assert_eq!(zenith, p.sky);
+        for i in 0..3 {
+            assert!(
+                (horizon[i] - p.horizon[i]).abs() < 1e-6,
+                "the horizon is not the dusty gold: {horizon:?}"
+            );
+        }
+        // The warming is monotonic as the ray falls toward the horizon: the
+        // lower the ray, the warmer — red rises against blue the whole way
+        // down, so the sky never cools toward the ground.
+        let mut prev_r_minus_b = f32::NEG_INFINITY;
+        for elev in [1.0, 0.8, 0.6, 0.4, 0.2, 0.0] {
+            let c = sky_at(0.0, elev, &p);
+            let r_minus_b = c[0] - c[2];
+            assert!(
+                r_minus_b > prev_r_minus_b,
+                "the sky did not warm toward the horizon at elev {elev}"
+            );
+            prev_r_minus_b = r_minus_b;
+        }
+        // The band function itself: 0 at the zenith, 1 at the horizon, and a
+        // fraction in between — the gradient is a ramp, not a step.
+        assert_eq!(horizon_band(1.0), 0.0);
+        assert_eq!(horizon_band(0.0), 1.0);
+        let mid = horizon_band(0.5);
+        assert!(mid > 0.0 && mid < 1.0, "the band is not a ramp: {mid}");
+        // And the band holds the cyan overhead: at a third of the way up the
+        // sky the warmth is still a minority of the way to gold.
+        assert!(
+            horizon_band(0.66) < 0.25,
+            "the warm band reaches too far up the sky"
         );
     }
 

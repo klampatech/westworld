@@ -245,8 +245,16 @@ fn raster_triangle(
                     + (pos[2] - frame.eye[2]) * frame.sun_dir[2])
                     / dist
             };
+            // The sine of the fragment's elevation above the horizon — the
+            // view ray's own vertical component — so the distance dissolves it
+            // into the sky at its own angle: warm near the horizon, teal above.
+            let elev = if dist < 1e-9 {
+                0.0
+            } else {
+                (pos[1] - frame.eye[1]) / dist
+            };
             let tex = sample_atlas(atlas, atlas_w, atlas_h, q, tile);
-            let c = shade(tex, sun, ambient, haze, sun_dot, palette);
+            let c = shade(tex, sun, ambient, haze, sun_dot, elev, palette);
             let o = di * 4;
             image.pixels[o] = (c[0].clamp(0.0, 1.0) * 255.0) as u8;
             image.pixels[o + 1] = (c[1].clamp(0.0, 1.0) * 255.0) as u8;
@@ -291,7 +299,7 @@ impl Renderer for SoftwareRenderer {
             let ray = view_ray(frame, sx, sy, aspect);
             let sun_dot =
                 ray[0] * frame.sun_dir[0] + ray[1] * frame.sun_dir[1] + ray[2] * frame.sun_dir[2];
-            let sky = sky_at(sun_dot, palette);
+            let sky = sky_at(sun_dot, ray[1], palette);
             px[0] = (sky[0].clamp(0.0, 1.0) * 255.0) as u8;
             px[1] = (sky[1].clamp(0.0, 1.0) * 255.0) as u8;
             px[2] = (sky[2].clamp(0.0, 1.0) * 255.0) as u8;
@@ -429,7 +437,7 @@ mod tests {
         let ray = view_ray(frame, sx, sy, aspect);
         let sun_dot =
             ray[0] * frame.sun_dir[0] + ray[1] * frame.sun_dir[1] + ray[2] * frame.sun_dir[2];
-        let sky = sky_at(sun_dot, palette);
+        let sky = sky_at(sun_dot, ray[1], palette);
         [
             (sky[0].clamp(0.0, 1.0) * 255.0) as u8,
             (sky[1].clamp(0.0, 1.0) * 255.0) as u8,
