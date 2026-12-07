@@ -4,6 +4,45 @@ Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
 
+## 2026-12-07 — Two proof races CI caught, fixed, and PR #10 merges green
+
+- **What landed.** PR #10 (positional audio, D65) failed CI twice on the
+  same commits whose twin runs passed, and both failures were races in the
+  proofs, not in the game — diagnosed from the reports, fixed, and re-run:
+
+  - **hunt**: the proof walked to the herd *before* taking the pointer lock.
+    The animals wander (D47, ~1.2 blocks a second), so under CI load the
+    lock's latency spent the animal's wander, and the swing click found the
+    animal out of the client's reach guess — no meat, no refusal, a silent
+    miss (`hit_refusal: ""` gave it away: the client never sent `/hit`). The
+    proof now takes the mouse first, then walks, then swings in a bounded
+    re-aim loop. Locally green twice with `swings: 2` — the loop earns its
+    keep. (An earlier fix on this branch — waiting for the lock between the
+    two clicks — was necessary but not sufficient; the walk-before-lock order
+    was the real cause.)
+  - **craft**: `find_hardpan` teleported and slept a fixed 1.2 s before
+    scanning the held chunks; the fetch after a teleport is asynchronous, so
+    on a loaded machine the scan read air and the walk came back empty. It
+    now waits for the streamer to settle (nothing in flight, held set stable)
+    with a grace period.
+
+- **What was verified, and how.** Both proofs green locally after the fixes
+  (hunt twice, `swings: 2` each; craft green). CI on the final tip
+  (`f64777f`): **both runs of `build, test, prove` pass** (11m31s, 11m19s).
+  The audio proof's panner assertion (`panned_after_break: 1`) passed in all
+  of them.
+
+- **What was deliberately not done.** No change to the game itself for these
+  two — the races were in the harness. The positional-audio work is unchanged
+  from the entry below.
+
+- **The ONE next task.** PR #10 merges under the authorization above (CI
+  green, both runs). After it lands: the **human playtest pass** — the UI,
+  the render against reading 09, and now the pan — is the ONE next task, as
+  the entry below names it, because it is the one verification no headless
+  proof can do.
+
+
 ## Authorization — 2026-12-06 — Kyle authorizes agents to merge their own PRs
 
 Kyle (the operator) has authorized **all future agents and sessions** in the
