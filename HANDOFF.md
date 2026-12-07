@@ -39,16 +39,27 @@ where the build actually is.
   predict, foundation) and **daynight green on a clean re-run** (midnight
   mean (78.5,66.6,48.3) darker than noon (140.7,123.9,91.9) — the noon frame
   lifted from D67's (119,104,90) by the fill, exactly as intended; the re-run
-  stopped its own servers, so the `finally` in `daynight.py` works — the
-  earlier "never calls stop()" diagnosis in the D67 entry was wrong; the leak
-  happens only when a runner is killed externally before the `finally`, e.g.
-  by `timeout`). Vision reads of the fresh frames: the terrain preview's
+  stopped its own servers. The D67 entry's diagnosis that `daynight.py`
+  "never calls its own `Server.stop()`" was **correct of the committed code** —
+  this unit lands the fix: the three servers are created inside a `try` and
+  stopped in a `finally`, so a normal exit or a raised exception releases them
+  (an externally killed runner — `timeout`, SIGKILL — still orphans them, which
+  is why this session's first daynight runs had to hunt stray 8340–8342 servers
+  down by printed, checked PID per D68)). Vision reads of the fresh frames: the terrain preview's
   butte "wears a clearly pale, sandy, bone-gold cap… visually distinct from
   the red and orange strata beneath", shadows "dark navy-purple to violet";
   town-street still reads violet-shadowed, warm-gradient sky, golden haze,
   with false-front and porch detail. The rendered cap is pinned by
   `the_mesa_tops_read_as_pale_cap_rock`, which samples the PNG: mean
-  ≥ (170,128,78), R−B ≥ 70, G > B, saturation ≤ 0.55.
+  ≥ (170,128,78), R−B ≥ 70, G > B, saturation ≤ 0.55. Confirmed independently
+  by this session's own suite run on the same build — the remaining eleven
+  proofs (npc, mouse, players, audio, edits, predict, no-offline, survival,
+  hunt, well, craft) **11 passed, 0 failed**, on top of the town (8/8),
+  daynight, climate, foundation and horse runs already made here: **16 of 16
+  by my hand**. Two corrections to this entry landed with it: the D69 fill
+  curve is `light × light` (quadratic), not the linear `0.2 + 0.8 × light` §12
+  first recorded, and the daynight `stop()` diagnosis above was right, not
+  wrong — the fix ships in this unit.
 
 - **What is NOT verified.** A human eye on the in-game view — the playtest
   pass is still Kyle's. The GLSL mirror is verified only through the browser

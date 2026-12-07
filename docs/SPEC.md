@@ -1196,8 +1196,12 @@ blends from the fill's warm to the shade's violet instead of snapping. The
 shared shader lights a fragment in shadow with the shade's own violet — the
 carry is now `SHADE_MIX × shadow`, D66's colour unchanged — and in sun with
 the sun **plus** `palette.fill` for the turn it is missing: the sun's own
-warmth returned by the dust at `FILL_SHARE = 0.55`, dimmed by the hour
-(`0.2 + 0.8 × light`) so night stays night. The rule is written three times
+warmth returned by the dust at `FILL_SHARE = 0.55`, sinking with the *square*
+of the hour (`fill_dim = light × light`) rather than linearly: the fill is the
+sun's own warmth, so when the sun is gone the dust returns nothing — the sky
+keeps its own ambient at night, the sun's warmth does not. That keeps night a
+western night (D61) while noon keeps the full fill that lets the cap rock read
+pale. The rule is written three times
 — the Rust `shade()`, the WebGL2 GLSL mirror, the preview's
 `face_light`/`face_mix` — so the backends cannot drift. Second, the cap
 rock's albedo becomes the concept palette's own pale sandstone `#e6c08a`
