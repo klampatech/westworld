@@ -23,18 +23,34 @@ where the build actually is.
   - **craft**: `find_hardpan` teleported and slept a fixed 1.2 s before
     scanning the held chunks; the fetch after a teleport is asynchronous, so
     on a loaded machine the scan read air and the walk came back empty. It
-    now waits for the streamer to settle (nothing in flight, held set stable)
-    with a grace period.
+    now waits for the streamer to settle (nothing in flight, held set stable,
+    body landed) with a grace period, and an empty scan gets one more
+    settle-and-scan before the walk moves on.
+
+- **Then CI failed twice more, on different runs of a docs-only commit —
+  and both were the same disease, a fixed sleep racing asynchronous work.**
+  hunt's *meal* stage pressed KeyF and slept a flat 0.6 s before reading the
+  pack: the eat is a round trip to the server, and under load the pack had
+  not turned over — "the meal did not take the meat" with the meat still in
+  it. The meal is now polled for, up to four seconds. (The swing itself had
+  started working by then: `swings: 1`, meat in the pack — the walk-first
+  restructure had done its job.) CI on the tip after those two fixes
+  (`bb538df`): **both runs of `build, test, prove` pass** (11m50s, 11m20s).
+  The audio proof's panner assertion (`panned_after_break: 1`) passed in all
+  of them. Earlier, on `f64777f`, both runs also passed (11m31s, 11m19s).
 
 - **What was verified, and how.** Both proofs green locally after the fixes
-  (hunt twice, `swings: 2` each; craft green). CI on the final tip
-  (`f64777f`): **both runs of `build, test, prove` pass** (11m31s, 11m19s).
-  The audio proof's panner assertion (`panned_after_break: 1`) passed in all
-  of them.
+  (hunt twice with `swings: 2`, then once with `swings: 1`; craft green).
+  Every other proof green on the same tips.
 
-- **What was deliberately not done.** No change to the game itself for these
-  two — the races were in the harness. The positional-audio work is unchanged
-  from the entry below.
+- **What was deliberately not done.** No change to the game itself for any
+  of these — every race was in the harness, and the game's own behaviour was
+  correct throughout (the client's swing guess and the server's reach are
+  both doing their jobs; the proofs were simply racing them). The
+  positional-audio work is unchanged from the entry below. The lesson is
+  recorded where it belongs: a proof that sleeps a fixed time against an
+  asynchronous thing is a proof that will fail on a loaded machine — wait
+  for the state, not for the clock.
 
 - **The ONE next task.** PR #10 merges under the authorization above (CI
   green, both runs). After it lands: the **human playtest pass** — the UI,
