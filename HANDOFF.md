@@ -4,6 +4,93 @@ Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
 
+## 2026-12-07 — The sky is no longer a flat wash: a vertical gradient, a warm
+## horizon band, and the far country dissolving into gold (D67)
+
+- **What landed.** The atmosphere unit for rule 4's third clause (D67).
+  `sky_at` now takes the view ray's elevation as well as its angular distance
+  from the sun: the sky is a vertical gradient from the approved teal zenith
+  toward the dusty-gold horizon band (`palette.horizon`, #fac26b — already in
+  the palette as "the colour the far country dissolves into", but never used
+  as a band) by `horizon_band(elev) = (1 - elev)^2.5`, with the sun's wash
+  (gold, then its own white at the disc) riding on top. Because the haze's
+  target *is* `sky_at` at the fragment's own angle, the far country now
+  dissolves into the warm horizon band — gold toward the sun, dusty gold away
+  from it — instead of ending on a cold, crisp teal edge. The rule is written
+  twice so the backends cannot drift: the Rust `sky_at`/`shade` the software
+  backend runs, and the GLSL mirror in both WebGL2 shaders (the terrain vertex
+  shader now carries a `v_elev` varying). The exponent keeps the warmth low in
+  the sky — the cool-to-warm crossing sits at ~23° of elevation — so the cyan
+  holds overhead and the picture reads "a golden-hour horizon under a teal
+  sky", not a uniformly warm dome.
+
+- **How it was verified.** `cargo test --workspace`: **449 passed, 0 failed**
+  (+1 — the new `the_sky_warms_from_the_teal_zenith_to_the_gold_horizon`; the
+  far-country wash test now asserts the horizon gold, the sun-wash test pins
+  elevation at the zenith where the band is zero, and the band=1 colour
+  comparisons use the 1e-6 epsilon pattern because `sky + (gold - sky)` floats
+  a ULP off the gold itself). `cargo fmt --all -- --check` clean;
+  `cargo clippy --workspace --all-targets -- -D warnings` clean. `asset-gen
+  check`: **136 checks, 0 failures** (textures untouched). Measured sky: the
+  `daynight-noon.png` horizontal bands now run from R−B **−5 at the top to +56
+  at the horizon** — a 61-unit vertical swing where the old sky swung 8 units
+  and stayed cold (−35 → −27); the noon frame mean is warm **(119,104,90)**
+  where the old was neutral (101,101,98), and midnight **(71,59,48)** is still
+  darker than noon. Vision reads of the fresh frames: town-street — the sky
+  "grades from cooler muted green/teal at the top to warm yellow-gold near the
+  horizon; it is not flat", the far end of the street "dissolve[s] into a
+  warm, hazy golden colour", and the whole picture reads "as a dusty
+  golden-hour western street… not a flat, clear Minecraft day";
+  town-approach — "reads strongly as a dusty golden-hour canyon town, closer
+  to a painted western concept". The D66 shadows are untouched — still
+  violet/plum in every frame. **Proofs: 15 of 16 green on a clean local suite**
+  (town, horse, npc, mouse, players, audio, edits, predict, no-offline,
+  survival, hunt, well, climate, craft, daynight — daynight's midnight frame
+  still darker than noon's), and **foundation green**: its proof wrote
+  `foundation-mesa.png` and a standalone run with a server started on 8099 —
+  exactly how CI provisions it — exited 0.
+
+- **Harness notes, not game failures.** The first local suite run showed two
+  FAILs, both mine: the runner called `foundation.sh`, which does not exist
+  (foundation is `foundation.py`, and unlike the other proofs it does not
+  start a server itself — CI starts one on 8099 first; the re-run runner does
+  the same), and daynight failed once on a port tangle from stale servers
+  around a self-signalled `pkill`, then passed on the clean re-run. One real
+  find along the way: **`daynight.py` never calls its own `Server.stop()`** —
+  it leaks all three servers on 8340–8342 on every run. Harmless in CI (no
+  other proof binds those ports) and the source of the local phantom
+  failures; left for a follow-up, one gap per unit.
+
+- **What is NOT verified.** A human eye on the in-game view — the playtest
+  pass is still Kyle's. The GLSL gradient is verified only through the browser
+  proofs' screenshots (town, daynight and foundation all render through
+  WebGL2 with zero page errors); no CI pixel assertion pins the gradient. The
+  terrain preview's flat backdrop (`preview.rs`, `SKY = #6fa8a7`) is unchanged
+  — it is a tool render, not the player's view.
+
+- **Deliberately not done.** The preview renderer's sky (above). The palette's
+  zenith stays the approved teal #6fa8a7 rather than 09's paler cyan #8ED4DF —
+  the teal is an art-direction fact (D25), and the paler zenith is a
+  candidate for a later palette unit. The band exponent was not lowered to
+  push the warmth higher: 09's cyan holds from the zenith through the middle
+  sky, and `a_frame_of_nothing_is_the_sky` pins the 29°-elevation sky away
+  from the sun as blue-green. The haze distances (24→48 blocks) were not
+  touched — the distance was never the problem; the colour was.
+
+- **Rule status.** Rule 4 is now fully met: one warm low sun ✓, long violet
+  shadows ✓ (D66), real atmospheric perspective ✓ (this unit — gradient sky,
+  warm horizon band, far country dissolving into it). What the render still
+  breaks: **W2** (no pale cap rock on the mesas), **W3** (strata are not
+  tilted or warped), **W1** (green is not yet confined to near water), and the
+  architecture/scale-hierarchy and weathering gaps are untouched. Rules 1–2
+  and 5 are untouched by this unit.
+
+- **ONE next task.** Terrain: **W2 — every mesa wears a pale, bone-coloured,
+  fine-grained cap rock, never banded** (then W3's tilted strata, then W1's
+  green-follows-water). The in-game view still owes its human playtest pass
+  (UI, render against 09, the pan) — Kyle's, not attempted here.
+
+
 ## 2026-12-07 — A shadow is a colour, not an absence: violet shadows (D66),
 ## and the preview tells the truth about the game's light
 

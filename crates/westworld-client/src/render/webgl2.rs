@@ -35,6 +35,7 @@ out float v_sun;
 out float v_ambient;
 out float v_dist;
 out float v_sun_dot;
+out float v_elev;
 void main() {
     gl_Position = u_view_proj * vec4(a_pos, 1.0);
     v_q = a_q;
@@ -44,9 +45,12 @@ void main() {
     vec3 to_frag = a_pos - u_eye;
     float dist = length(to_frag);
     v_dist = dist;
-    // The angle this fragment makes with the sun, so the wash it dissolves
-    // into is the sky at that very angle: gold toward the sun, teal away.
-    v_sun_dot = dist > 1e-9 ? max(0.0, dot(to_frag / dist, u_sun_dir)) : 0.0;
+    vec3 view_dir = to_frag / max(dist, 1e-9);
+    // The angle this fragment makes with the sun, and its elevation above the
+    // horizon: the wash it dissolves into is the sky at that very angle — gold
+    // toward the sun, warm near the horizon, teal above it.
+    v_sun_dot = dist > 1e-9 ? max(0.0, dot(view_dir, u_sun_dir)) : 0.0;
+    v_elev = dist > 1e-9 ? view_dir.y : 0.0;
 }
 "#;
 
@@ -65,17 +69,23 @@ in float v_sun;
 in float v_ambient;
 in float v_dist;
 in float v_sun_dot;
+in float v_elev;
 out vec4 out_colour;
 
-// The sky at a given angular distance from the sun: the approved teal washed
-// toward the dusty gold, then toward the sun's own white at the disc. The
-// same model the software backend runs in Rust, written again here so the two
-// cannot drift apart in what it means.
-vec3 sky_at(float sun_dot) {
-    float glow = pow(sun_dot, 4.0);
-    float disc = pow(sun_dot, 64.0);
+// The sky at a given angular distance from the sun and ray elevation: the
+// approved teal washed toward the dusty-gold horizon band, then toward the
+// sun's own white at the disc. The same model the software backend runs in
+// Rust, written again here so the two cannot drift apart in what it means.
+// The 2.5 must equal HORIZON_BAND_EXP in render/mod.rs, and the clamps must
+// match the Rust clamps, or the two backends drift.
+vec3 sky_at(float sun_dot, float elev) {
+    float d = clamp(sun_dot, 0.0, 1.0);
+    float band = pow(1.0 - clamp(elev, 0.0, 1.0), 2.5);
+    float glow = pow(d, 4.0);
+    float disc = pow(d, 64.0);
+    vec3 base = u_sky + (u_horizon - u_sky) * band;
     vec3 wash = u_horizon + (u_sun_colour - u_horizon) * disc;
-    return u_sky + (wash - u_sky) * glow;
+    return base + (wash - base) * glow;
 }
 
 void main() {
@@ -98,8 +108,9 @@ void main() {
     vec3 col = mix(tex * light, u_shade, 0.6 * (1.0 - clamp(v_sun, 0.0, 1.0)));
     float haze = smoothstep(u_haze.x, u_haze.y, v_dist);
     // The distance dissolves into the sky at the fragment's own angle from the
-    // sun, so the far country goes gold toward the sun and teal away from it.
-    col = mix(col, sky_at(v_sun_dot), haze);
+    // sun and its elevation, so the far country goes gold toward the sun and
+    // into the warm horizon band away from it — never a cold, crisp edge.
+    col = mix(col, sky_at(v_sun_dot, v_elev), haze);
     out_colour = vec4(col, 1.0);
 }
 "#;
@@ -130,13 +141,17 @@ in vec2 v_screen;
 out vec4 out_colour;
 
 // The same sky model the terrain washes toward, evaluated at the angle this
-// pixel's view ray makes with the sun: teal away from the sun, warming to
-// gold and then to the sun's own white at the disc.
-vec3 sky_at(float sun_dot) {
-    float glow = pow(sun_dot, 4.0);
-    float disc = pow(sun_dot, 64.0);
+// pixel's view ray makes with the sun and its elevation: teal at the zenith,
+// warming to the dusty-gold horizon band, then to the sun's own white at the
+// disc. The 2.5 must equal HORIZON_BAND_EXP in render/mod.rs.
+vec3 sky_at(float sun_dot, float elev) {
+    float d = clamp(sun_dot, 0.0, 1.0);
+    float band = pow(1.0 - clamp(elev, 0.0, 1.0), 2.5);
+    float glow = pow(d, 4.0);
+    float disc = pow(d, 64.0);
+    vec3 base = u_sky + (u_horizon - u_sky) * band;
     vec3 wash = u_horizon + (u_sun_colour - u_horizon) * disc;
-    return u_sky + (wash - u_sky) * glow;
+    return base + (wash - base) * glow;
 }
 
 void main() {
@@ -148,7 +163,7 @@ void main() {
         + u_right * v_screen.x * u_tan_half_fov * u_aspect
         + u_up * v_screen.y * u_tan_half_fov);
     float sun_dot = max(0.0, dot(ray, u_sun_dir));
-    out_colour = vec4(sky_at(sun_dot), 1.0);
+    out_colour = vec4(sky_at(sun_dot, ray.y), 1.0);
 }
 "#;
 

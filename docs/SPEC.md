@@ -1151,6 +1151,68 @@ This spec is ready to be built when:
 
 Each decision is atomic: when, what, why, and what was rejected.
 
+**D67 — 2026-12-07 — The sky is not a flat wash: a vertical gradient carries
+the approved teal zenith toward the dusty-gold horizon band, and the distance
+dissolves into that band, warm on the sun's side and away from it alike.**
+
+Rule 4's third clause — the far country losing its colour toward the sky, real
+atmospheric perspective — was still broken after D66. Measured against reading
+09 and the game's own frames: the concept's sky runs from a cyan zenith
+(#8ED4DF) through an aqua-cream middle (#C7D8B9) to a warm gold-peach horizon
+(#F5C28B on the sun's side, #E8B797 away from it), warm all the way around,
+with "a distinct warm haze band sitting across the far horizon" and the
+distant canyon dissolving into a peach-gold (#EAB68D). The game's measured sky
+daynight-noon.png, horizontal bands ran from (89,126,124) at the top to
+(91,124,118) at the horizon — R−B negative the whole way (−35 → −27), never
+once turning warm; the horizon was cold, and the vision read the frame as "a
+flat, clear Minecraft sky." The cause was structural: `sky_at` took only
+`sun_dot` — the angular distance from the sun — so away from the sun the sky
+was pure flat teal, and because the haze dissolves the distance into `sky_at`,
+the far end of the street dissolved into a cold teal rather than a warm gold.
+
+The fix gives the sky a second axis. `sky_at` now also takes the view ray's
+elevation — `elev`, the sine of the ray's height above the horizon, 1 at the
+zenith and 0 at the horizon — and the sky becomes a vertical gradient: from the
+approved teal zenith, washed toward the dusty-gold horizon band
+(`palette.horizon`, #fac26b — already in the palette as "the colour the far
+country dissolves into, measured off the sun side of 09", but never used as a
+band) by `horizon_band(elev) = (1 - elev)^2.5`. The sun's wash — gold at a
+moderate angle, the sun's own white at the disc — rides on top of that. The
+exponent keeps the warmth in the low sky: the cyan holds from the zenith
+through the middle sky, and the cool-to-warm crossing sits at about 23° of
+elevation, so the sky reads as "a golden-hour horizon under a teal sky" rather
+than "a uniformly warm dome." The rule is written twice so the backends cannot
+drift — the Rust `sky_at`/`shade` the software backend runs, and the GLSL
+mirror in both the WebGL2 terrain and sky-background shaders — and because the
+haze target is `sky_at` at the fragment's own sun angle and elevation, the far
+country now dissolves into the warm horizon band, gold toward the sun and
+dusty gold away from it, instead of ending on a cold, crisp edge.
+
+Measured after the fix: the daynight-noon sky bands run from R−B −5 at the top
+to +56 at the horizon — a 61-unit vertical swing where the old sky swung 8
+units and stayed cold — and the noon frame's mean is warm (119,104,90) where
+the old was neutral (101,101,98), with midnight still darker than noon
+(71,59,48 against 119,104,90). The town-street and town-approach frames read,
+to the vision, as a sky that "grades from cooler muted green/teal at the top to
+warm yellow-gold near the horizon; it is not flat," with the far end of the
+street and the distant mesas dissolving "into a warm, hazy golden colour" and
+the whole picture reading "as a dusty golden-hour western street… not a flat,
+clear Minecraft day." The shadows D66 landed are untouched — still violet/plum.
+
+Rejected: widening the band up the sky (a lower exponent) — it would warm the
+middle sky, but 09's cyan holds from the zenith through the middle, and a tight
+band keeps the cyan overhead and the 29°-elevation sky away from the sun that
+`a_frame_of_nothing_is_the_sky` holds blue-green; the crossing at ~23° is the
+compromise. Changing the palette's zenith to 09's paler cyan (#8ED4DF against
+the approved teal #6fa8a7) — the teal is an art-direction fact (D25), and the
+paler zenith is a palette adjustment for a later unit, not this one. Moving the
+haze distances (`haze_start`/`haze_end`, 24→48 blocks) — the distances were
+never the problem; the colour the haze dissolves into was, and fixing `sky_at`
+fixes the target without touching them. A per-fragment horizon fog separate
+from the sky model — it would duplicate the sky model and let the two backends
+drift apart in what it means; the haze already dissolves into `sky_at`, so
+fixing `sky_at` fixes both.
+
 **D66 — 2026-12-07 — A shadow is a colour, not an absence: the fragment in
 shade is carried toward the palette's shade violet, and the preview tells the
 truth about the game's sun and its shadows.**
