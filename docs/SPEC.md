@@ -1151,6 +1151,36 @@ This spec is ready to be built when:
 
 Each decision is atomic: when, what, why, and what was rejected.
 
+**D64 — 2026-12-06 — The title screen is click-through: the click that takes
+the pointer is never swallowed by a decoration.**
+
+The missing-UI work (title screen, pause menu, inventory, compass, debug
+toggle) shipped with two defects that the branch's own CI caught on
+`tools/proofs/mouse.sh`: the page's setup code was nested inside the body of
+the ESC keydown listener, so no handler was registered until the first
+keypress; and the title overlay covered the middle of the canvas, eating the
+trusted click that every click-to-look game (and this repo's mouse, hunt and
+loop proofs) uses to take the pointer lock. The fix keeps both features and
+changes the contract between them: the title screen is `pointer-events: none`
+except for its own Play button. A click anywhere else falls through to the
+canvas — which takes the lock in the client's own mousedown handler — and the
+page hides the title as the click arrives, so "click anywhere to start" and
+"click Play to start" are the same gesture. The handlers move to top level and
+the compass and debug readouts are driven from the frame tick.
+
+**Rejected: editing the proofs to click the Play button first.** The proofs
+click the middle of the canvas because that is what a person does on a page
+that says "click to look around"; teaching every proof a new ritual would
+paper over a page defect, and the next proof would meet the same overlay.
+
+**Rejected: a full-screen opaque title that intercepts clicks.** It would
+make the title harder to miss and break the pointer-lock contract for no
+gain — the title is the first thing a person sees either way, and dismissing
+it with any click is the genre's own grammar.
+
+**Rejected: removing the title screen.** The brief asked for a title screen;
+it stays, with the Play button as the explicit affordance.
+
 **D63 — 2026-12-05 — A texture is painted in three layers, and the share of
 its variance that survives a step back is measured.**
 

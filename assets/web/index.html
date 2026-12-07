@@ -70,14 +70,21 @@
     cursor: pointer; font: 14px/1.4 ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
   #pause button:hover { background: rgba(232,220,200,.22); }
 
-  /* The title screen: the first thing a person sees. */
+  /* The title screen: the first thing a person sees. It is click-through
+     except for its own button: a click anywhere else falls to the canvas,
+     which takes the pointer lock the way every click-to-look game does, and
+     the page hides the title as that click arrives. The Play button is the
+     explicit affordance; the click-through is what keeps a trusted click on
+     the country itself starting the game instead of being swallowed by a
+     decoration. */
   #title { position: fixed; left: 50%; top: 50%; transform: translate(-50%,-50%);
-    text-align: center; z-index: 200; }
+    text-align: center; z-index: 200; pointer-events: none; }
   #title h1 { margin: 0 0 8px 0; font-size: 32px; color: var(--paper); }
   #title p { margin: 0 0 24px 0; color: #c9a27a; }
   #title button { padding: 10px 20px; background: rgba(232,220,200,.12);
     border: 1px solid rgba(232,220,200,.22); border-radius: 3px; color: var(--paper);
-    cursor: pointer; font: 16px/1.4 ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+    cursor: pointer; font: 16px/1.4 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    pointer-events: auto; }
   #title button:hover { background: rgba(232,220,200,.22); }
   #title.hidden { display: none; }
 
@@ -224,6 +231,133 @@ function paint(state) {
   clickEl.classList.toggle("hidden", state.locked);
 }
 
+// The pause menu: ESC is the gateway to every setting the client exposes.
+const pauseEl = document.getElementById("pause");
+const sensitivityEl = document.getElementById("sensitivity");
+const volumeEl = document.getElementById("volume");
+const resumeBtn = document.getElementById("resume");
+const quitBtn = document.getElementById("quit");
+
+let paused = false;
+
+function togglePause() {
+  paused = !paused;
+  pauseEl.classList.toggle("visible", paused);
+  if (paused) {
+    // Unload the pointer when the menu opens.
+    document.exitPointerLock();
+  }
+}
+
+sensitivityEl.addEventListener("input", () => {
+  set_sensitivity(parseFloat(sensitivityEl.value));
+});
+
+volumeEl.addEventListener("input", () => {
+  set_volume(parseFloat(volumeEl.value));
+});
+
+resumeBtn.addEventListener("click", () => {
+  ui_click();
+  togglePause();
+});
+
+quitBtn.addEventListener("click", () => {
+  ui_click();
+  // Reload the page to return to the title screen.
+  window.location.reload();
+});
+
+// The title screen: the first thing a person sees.
+const titleEl = document.getElementById("title");
+const playBtn = document.getElementById("play");
+
+// The title starts visible (the markup carries no `hidden` class) and is
+// dismissed by the Play button or by any click that falls through it to the
+// canvas. The canvas's own mousedown handler in the client takes the pointer
+// lock; this only hides the screen and says so once.
+let titleVisible = true;
+
+function dismissTitle() {
+  if (!titleVisible) return;
+  titleVisible = false;
+  titleEl.classList.add("hidden");
+}
+
+playBtn.addEventListener("click", () => {
+  ui_click();
+  dismissTitle();
+  // Lock the pointer when the game starts. The helper below is the page's
+  // own; the client's canvas handler covers the click-through path.
+  if (!document.pointerLockElement) {
+    canvas.requestPointerLock();
+  }
+});
+
+// Any click while the title is up starts the game: the title is
+// click-through, so the click lands on the canvas (which takes the lock) or
+// on the country behind it, and the title goes away either way.
+document.addEventListener("mousedown", () => {
+  if (titleVisible) dismissTitle();
+});
+
+// The inventory screen: the body's pack, drawn from the server's own answer.
+const inventoryEl = document.getElementById("inventory");
+const invItemsEl = document.getElementById("inv-items");
+
+let inventoryVisible = false;
+
+function toggleInventory() {
+  inventoryVisible = !inventoryVisible;
+  inventoryEl.classList.toggle("visible", inventoryVisible);
+  if (inventoryVisible) {
+    paintInventory();
+  }
+}
+
+function paintInventory() {
+  const state = JSON.parse(hud());
+  if (!state.survival || !state.survival.pack) {
+    invItemsEl.innerHTML = "<div class=\"item\">empty</div>";
+    return;
+  }
+  invItemsEl.innerHTML = "";
+  for (const item of state.survival.pack) {
+    const el = document.createElement("div");
+    el.className = "item";
+    el.textContent = item.name.replace(/_/g, " ") + " ×" + item.count;
+    invItemsEl.appendChild(el);
+  }
+}
+
+// The compass: a simple indicator of which way is north.
+const compassEl = document.getElementById("compass");
+const needleEl = compassEl.querySelector(".needle");
+
+function updateCompass(state) {
+  // The needle points north (0 degrees), so it rotates opposite to the look
+  // angle. The yaw is the client's own, straight out of the hud answer.
+  const angle = -state.yaw * 180 / Math.PI;
+  needleEl.style.transform = `rotate(${angle}deg)`;
+}
+
+// The debug toggle: F3 shows the frame rate and other diagnostics.
+const debugEl = document.getElementById("debug");
+
+let debugVisible = false;
+
+function toggleDebug() {
+  debugVisible = !debugVisible;
+  debugEl.classList.toggle("visible", debugVisible);
+}
+
+function updateDebug(state) {
+  if (!debugVisible) return;
+  debugEl.textContent = `fps  ${fmt(state.fps, 1)}\n` +
+    `tris ${state.triangles}\n` +
+    `pos  ${state.position.map(p => p.toFixed(1)).join(", ")}`;
+}
+
 // The page owns the DOM; the client owns the frame. It is asked once a
 // frame, and the answer is the client's own numbers.
 function tick() {
@@ -232,6 +366,10 @@ function tick() {
     paint(state);
     paintHotbar();
     paintCraftbar();
+    if (state.ready) {
+      updateCompass(state);
+      updateDebug(state);
+    }
     if (state.refusal) {
       noteEl.textContent = "the server refused: " + state.refusal;
       noteEl.classList.remove("hidden");
@@ -303,134 +441,24 @@ init().then(() => {
   statusEl.textContent = "the client did not start: " + e;
 });
 
-// The pause menu: ESC is the gateway to every setting the client exposes.
-const pauseEl = document.getElementById("pause");
-const sensitivityEl = document.getElementById("sensitivity");
-const volumeEl = document.getElementById("volume");
-const resumeBtn = document.getElementById("resume");
-const quitBtn = document.getElementById("quit");
-
-let paused = false;
-
-function togglePause() {
-  paused = !paused;
-  pauseEl.classList.toggle("visible", paused);
-  if (paused) {
-    // Unload the pointer when the menu opens.
-    document.exitPointerLock();
-  }
-}
-
-sensitivityEl.addEventListener("input", () => {
-  set_sensitivity(parseFloat(sensitivityEl.value));
-});
-
-volumeEl.addEventListener("input", () => {
-  set_volume(parseFloat(volumeEl.value));
-});
-
-resumeBtn.addEventListener("click", () => {
-  ui_click();
+// ESC toggles the pause menu — but only once the game has started; ESC on
+// the title screen has nothing to pause.
+window.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  if (titleVisible) return;
+  e.preventDefault();
   togglePause();
 });
 
-quitBtn.addEventListener("click", () => {
-  ui_click();
-  // Reload the page to return to the title screen.
-  window.location.reload();
-});
-
-// ESC toggles the pause menu.
+// The inventory and the debug screen have their own keys.
 window.addEventListener("keydown", (e) => {
-
-// The title screen: the first thing a person sees.
-const titleEl = document.getElementById("title");
-const playBtn = document.getElementById("play");
-
-let titleVisible = true;
-
-playBtn.addEventListener("click", () => {
-  ui_click();
-  titleVisible = false;
-  titleEl.classList.add("hidden");
-  // Lock the pointer when the game starts.
-  canvas.requestPointerLock();
-
-// The inventory screen: the body's pack, drawn from the server's own answer.
-const inventoryEl = document.getElementById("inventory");
-const invItemsEl = document.getElementById("inv-items");
-
-let inventoryVisible = false;
-
-function toggleInventory() {
-  inventoryVisible = !inventoryVisible;
-  inventoryEl.classList.toggle("visible", inventoryVisible);
-  if (inventoryVisible) {
-    paintInventory();
-  }
-}
-
-function paintInventory() {
-  const state = JSON.parse(hud());
-  if (!state.survival || !state.survival.pack) {
-    invItemsEl.innerHTML = "<div class=\"item\">empty</div>";
-    return;
-  }
-  invItemsEl.innerHTML = "";
-  for (const item of state.survival.pack) {
-    const el = document.createElement("div");
-    el.className = "item";
-    el.textContent = item.name.replace(/_/g, " ") + " ×" + item.count;
-    invItemsEl.appendChild(el);
-  }
-}
-
-// The compass: a simple indicator of which way is north.
-const compassEl = document.getElementById("compass");
-const needleEl = compassEl.querySelector(".needle");
-
-function updateCompass() {
-  const state = JSON.parse(hud());
-  if (!state.look) return;
-  // The needle points north (0 degrees), so it rotates opposite to the look angle.
-  const angle = -state.look.yaw * 180 / Math.PI;
-  needleEl.style.transform = `rotate(${angle}deg)`;
-}
-
-// The debug toggle: F3 shows the frame rate and other diagnostics.
-const debugEl = document.getElementById("debug");
-
-let debugVisible = false;
-
-function toggleDebug() {
-  debugVisible = !debugVisible;
-  debugEl.classList.toggle("visible", debugVisible);
-}
-
-function updateDebug() {
-  if (!debugVisible) return;
-  const state = JSON.parse(hud());
-  debugEl.textContent = `fps  ${state.fps || "?"}\n` +
-    `tris ${state.triangles || "?"}\n` +
-    `pos  ${state.position ? state.position.map(p => p.toFixed(1)).join(", ") : "?"}`;
-}
-
-// Keyboard shortcuts for the remaining UI.
-window.addEventListener("keydown", (e) => {
+  if (titleVisible) return;
   if (e.key === "i" || e.key === "I") {
     e.preventDefault();
     toggleInventory();
   } else if (e.key === "F3") {
     e.preventDefault();
     toggleDebug();
-  }
-});
-
-});
-
-  if (e.key === "Escape") {
-    e.preventDefault();
-    togglePause();
   }
 });
 

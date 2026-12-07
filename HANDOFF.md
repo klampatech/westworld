@@ -4,6 +4,73 @@ Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
 
+## 2026-12-06 — The UI entry above overstated itself: the page's JS was broken, and CI caught it
+
+- **What landed.** PR #9's CI failed on `tools/proofs/mouse.sh` — "the click
+  did not lock the pointer" — and the cause was in the missing-UI work this
+  branch added, not in the proof. Two bugs in `assets/web/index.html`, both
+  fixed here:
+
+  - **The setup code was nested inside the wrong handler.** The title screen,
+    the Play button, the inventory screen, the compass and the debug toggle
+    were all defined inside the body of the ESC keydown listener, so none of
+    them was registered at page load — the Play button had no click handler
+    until the first key was pressed, and every keypress re-registered the lot.
+    The page parsed; it just did nothing until a keydown. The handlers now sit
+    at top level, and the compass and debug updates are called from the frame
+    tick (the compass also read `state.look.yaw`, a field the hud never
+    carries; it reads `state.yaw` now).
+  - **The title screen ate the click that takes the pointer.** The mouse
+    proof (and `hunt.py` and `loop.py` with it) click the middle of the canvas
+    the way a person clicks "click to look around"; the title overlay sat on
+    top of that click and swallowed it. The title is now click-through except
+    for its own button (D64): a click anywhere falls to the canvas, which takes
+    the lock, and the page hides the title as the click arrives. The Play
+    button remains the explicit affordance. No proof was edited.
+
+  The 2026-12-06 UI entry above said "the UI is now complete for Phase 0".
+  That was not true when it was written: the build passed, but the UI never
+  ran in a browser — the handlers were never registered, and the branch's own
+  CI failed on it. Stated plainly because a handoff that overstates is worse
+  than one that admits the gap.
+
+- **What was verified, and how.** `tools/proofs/mouse.sh` — green: locked by
+  a click, looked around, broke a block with the left click, placed one with
+  the right click; `console_errors_or_warnings: []`. Then every proof in
+  `tools/proofs/` that CI runs, each on its own port: town, horse, npc, mouse,
+  players, audio, edits, predict, no-offline, survival, hunt, well, climate,
+  craft, daynight, and `loop.sh` (not in CI but it clicks the canvas too) —
+  **all exit 0**. `cargo test --workspace` — 441 tests, 0 failures.
+  `cargo clippy --workspace --all-targets -- -D warnings` and
+  `cargo fmt --all -- --check` — clean. Two failures on the first pass were
+  environmental and are recorded as such: daynight refused to run because a
+  stale server from a Dec 5 session still answered on port 8340 (killed, then
+  green), and `loop.sh`'s jump measurement flaked once under the load of a
+  dozen stale servers (green on re-run, untouched code).
+
+- **What is NOT verified.** Still no human has looked at the UI or the render.
+  The proofs measure behaviour, not looks: nobody has seen the title screen,
+  the pause menu, the inventory, the compass or the violet shadows in a real
+  browser session. The in-game render still carries flat-ish ambient light;
+  rule 4's atmospheric perspective is in the renderer code and the software
+  backend's tests, not in a human's eye.
+
+- **What was deliberately not done.** The regenerated proof pictures in
+  `docs/proofs/` were left uncommitted — the PR's diff stays code and docs,
+  and CI uploads the pictures as an artifact anyway. The stale
+  `westworld-server` processes from earlier sessions were killed only where
+  they squatted a proof port (8340–8342 and 8450); the dev servers on 8099,
+  8130 and 8350/8351/8360/8361 were left alone.
+
+- **The ONE next task.** Push this fix, wait for PR #9's CI to run green, and
+  hand it to Kyle. If CI is green and the PR is merged, the next task is the
+  one the 2026-12-06 entry named: **positional audio** — a mono bed and
+  unpositioned one-shots are enough for Phase 0, and a panner is a decision of
+  its own. Before any of that, if a human is available: one playtest pass over
+  the UI and the render, because that is the one verification no headless
+  proof can do.
+
+
 ## 2026-12-06 — The missing UI: title screen, pause menu, inventory, compass, debug toggle
 
 - **What landed.** The game has a hotbar, a craft bar and an HUD, but no
