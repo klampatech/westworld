@@ -188,66 +188,85 @@ def main() -> int:
         if code != 400:
             failures.append(f"a hit away from the herd answered {code}")
 
-        # Now the hunt itself: the proof walks to the nearest animal with the
-        # `W` key a person presses, and swings. The walk is the proof's own
-        # — it does not teleport the body — because a hunt proved by a
-        # teleport proves the teleport.
-        nearest = min(
-            published,
-            key=lambda a: (a["position"][0] - state["position"][0]) ** 2
-            + (a["position"][2] - state["position"][2]) ** 2,
-        )
-        dx = nearest["position"][0] - state["position"][0]
-        dz = nearest["position"][2] - state["position"][2]
-        yaw = math.atan2(-dx, -dz)
-        page.evaluate("([y, p]) => window.__westworld.set_look(y, p)", [yaw, 0.0])
-        page.keyboard.down("KeyW")
-        arrived = False
-        deadline = time.time() + 20.0
-        while time.time() < deadline:
-            s = hud_state(page)
-            na = s.get("nearest_animal")
-            if na and na["distance"] <= 3.0:
-                arrived = True
-                break
+        # Now the hunt itself. The proof takes the mouse FIRST — the click a
+        # person gives a game that says "click to look around" — and only
+        # then walks. The order matters: the animals wander (D47) and the
+        # lock is not instantaneous, so a proof that walks first and locks
+        # after spends the animal's wander on the lock, and the swing click
+        # then finds the animal out of the client's reach guess and asks the
+        # server for nothing — no meat, no refusal, a silent miss. Measured
+        # in CI 2026-12-07: exactly that. The walk is the proof's own — it
+        # does not teleport the body — because a hunt proved by a teleport
+        # proves the teleport.
+        cx, cy = args.width // 2, args.height // 2
+        page.mouse.click(cx, cy)
+        deadline = time.time() + 10.0
+        while time.time() < deadline and not hud_state(page).get("locked"):
             time.sleep(0.1)
-        page.keyboard.up("KeyW")
+        if not hud_state(page).get("locked"):
+            failures.append("the click that should have taken the mouse did not")
+
+        # The swing: left click while an animal is in reach is a swing, and
+        # the server decides. The meat lands in the pack. The click is a real
+        # mouse click on the canvas — the same trusted event the mouse proof
+        # uses to break a block — because a hunt proved by a synthetic event
+        # proves less than a hunt proved by a click. The herd wanders, so the
+        # walk and the swing are a loop: aim at the animal's current position,
+        # walk to it, swing, and read the pack — and if the animal has drifted
+        # out of reach, aim and walk again, up to a minute.
+        before_pack = hud_state(page)["survival"]["pack"]
+        meat = []
+        swings = 0
+        arrived = False
+        deadline = time.time() + 60.0
+        while time.time() < deadline and not meat:
+            published = animals(page)
+            state = hud_state(page)
+            if not published:
+                break
+            nearest = min(
+                published,
+                key=lambda a: (a["position"][0] - state["position"][0]) ** 2
+                + (a["position"][2] - state["position"][2]) ** 2,
+            )
+            dx = nearest["position"][0] - state["position"][0]
+            dz = nearest["position"][2] - state["position"][2]
+            yaw = math.atan2(-dx, -dz)
+            page.evaluate("([y, p]) => window.__westworld.set_look(y, p)", [yaw, 0.0])
+            page.keyboard.down("KeyW")
+            arrived = False
+            walk_deadline = time.time() + 20.0
+            while time.time() < walk_deadline:
+                s = hud_state(page)
+                na = s.get("nearest_animal")
+                if na and na["distance"] <= 2.5:
+                    arrived = True
+                    break
+                time.sleep(0.1)
+            page.keyboard.up("KeyW")
+            if not arrived:
+                continue
+            page.mouse.click(cx, cy)
+            swings += 1
+            for _ in range(20):
+                time.sleep(0.1)
+                s = hud_state(page)
+                meat = [p for p in s["survival"]["pack"] if p["name"] == "raw_meat"]
+                if meat or s.get("hit_refusal"):
+                    break
         report["stages"]["walked_to_the_herd"] = {
             "arrived": arrived,
             "nearest": hud_state(page).get("nearest_animal"),
         }
         if not arrived:
             failures.append("the proof never walked within reach of an animal")
-
-        # The swing: left click while an animal is in reach is a swing, and
-        # the server decides. The meat lands in the pack. The click is a real
-        # mouse click on the canvas — the same trusted event the mouse proof
-        # uses to break a block — because a hunt proved by a synthetic event
-        # proves less than a hunt proved by a click. The first click takes
-        # the mouse (pointer lock); the second is the swing.
-        before_pack = hud_state(page)["survival"]["pack"]
-        canvas = page.query_selector("canvas")
-        box = canvas.bounding_box()
-        page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
-        # The first click takes the mouse, and the lock is not instantaneous:
-        # a fixed sleep here raced it in CI, and the "swing" arrived while the
-        # pointer was still unlocked — it took the lock a second time and
-        # swung nothing. Wait for the lock the way mouse.py does; the swing is
-        # still a trusted click, it is just no longer a race.
-        deadline = time.time() + 10.0
-        while time.time() < deadline and not hud_state(page).get("locked"):
-            time.sleep(0.1)
-        if not hud_state(page).get("locked"):
-            failures.append("the click that should have taken the mouse did not")
-        page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
-        time.sleep(0.8)
         after = hud_state(page)
         report["stages"]["swing"] = {
+            "swings": swings,
             "pack_before": before_pack,
             "pack_after": after["survival"]["pack"],
             "hit_refusal": after.get("hit_refusal"),
         }
-        meat = [p for p in after["survival"]["pack"] if p["name"] == "raw_meat"]
         if not meat or meat[0]["count"] < 1:
             failures.append(f"the swing left no meat: {after['survival']['pack']}")
 
