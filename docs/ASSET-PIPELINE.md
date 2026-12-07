@@ -167,6 +167,103 @@ yet, so it is a decision not to install 500 MB of software yet.
 Installing Blender later is cheap: it is one download, and it does not
 change anything else in this pipeline.
 
+---
+
+## The three new pipelines (2026-12-07)
+
+Kyle named the real constraint on 2026-12-07: the bottleneck is **art and
+design, not code**. This section is the answer, and it is written so that
+none of it bends the rulebook. The decisions are D76 (3D) and D78 (art and
+design).
+
+### Style-locked reference art — the MiniMax image models
+
+`mmx image generate --subject-ref type=character,image=<path>` pins the look
+of an existing image and produces more in the same style. That is a
+**consistent art direction at volume**, which is precisely the thing a rulebook
+cannot produce by itself and a human artist cannot produce at the speed this
+project needs.
+
+Where it goes, and where it does not:
+
+- **Into `concept-art/`** — the same place Grover's nine renders live. Style-
+  locked renders are **evidence**, and they are the best evidence there is
+  for "does this art direction hold up across subjects". No pixel ships.
+- **Into the rulebook's orbit** — a render can *become* a palette entry or a
+  material reference, the way concept 09's hexes became the approved palette.
+  That is how the direction stays measured.
+- **Not into the shipped atlas** — and this is the load-bearing part. The
+  atlas is byte-reproducible and CI-diffable; a generated image is
+  stochastic, the model can change, and the bytes drift. A shipped atlas that
+  cannot be regenerated is a shipped atlas nobody can review.
+
+The one thing that must never happen: a generated image becomes the atlas by
+being pasted in. The painters stay the source.
+
+### The hero overlay — the way a generated image *does* ship
+
+There is a middle path, and it preserves both guarantees.
+
+- The **base atlas** stays exactly what it is: painted by `materials.rs`,
+  byte-reproducible, regenerated and diffed by CI.
+- A **hero overlay** is a committed image (or a set of tiles) composited
+  *over* the base by `asset-gen` at build time — for the handful of surfaces
+  that deserve more than a procedural painter: a hero portrait, a wanted
+  poster, a painted sign, the saloon's back bar.
+- **The rule checks run on the composite.** The saturation cap, the green
+  rule, the structure floor and the palette all apply to the overlay exactly
+  as they apply to a painted tile. A generated image that fails the rulebook
+  fails the build.
+- The overlay is **committed and checked, not regenerated**. CI diffs it as an
+  input, the same way it diffs a PNG it cannot rebuild.
+
+So the reproducibility guarantee becomes precise rather than broken: *the
+generated base is byte-reproducible; the overlay is committed, composited
+and measured.* Both halves are reviewable. Neither half is a mystery file.
+
+### 3D — headless, scripted, reproducible
+
+Kyle asked on 2026-12-07 what it takes to have the local model drive 3D. The
+answer is the one this section already gives: **not MCP.**
+
+- **The path:** `blender --background --python tools/props/build.py`. The
+  model writes the script; the script is the source of truth; CI runs it and
+  diffs the glTF. Blender is not installed today and installing it is one
+  download.
+- **D21's four requirements stand unchanged:** the character must not read
+  as a voxelised minifig; the output must be consumable by the voxel
+  pipeline (a block grid, or a low-poly mesh remeshed to blocks, because the
+  game still runs on cubes); the pipeline must be reproducible from source;
+  glTF in, glTF out, with the generated atlas as the shared texture source.
+- **The outcome is still open.** The *character treatment* is decided by a
+  three-way prototype render — voxelised minifig, non-voxel rigged figure,
+  stylised low-poly — and not by argument. That render is the next piece of
+  art work, and it needs a D-number of its own when it lands.
+
+**What the AI 3D services are, for the record.** *Higgsfield* is an AI
+**video and image** generation platform — directorial control over generated
+video, image-to-video, effect presets. It cannot produce a mesh and it is
+not on the asset path; it is useful for concept and motion reference.
+Image-to-3D model APIs (TRELLIS, Hunyuan3D, Tripo, Meshy) produce good
+meshes, but they are stochastic and **not block-aligned** — so they feed
+*concept*, and the shipped mesh comes from the script. The distinction is
+the same one the concept renders already live under: **evidence, not
+deliverables.**
+
+### UI mocks — a reference, not a source
+
+Kyle offered to have Claude Sonnet produce Figma-style UI mocks. The
+contract for that is `docs/UI-DESIGN.md`, and the short version is the same
+rule as the concept renders: **a mock is a reference.** Its layout is the
+deliverable; its pixels are not. The shipped screen is built from a UI spec
+— boxes with coordinates, colours, type sizes and spacing — because a PNG
+cannot be tested, diffed or resized, and the chrome's colours come from the
+palette and are measured by the same checks as the atlas.
+
+UI chrome is subject to the rulebook too: no saturated green, the saturation
+cap, the structure floor, and the world's own light on a panel edge.
+
+
 ## What is NOT solved by this pipeline
 
 - **The character.** The concept renders say a voxelised human reads as a
