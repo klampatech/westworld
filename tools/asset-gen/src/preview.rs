@@ -23,6 +23,11 @@ pub const SHADE: [f64; 3] = [
 /// number the client's `SHADE_MIX` carries — a shadow is a colour, not a
 /// darkened copy of the lit colour, and never black.
 pub const SHADE_MIX: f64 = 0.6;
+/// The dusty fill (D69): the sun's own warmth returned by the air and the
+/// desert floor to a face turned from the sun. The same share the client's
+/// palette carries (`FILL_SHARE`), at full light — the preview is always
+/// noon, so the fill never dims here.
+pub const FILL: [f64; 3] = [1.06 * 0.55, 0.99 * 0.55, 0.86 * 0.55];
 
 /// The sun: one light, in the west, low (rule 4). This is the *game's* sun —
 /// the same raw direction `Sun::default` carries in the client's mesh.rs — so
@@ -356,26 +361,37 @@ pub fn render_terrain(atlas: &Atlas, world: &mut World, opts: &RenderOptions) ->
     }
 }
 
-/// The light a face receives: the shade colour, pulled toward the sun's
-/// warmth by how much the face is turned to the sun.
+/// The light a face receives. The mesher's rule, written again here (D69):
+/// a face the sun cannot reach — the cast shadow covers it, or it is turned
+/// away from the sun — is lit by the shade's own violet; a face the sun
+/// reaches is lit by that sun, turned or not, plus the dusty fill for the
+/// turn it is missing. Carrying a partially-turned face toward the shade was
+/// the old model, and it crushed every sunlit surface into a muddy mid-tone:
+/// the ceiling of a pure-white top face under the low sun was (144,123,134),
+/// and the mesa's pale cap rock could not be rendered pale at any albedo (W2).
 fn face_light(sun: [f64; 3], normal: [f64; 3], lit: f64) -> [f64; 3] {
     let d = (sun[0] * normal[0] + sun[1] * normal[1] + sun[2] * normal[2]).max(0.0);
-    let k = d * lit;
+    if lit <= 0.0 || d <= 0.0 {
+        return SHADE;
+    }
     let sun_colour = [1.06, 0.99, 0.86];
     [
-        SHADE[0] + (sun_colour[0] - SHADE[0]) * k,
-        SHADE[1] + (sun_colour[1] - SHADE[1]) * k,
-        SHADE[2] + (sun_colour[2] - SHADE[2]) * k,
+        sun_colour[0] * d + FILL[0] * (1.0 - d),
+        sun_colour[1] * d + FILL[1] * (1.0 - d),
+        sun_colour[2] * d + FILL[2] * (1.0 - d),
     ]
 }
 
-/// How far a face is carried toward the shade violet (D66): the share of the
-/// sun the face is missing, times the same mix the client's shade() runs. A
-/// face turned from the sun, or one the cast shadow covers, is carried all
-/// the way; a face the sun fills is not carried at all.
+/// How far a face is carried toward the shade violet (D66, D69): the carry is
+/// weighed by the shadow alone — a face the sun reaches is not carried at
+/// any turn, and a face it cannot reach is carried all the way.
 fn face_mix(sun: [f64; 3], normal: [f64; 3], lit: f64) -> f64 {
     let d = (sun[0] * normal[0] + sun[1] * normal[1] + sun[2] * normal[2]).max(0.0);
-    SHADE_MIX * (1.0 - d * lit)
+    if lit <= 0.0 || d <= 0.0 {
+        SHADE_MIX
+    } else {
+        0.0
+    }
 }
 
 /// Write a render as a PNG.
@@ -485,24 +501,17 @@ mod tests {
         // the way to the shade violet (D66).
         assert!((face_mix(s, [1.0, 0.0, 0.0], 0.0) - SHADE_MIX).abs() < 1e-9);
         assert!((face_mix(s, [-1.0, 0.0, 0.0], 0.0) - SHADE_MIX).abs() < 1e-9);
-        // A face the sun fills is carried only by the sun it *misses*: the
-        // west face's normal is not the sun's direction — the sun is tilted —
-        // so it keeps the sky's share, but far less than a shadowed face.
-        let west_lit = face_mix(s, [-1.0, 0.0, 0.0], 1.0);
-        assert!(
-            west_lit > 0.0 && west_lit < SHADE_MIX * 0.5,
-            "a lit face carries too much shadow: {west_lit}"
-        );
-        // The carry is continuous in the sun a face gets, not a step: a west
-        // face at half its sun is carried part of the way, between the two
-        // ends above.
-        let d = -s[0]; // the west face's share, s[0] being negative
-        let half = face_mix(s, [-1.0, 0.0, 0.0], 0.5);
-        assert!(
-            (half - SHADE_MIX * (1.0 - 0.5 * d)).abs() < 1e-9,
-            "the carry is not continuous: {half}"
-        );
-        assert!(half > 0.0 && half < SHADE_MIX, "the mix is not between");
+        // D69: the carry is weighed by the shadow alone. A face the sun
+        // reaches is not carried at all, however tilted it is from the sun —
+        // the west face and the top face are filled with the dusty warmth,
+        // not carried toward the violet. The old model carried them by the
+        // sun they *missed*, and that carry is what crushed the pale cap
+        // rock into mud.
+        assert_eq!(face_mix(s, [-1.0, 0.0, 0.0], 1.0), 0.0);
+        assert_eq!(face_mix(s, [0.0, 1.0, 0.0], 1.0), 0.0);
+        // And a face the sun cannot reach — turned away, even in open light —
+        // is carried all the way, the mesher's own rule.
+        assert_eq!(face_mix(s, [1.0, 0.0, 0.0], 1.0), SHADE_MIX);
     }
 
     #[test]
@@ -515,6 +524,22 @@ mod tests {
         );
         let top = face_light(s, [0.0, 1.0, 0.0], 1.0);
         assert!(top[0] > SHADE[0], "the top face is not lit");
+        // D69: the lit top face is the sun plus the fill, not the old
+        // shade-to-sun lerp. At the game's low sun the top face's share is
+        // the sun's own y, and the fill makes up the rest of the turn.
+        let d = s[1];
+        let sun_colour = [1.06, 0.99, 0.86];
+        for i in 0..3 {
+            let expect = sun_colour[i] * d + FILL[i] * (1.0 - d);
+            assert!(
+                (top[i] - expect).abs() < 1e-9,
+                "the top face is not sun-plus-fill: {top:?} vs {expect}"
+            );
+        }
+        // And the fill lifts it well clear of the old model's ceiling: the
+        // old light on a pure-white top face was (144,123,134)/255, a muddy
+        // grey; the new one is the sun's own warmth.
+        assert!(top[0] > 0.75, "the lit top face is not warm: {top:?}");
     }
 
     #[test]
@@ -528,5 +553,110 @@ mod tests {
             r.min_height,
             r.max_height
         );
+    }
+
+    #[test]
+    fn the_mesa_tops_read_as_pale_cap_rock() {
+        // W2, measured in the picture: the butte the origin cell places by
+        // hand wears a pale bone cap — the single most recognisable feature
+        // of the country. The cap is structurally there (the generator lays
+        // cap_rock two blocks deep on every MesaTop) and the texture is the
+        // concept's own pale sandstone; what this test pins is that the
+        // *render* shows it. Under the old shade-to-sun light the cap's top
+        // measured (131,98,88) — a muddy brown, indistinguishable from the
+        // plain, and no albedo could have lifted it. Under D69's fill the
+        // same top reads pale bone.
+        let atlas = Atlas::build();
+        let mut world = World::new(westworld_core::DEFAULT_SEED);
+        let opts = RenderOptions::default();
+        let r = render_terrain(&atlas, &mut world, &opts);
+
+        // The butte, and its top column's surface block.
+        let col = world.landform().column(-34, -28);
+        assert_eq!(
+            block_def(col.surface).name,
+            "cap_rock",
+            "the butte is not wearing its cap"
+        );
+
+        // The projection, recomputed exactly as render_terrain computes it.
+        let n = opts.size;
+        let s = opts.scale as f64;
+        let half = (n / 2) as i32;
+        let (cx, cz) = opts.centre;
+        let mut max_height = 0u32;
+        let mut min_height = u32::MAX;
+        for lz in 0..n {
+            for lx in 0..n {
+                let (x, z) = (lx as i32 - half + cx, lz as i32 - half + cz);
+                let t = world.landform().column(x, z).top;
+                max_height = max_height.max(t);
+                min_height = min_height.min(t);
+            }
+        }
+        let project_raw = |x: f64, y: f64, z: f64| -> [f64; 2] {
+            let mx = -x;
+            [(mx - z) * s, (mx + z) * s * 0.5 - y * s]
+        };
+        let (x_lo, x_hi) = (cx as f64 - half as f64, cx as f64 + half as f64);
+        let (z_lo, z_hi) = (cz as f64 - half as f64, cz as f64 + half as f64);
+        let (y_lo, y_hi) = (min_height as f64 - 3.0, max_height as f64 + 2.0);
+        let mut min_sx = f64::MAX;
+        let mut max_sx = f64::MIN;
+        let mut min_sy = f64::MAX;
+        let mut max_sy = f64::MIN;
+        for x in [x_lo, x_hi] {
+            for z in [z_lo, z_hi] {
+                for y in [y_lo, y_hi] {
+                    let p = project_raw(x, y, z);
+                    min_sx = min_sx.min(p[0]);
+                    max_sx = max_sx.max(p[0]);
+                    min_sy = min_sy.min(p[1]);
+                    max_sy = max_sy.max(p[1]);
+                }
+            }
+        }
+        let origin = [-min_sx + 8.0, -min_sy + 8.0];
+        let p = project_raw(-34.0, col.top as f64 + 1.0, -28.0);
+        let px = (p[0] + origin[0]) as i64;
+        let py = (p[1] + origin[1]) as i64;
+
+        // Sample the cap around the projected centre of the butte's top.
+        let mut sum = [0.0f64; 3];
+        let mut count = 0;
+        for dy in -8..=8i64 {
+            for dx in -8..=8i64 {
+                let x = px + dx;
+                let y = py + dy;
+                if x < 0 || y < 0 || x as usize >= r.width || y as usize >= r.height {
+                    continue;
+                }
+                let i = (y as usize * r.width + x as usize) * 4;
+                sum[0] += r.pixels[i] as f64;
+                sum[1] += r.pixels[i + 1] as f64;
+                sum[2] += r.pixels[i + 2] as f64;
+                count += 1;
+            }
+        }
+        assert!(count > 200, "the butte top is not in the picture");
+        let mean = [
+            sum[0] / count as f64,
+            sum[1] / count as f64,
+            sum[2] / count as f64,
+        ];
+
+        // Pale bone: every channel well up, warm — red over green over blue
+        // — and never violet (which would put blue over green). Muted, not
+        // candy: the rulebook's own cap on saturation.
+        assert!(mean[0] >= 170.0, "the cap is not pale: {mean:?}");
+        assert!(mean[1] >= 128.0, "the cap is not pale: {mean:?}");
+        assert!(mean[2] >= 78.0, "the cap is not pale: {mean:?}");
+        assert!(
+            mean[0] - mean[2] >= 70.0,
+            "the cap is not warm bone: {mean:?}"
+        );
+        assert!(mean[1] > mean[2], "the cap went violet: {mean:?}");
+        let sat = (mean[0] - mean[2]) / mean[0];
+        assert!(sat <= 0.55, "the cap is candy: saturation {sat:.3}");
     }
 }
