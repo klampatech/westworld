@@ -58,6 +58,22 @@ where the build actually is.
   scope expansion) is still green and still waiting on the W2 merge order;
   this branch stacks on it.
 
+- **A note on the numbering, and on the merge order.** These two decisions
+  were first written as **D79** and **D80**, and are now **D81** and
+  **D82**. The build agent merged its own **D79** (the tilted strata) into
+  `main` while this branch was open, and its concurrent green-water work
+  claims **D80** — two agents writing one decision log at once, so the
+  numbers had to move. The rule that made this cheap: a decision's number
+  belongs to the **merged** log, and the branch that renumbers is the
+  branch that is still open. Both branches were also rebased onto the new
+  `main` and their doc conflicts resolved by hand — the agent's decisions
+  and mine both stand. **Merge order: #15 first, then #16**, and #16's base
+  retargets to `main` when #15 lands. One pre-existing defect noticed on
+  the way: **`main` has two decisions numbered D44** (the "neither side
+  simulates a body it cannot stand on" decision, and "the client's first
+  slice") — a duplicate that predates this branch and is left alone here
+  rather than renumbered under a live agent.
+
 ## 2026-12-07 — The strata are no longer a layer cake: the cliff faces are
 ## tilted-and-eroded geology, and the preview tells the truth about them
 ## (D79, W3)
