@@ -45,6 +45,13 @@ pub struct Palette {
     /// because it is the sun's warmth: when the sun is gone the dust returns
     /// nothing, and night stays night (D61).
     pub fill: [f32; 3],
+    /// How much of the hour is the sun's own warmth returning (D93): the
+    /// fill's own curve, `light` squared. A face turned away from the sun
+    /// reads the warm dark only while the sun's warmth is in the air; as
+    /// the hour falls this sinks to nothing and the turned-away face falls
+    /// back to the night's own colour, the shade. It is the palette's, not
+    /// the shader's, so the two backends cannot drift about what hour it is.
+    pub warmth: f32,
 }
 
 impl Default for Palette {
@@ -86,6 +93,9 @@ impl Palette {
         // (D61) rather than a lit one, while noon keeps the full fill that
         // lets the mesa's cap rock read pale (D69).
         let fill_dim = light * light;
+        // D93: the same curve, published — the warm dark a turned-away face
+        // reads is carried only as far as the sun's warmth is in the air.
+        let warmth = fill_dim;
         Self {
             sky: [
                 0x6f as f32 / 255.0 * sky_dim,
@@ -118,6 +128,7 @@ impl Palette {
                 0.99 * FILL_SHARE * fill_dim,
                 0.86 * FILL_SHARE * fill_dim,
             ],
+            warmth,
         }
     }
 }
@@ -243,6 +254,16 @@ pub fn haze_amount(distance: f32, start: f32, end: f32) -> f32 {
 /// corner at the shade itself, so a shadow is never black.
 pub const SHADE_MIX: f32 = 0.6;
 
+/// How warm the warm dark is (D93): the share of the sun's colour a face
+/// turned away from the sun reads at full light. Reading 09's own dark
+/// warm pixels measure a median of (82,31,24) — deep reddish-brown — and
+/// on the approved canyon red `#b5502b` under this share the warm dark
+/// measures (81,33,16): the concept's own read, not a darkened copy of it.
+/// The warm dark is carried only as far as `palette.warmth` returns it,
+/// so the night's turned-away faces fall back to the shade's own colour
+/// (D61) rather than reading warm in a sun that is not there.
+pub const TURN_SHARE: f32 = 0.42;
+
 /// The colour of one fragment: the texture, lit, carried toward the shade
 /// violet in shadow, then washed toward the sky.
 ///
@@ -255,22 +276,34 @@ pub const SHADE_MIX: f32 = 0.6;
 ///
 /// **D69 — the violet carry is weighed by the shadow, not by the sun the
 /// fragment is missing.** `sun` is the face's turn toward the sun times
-/// whether the sun reaches it at all; `shadow` is the two states in which the
-/// sun does not reach it: a cast shadow, or a face turned away. A fragment in
-/// shadow is carried to the shade violet by `SHADE_MIX` (D66, unchanged to
-/// the colour). A fragment that *sees* the sun is lit by that sun plus
-/// `palette.fill` — the sun's own warmth returned by the dusty air — for the
-/// turn it is missing, and is not carried toward the shade at all. Carrying
-/// a partially-turned face toward the violet crushed every sunlit surface
-/// into a muddy mid-tone: the ceiling of a pure-white top face under the low
-/// sun was (144,123,134), and the mesa's pale cap rock could not be rendered
-/// pale at any albedo. A face at sixty degrees from a low sun is *filled*,
-/// not shadowed (W2).
+/// whether the sun reaches it at all; `shadow` is the state in which the sun
+/// looks at the face and the ray to it is blocked — a **cast shadow**. A
+/// fragment in a cast shadow is carried to the shade violet by `SHADE_MIX`
+/// (D66, unchanged to the colour). A fragment that *sees* the sun is lit by
+/// that sun plus `palette.fill` — the sun's own warmth returned by the dusty
+/// air — for the turn it is missing, and is not carried toward the shade at
+/// all. Carrying a partially-turned face toward the violet crushed every
+/// sunlit surface into a muddy mid-tone: the ceiling of a pure-white top
+/// face under the low sun was (144,123,134), and the mesa's pale cap rock
+/// could not be rendered pale at any albedo. A face at sixty degrees from a
+/// low sun is *filled*, not shadowed (W2).
+///
+/// **D93 — the split: a cast shadow is not a face turned away.** Reading
+/// 09 keeps two shadow populations: cast shadows on the ground in the
+/// shade's plum, and shaded *faces* in a warm dark — "deep reddish-brown
+/// and dark chocolate", a median of (82,31,24) measured off the concept's
+/// own dark pixels. The mesher used to carry both states to the same plum,
+/// and the backlit street read 47% dark-plum against the concept's 6%.
+/// `turned` is the second state: the face's own normal looks away from the
+/// sun, so no ray is even cast. A turned-away face reads the warm dark —
+/// the sun's colour at `TURN_SHARE`, carried only as far as
+/// `palette.warmth` returns it — and takes no violet carry at all.
 #[allow(clippy::too_many_arguments)] // the fragment's own state, one arg each
 pub fn shade(
     tex: [f32; 3],
     sun: f32,
     shadow: f32,
+    turned: f32,
     ambient: f32,
     haze: f32,
     sun_dot: f32,
@@ -281,17 +314,27 @@ pub fn shade(
     let ambient = 0.35 + 0.65 * ambient.clamp(0.0, 1.0);
     let sun = sun.clamp(0.0, 1.0);
     let shadow = shadow.clamp(0.0, 1.0);
+    let turned = turned.clamp(0.0, 1.0);
     let mut out = [0.0f32; 3];
     for i in 0..3 {
-        // The light: in shadow the shade's own violet; in sun the sun plus
-        // the fill the face is missing; between, the two in the shadow's
-        // share, so a shadow edge blends from warm to violet smoothly.
+        // The light: in a cast shadow the shade's own violet; in sun the sun
+        // plus the fill the face is missing; between, the two in the
+        // shadow's share, so a shadow edge blends from warm to violet
+        // smoothly.
         let shade_light = palette.shade[i] * ambient;
         let fill_light = palette.sun[i] * sun + palette.fill[i] * (1.0 - sun) * ambient;
-        let light = shade_light * shadow + fill_light * (1.0 - shadow);
+        let base = shade_light * shadow + fill_light * (1.0 - shadow);
+        // D93: the warm dark a turned-away face reads. The sun's warmth at
+        // TURN_SHARE, floored by the shade where the hour has taken the
+        // warmth away, so night keeps the shade's own colour (D61).
+        let warm_light = (palette.shade[i] * (1.0 - palette.warmth)
+            + palette.sun[i] * TURN_SHARE * palette.warmth)
+            * ambient;
+        let light = base * (1.0 - turned) + warm_light * turned;
         let lit = tex[i] * light;
-        // D66: the shadow's own colour, weighed by the shadow alone — a
-        // shadow is a colour, not an absence, and never black.
+        // D66: the cast shadow's own colour, weighed by the shadow alone —
+        // a shadow is a colour, not an absence, and never black. A turned-
+        // away face takes no carry (D93): its warm dark is the read.
         let mix = SHADE_MIX * shadow;
         let shaded = lit * (1.0 - mix) + palette.shade[i] * mix;
         out[i] = shaded * (1.0 - haze) + sky[i] * haze;
@@ -365,11 +408,11 @@ mod tests {
         // but on the canyon's own red, the old `tex × shade` was dark brick
         // (a darkened copy of the lit colour), and the mix is what makes the
         // shadow plum.
-        let white = shade([1.0, 1.0, 1.0], 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, &p);
+        let white = shade([1.0, 1.0, 1.0], 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, &p);
         assert!((white[0] - p.shade[0]).abs() < 1e-6);
         assert!((white[2] - p.shade[2]).abs() < 1e-6);
         let red = [0.71, 0.31, 0.17]; // the approved canyon red's family
-        let c = shade(red, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, &p);
+        let c = shade(red, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, &p);
         // The old darkened copy: blue under a third of red, the hue still
         // brick. The mixed shadow lifts blue well above that — the 09
         // synthesis measures #4B314E, blue nearly level with red.
@@ -387,7 +430,7 @@ mod tests {
         // channels, and darker overall. The blue is allowed to rise above the
         // lit face's — warm sunlight carries little blue, and the violet cast
         // is exactly that rise — but the light as a whole falls.
-        let lit = shade(red, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, &p);
+        let lit = shade(red, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, &p);
         assert!(c[0] < lit[0] && c[1] < lit[1], "the shadow is not darker");
         let lum = |x: [f32; 3]| 0.2126 * x[0] + 0.7152 * x[1] + 0.0722 * x[2];
         assert!(
@@ -415,8 +458,89 @@ mod tests {
         // siding or canyon red cool. On the old #4a3357 this surface measured
         // blue above red at every sky level.
         let wood = [0.55f32, 0.42, 0.30];
-        let c = shade(wood, 0.0, 1.0, 0.35, 0.0, 0.0, 0.0, &p);
+        let c = shade(wood, 0.0, 1.0, 0.0, 0.35, 0.0, 0.0, 0.0, &p);
         assert!(c[0] >= c[2], "a shadowed warm surface reads cool: {c:?}");
+    }
+
+    #[test]
+    fn a_turned_away_face_reads_the_warm_dark_and_a_cast_shadow_reads_the_plum() {
+        // D93: reading 09 keeps two shadow populations, and the shader keeps
+        // them apart. A face turned away from the sun is not a cast shadow:
+        // it reads the warm dark — the sun's colour at TURN_SHARE, which on
+        // the canyon's red measures the concept's own dark-warm median
+        // (82,31,24) — and takes no violet carry. A cast shadow carries to
+        // the plum as before.
+        let p = Palette::default();
+        let red = [0.71f32, 0.31, 0.17];
+        let turned = shade(red, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, &p);
+        let expect = [
+            red[0] * p.sun[0] * TURN_SHARE,
+            red[1] * p.sun[1] * TURN_SHARE,
+            red[2] * p.sun[2] * TURN_SHARE,
+        ];
+        for i in 0..3 {
+            assert!(
+                (turned[i] - expect[i]).abs() < 1e-6,
+                "the warm dark is not the sun's share at TURN_SHARE: {turned:?}"
+            );
+        }
+        // The concept's own read: deep reddish-brown, red well above blue.
+        // (82,31,24) on 255 is the concept's median; this is the same hue.
+        assert!(
+            turned[0] > turned[2] * 2.0,
+            "the warm dark is not warm enough: {turned:?}"
+        );
+        // The cast shadow keeps the plum: blue carried above the warm dark's.
+        let cast = shade(red, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, &p);
+        assert!(
+            cast[2] > turned[2],
+            "the cast shadow is not plum enough: {cast:?}"
+        );
+        // And the warm dark is a dark, not a highlight: darker than the
+        // sunlit face in every channel the sun carries.
+        let lit = shade(red, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, &p);
+        assert!(
+            turned[0] < lit[0] && turned[1] < lit[1],
+            "the warm dark is not dark: {turned:?} vs {lit:?}"
+        );
+    }
+
+    #[test]
+    fn the_warm_dark_falls_back_to_the_shade_when_the_sun_is_gone() {
+        // D93 with D61: the warm dark is the sun's warmth returning, and it
+        // is carried only as far as palette.warmth (light squared) returns
+        // it. At the night's floor the turned-away face is the shade's own
+        // colour with a hair of sun in it — night keeps the night's colour,
+        // it does not read warm in a sun that is not there.
+        let night = Palette::at(0.18);
+        assert!(
+            (night.warmth - 0.18 * 0.18).abs() < 1e-6,
+            "the warmth is not the fill's own curve: {}",
+            night.warmth
+        );
+        let red = [0.71f32, 0.31, 0.17];
+        let turned = shade(red, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, &night);
+        let w = night.warmth;
+        let expect = [
+            red[0] * (night.shade[0] * (1.0 - w) + night.sun[0] * TURN_SHARE * w) * 1.0,
+            red[1] * (night.shade[1] * (1.0 - w) + night.sun[1] * TURN_SHARE * w) * 1.0,
+            red[2] * (night.shade[2] * (1.0 - w) + night.sun[2] * TURN_SHARE * w) * 1.0,
+        ];
+        for i in 0..3 {
+            assert!(
+                (turned[i] - expect[i]).abs() < 1e-6,
+                "the night's warm dark is not the shade floored: {turned:?}"
+            );
+        }
+        // The shade's r and b are level (D92), and the night's warmth is a
+        // hair: on a white texture the turned-away face at night still reads
+        // the shade's hue, not a warm one. (On the red texture above the
+        // texture's own warm hue dominates — the check is on the light.)
+        let white = shade([1.0, 1.0, 1.0], 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, &night);
+        assert!(
+            (white[0] - white[2]).abs() < 0.02,
+            "the night's turned face is not the shade's hue: {white:?}"
+        );
     }
 
     #[test]
@@ -424,7 +548,7 @@ mod tests {
         let p = Palette::default();
         // The floor of the darkest corner is SHADE_MIX of the shade itself,
         // whatever the texture: a shadow is a colour, not the absence of one.
-        let c = shade([0.0, 0.0, 0.0], 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, &p);
+        let c = shade([0.0, 0.0, 0.0], 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, &p);
         for i in 0..3 {
             assert!(
                 (c[i] - p.shade[i] * SHADE_MIX).abs() < 1e-6,
@@ -440,8 +564,8 @@ mod tests {
         // The mix is weighed by the shadow alone (D69): at full sun in the
         // open there is no shadow to carry, and the lit colour is untouched
         // by occlusion — the sun term is the sun, full stop.
-        let a = shade([0.7, 0.3, 0.2], 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, &p);
-        let b = shade([0.7, 0.3, 0.2], 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, &p);
+        let a = shade([0.7, 0.3, 0.2], 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, &p);
+        let b = shade([0.7, 0.3, 0.2], 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, &p);
         assert_eq!(a, b, "the sun term changed with occlusion");
         let expect = [0.7 * p.sun[0], 0.3 * p.sun[1], 0.2 * p.sun[2]];
         for i in 0..3 {
@@ -452,7 +576,7 @@ mod tests {
     #[test]
     fn a_fragment_in_full_sun_is_the_sun_colour_times_the_texture() {
         let p = Palette::default();
-        let c = shade([1.0, 1.0, 1.0], 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, &p);
+        let c = shade([1.0, 1.0, 1.0], 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, &p);
         assert!((c[0] - p.sun[0]).abs() < 1e-6);
         assert!((c[1] - p.sun[1]).abs() < 1e-6);
     }
@@ -460,8 +584,8 @@ mod tests {
     #[test]
     fn occlusion_darkens_the_shade_but_never_the_sun() {
         let p = Palette::default();
-        let open = shade([1.0, 1.0, 1.0], 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, &p);
-        let closed = shade([1.0, 1.0, 1.0], 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, &p);
+        let open = shade([1.0, 1.0, 1.0], 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, &p);
+        let closed = shade([1.0, 1.0, 1.0], 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, &p);
         assert!(closed[0] < open[0]);
         // The floor is 0.35 of the shade, so a fully occluded corner is dark
         // but never black.
@@ -472,11 +596,11 @@ mod tests {
     fn the_far_country_washes_toward_the_sky_at_its_own_angle() {
         let p = Palette::default();
         // The near country is the lit texture, with no wash.
-        let near = shade([0.7, 0.3, 0.2], 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, &p);
+        let near = shade([0.7, 0.3, 0.2], 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, &p);
         // A fragment at the horizon away from the sun dissolves into the
         // dusty gold of the horizon band (D67) — not the teal zenith. This is
         // the fix that stops the far country ending on a cold, crisp edge.
-        let far_away = shade([0.7, 0.3, 0.2], 1.0, 0.0, 1.0, 1.0, 0.0, 0.0, &p);
+        let far_away = shade([0.7, 0.3, 0.2], 1.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, &p);
         // (The band=1 mix is `sky + (horizon - sky)`, which floats a hair off
         // the gold itself, so this is an epsilon check, not an exact one.)
         for i in 0..3 {
@@ -487,7 +611,7 @@ mod tests {
         }
         // A fragment at the horizon on the sun's side dissolves into the
         // sun's own white, the way the 09 synthesis's street does.
-        let far_sun = shade([0.7, 0.3, 0.2], 1.0, 0.0, 1.0, 1.0, 1.0, 0.0, &p);
+        let far_sun = shade([0.7, 0.3, 0.2], 1.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0, &p);
         for i in 0..3 {
             assert!(
                 (far_sun[i] - p.sun[i]).abs() < 1e-6,
@@ -665,7 +789,7 @@ mod tests {
         // for the turn it is missing — it is not carried toward the shade.
         // The top face under the game's low sun: sun 0.505, no shadow.
         let tex = [0.71, 0.31, 0.17]; // the approved canyon red's family
-        let c = shade(tex, 0.505, 0.0, 1.0, 0.0, 0.0, 0.0, &p);
+        let c = shade(tex, 0.505, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, &p);
         let expect = [
             tex[0] * (p.sun[0] * 0.505 + p.fill[0] * 0.495),
             tex[1] * (p.sun[1] * 0.505 + p.fill[1] * 0.495),
@@ -708,7 +832,7 @@ mod tests {
             0xc0 as f32 / 255.0,
             0x8a as f32 / 255.0,
         ];
-        let c = shade(cap, 0.505, 0.0, 1.0, 0.0, 0.0, 0.0, &p);
+        let c = shade(cap, 0.505, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, &p);
         // Pale: every channel well up, and warm — red over green over blue,
         // never violet (which would put blue over green).
         assert!(c[0] > 0.68, "the cap is not pale: {c:?}");
@@ -722,7 +846,7 @@ mod tests {
         // And it reads as the palest thing on the butte: the canyon red on
         // its sunlit west face is the cliff under the cap, and the cap must
         // out-pale it in every channel.
-        let cliff = shade([0.71, 0.31, 0.17], 0.746, 0.0, 1.0, 0.0, 0.0, 0.0, &p);
+        let cliff = shade([0.71, 0.31, 0.17], 0.746, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, &p);
         for i in 0..3 {
             assert!(
                 c[i] > cliff[i],
@@ -738,9 +862,9 @@ mod tests {
         // so a fragment half in shadow is neither the fill's warm nor the
         // shade's violet but the two in the shadow's share — the edge blends.
         let tex = [0.71, 0.31, 0.17];
-        let sunlit = shade(tex, 0.505, 0.0, 1.0, 0.0, 0.0, 0.0, &p);
-        let shadowed = shade(tex, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, &p);
-        let edge = shade(tex, 0.25, 0.5, 1.0, 0.0, 0.0, 0.0, &p);
+        let sunlit = shade(tex, 0.505, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, &p);
+        let shadowed = shade(tex, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, &p);
+        let edge = shade(tex, 0.25, 0.5, 0.0, 1.0, 0.0, 0.0, 0.0, &p);
         let lum = |x: [f32; 3]| 0.2126 * x[0] + 0.7152 * x[1] + 0.0722 * x[2];
         assert!(
             lum(edge) > lum(shadowed) && lum(edge) < lum(sunlit),

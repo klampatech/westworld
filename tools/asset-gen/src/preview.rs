@@ -31,6 +31,14 @@ pub const SHADE_MIX: f64 = 0.6;
 /// palette carries (`FILL_SHARE`), at full light — the preview is always
 /// noon, so the fill never dims here.
 pub const FILL: [f64; 3] = [1.06 * 0.55, 0.99 * 0.55, 0.86 * 0.55];
+/// How warm the warm dark is (D93): the same share the client's `TURN_SHARE`
+/// carries, at full light — the preview is always noon, so the warmth never
+/// dims here and a turned-away face reads the sun's own colour at this share,
+/// the concept's dark-warm read, not the cast shadow's plum.
+pub const TURN_SHARE: f64 = 0.42;
+/// The sun's own colour, the one the palette carries and the preview lights
+/// with. Named so the warm dark and the lit face cannot drift apart.
+const SUN_COLOUR: [f64; 3] = [1.06, 0.99, 0.86];
 
 /// The sun: one light, in the west, low (rule 4). This is the *game's* sun —
 /// the same raw direction `Sun::default` carries in the client's mesh.rs — so
@@ -426,36 +434,49 @@ pub fn render_terrain(atlas: &Atlas, world: &mut World, opts: &RenderOptions) ->
     }
 }
 
-/// The light a face receives. The mesher's rule, written again here (D69):
-/// a face the sun cannot reach — the cast shadow covers it, or it is turned
-/// away from the sun — is lit by the shade's own violet; a face the sun
-/// reaches is lit by that sun, turned or not, plus the dusty fill for the
-/// turn it is missing. Carrying a partially-turned face toward the shade was
-/// the old model, and it crushed every sunlit surface into a muddy mid-tone:
-/// the ceiling of a pure-white top face under the low sun was (144,123,134),
-/// and the mesa's pale cap rock could not be rendered pale at any albedo (W2).
+/// The light a face receives. The mesher's rule, written again here (D69,
+/// split by D93): a face the sun looks at with the ray to it blocked — a
+/// **cast shadow** — is lit by the shade's own violet; a face **turned away**
+/// from the sun reads the warm dark, the sun's colour at `TURN_SHARE`; a face
+/// the sun reaches is lit by that sun plus the dusty fill for the turn it is
+/// missing. Carrying a partially-turned face toward the shade was the old
+/// model, and it crushed every sunlit surface into a muddy mid-tone: the
+/// ceiling of a pure-white top face under the low sun was (144,123,134), and
+/// the mesa's pale cap rock could not be rendered pale at any albedo (W2).
+/// Carrying a turned-away face to the same plum as a cast shadow was the
+/// other half of the old model, and it was why the backlit street read
+/// dark-plum everywhere against the concept's warm-dark shaded faces (D93).
 fn face_light(sun: [f64; 3], normal: [f64; 3], lit: f64) -> [f64; 3] {
     let d = (sun[0] * normal[0] + sun[1] * normal[1] + sun[2] * normal[2]).max(0.0);
-    if lit <= 0.0 || d <= 0.0 {
+    if d <= 0.0 {
+        // D93: turned away — the warm dark, not the cast shadow's plum.
+        return [
+            SUN_COLOUR[0] * TURN_SHARE,
+            SUN_COLOUR[1] * TURN_SHARE,
+            SUN_COLOUR[2] * TURN_SHARE,
+        ];
+    }
+    if lit <= 0.0 {
         return SHADE;
     }
-    let sun_colour = [1.06, 0.99, 0.86];
     [
-        sun_colour[0] * d + FILL[0] * (1.0 - d),
-        sun_colour[1] * d + FILL[1] * (1.0 - d),
-        sun_colour[2] * d + FILL[2] * (1.0 - d),
+        SUN_COLOUR[0] * d + FILL[0] * (1.0 - d),
+        SUN_COLOUR[1] * d + FILL[1] * (1.0 - d),
+        SUN_COLOUR[2] * d + FILL[2] * (1.0 - d),
     ]
 }
 
-/// How far a face is carried toward the shade violet (D66, D69): the carry is
-/// weighed by the shadow alone — a face the sun reaches is not carried at
-/// any turn, and a face it cannot reach is carried all the way.
+/// How far a face is carried toward the shade violet (D66, D69, D93): the
+/// carry is weighed by the **cast shadow** alone — a face the sun reaches is
+/// not carried at any turn, and a face in a cast shadow is carried all the
+/// way. A face turned away from the sun takes no carry at all (D93): its
+/// warm dark is the read, and reading 09 keeps the two populations apart.
 fn face_mix(sun: [f64; 3], normal: [f64; 3], lit: f64) -> f64 {
     let d = (sun[0] * normal[0] + sun[1] * normal[1] + sun[2] * normal[2]).max(0.0);
-    if lit <= 0.0 || d <= 0.0 {
-        SHADE_MIX
-    } else {
+    if d <= 0.0 || lit > 0.0 {
         0.0
+    } else {
+        SHADE_MIX
     }
 }
 
@@ -562,30 +583,58 @@ mod tests {
     #[test]
     fn a_shadow_is_carried_to_the_violet_shade_and_a_lit_face_is_not() {
         let s = sun_direction();
-        // A face the cast shadow covers, or turned from the sun: carried all
-        // the way to the shade violet (D66).
-        assert!((face_mix(s, [1.0, 0.0, 0.0], 0.0) - SHADE_MIX).abs() < 1e-9);
+        // D69, split by D93: the carry is weighed by the **cast shadow**
+        // alone. A west face the sun looks at, covered by a cast shadow: the
+        // sun's share is positive, so it is a cast shadow, and it is carried
+        // all the way to the shade violet.
         assert!((face_mix(s, [-1.0, 0.0, 0.0], 0.0) - SHADE_MIX).abs() < 1e-9);
-        // D69: the carry is weighed by the shadow alone. A face the sun
-        // reaches is not carried at all, however tilted it is from the sun —
-        // the west face and the top face are filled with the dusty warmth,
-        // not carried toward the violet. The old model carried them by the
-        // sun they *missed*, and that carry is what crushed the pale cap
-        // rock into mud.
+        // D69: a face the sun reaches is not carried at all, however tilted
+        // it is from the sun — the west face and the top face are filled with
+        // the dusty warmth, not carried toward the violet. The old model
+        // carried them by the sun they *missed*, and that carry is what
+        // crushed the pale cap rock into mud.
         assert_eq!(face_mix(s, [-1.0, 0.0, 0.0], 1.0), 0.0);
         assert_eq!(face_mix(s, [0.0, 1.0, 0.0], 1.0), 0.0);
-        // And a face the sun cannot reach — turned away, even in open light —
-        // is carried all the way, the mesher's own rule.
-        assert_eq!(face_mix(s, [1.0, 0.0, 0.0], 1.0), SHADE_MIX);
+        // D93: a face turned away from the sun is not a cast shadow, and it
+        // takes no carry — its warm dark is the read. The east face looks
+        // away from a sun in the west.
+        assert_eq!(face_mix(s, [1.0, 0.0, 0.0], 0.0), 0.0);
+        assert_eq!(face_mix(s, [1.0, 0.0, 0.0], 1.0), 0.0);
     }
 
     #[test]
-    fn a_face_turned_from_the_sun_gets_the_shade_colour() {
+    fn a_face_turned_from_the_sun_reads_the_warm_dark_not_the_plum() {
         let s = sun_direction();
+        // D93: reading 09 keeps shaded *faces* in a warm dark and casts
+        // shadows in the plum. The east face, turned away from a sun in the
+        // west, reads the sun's own colour at TURN_SHARE — the concept's
+        // dark-warm read — and not the shade violet.
         let light = face_light(s, [1.0, 0.0, 0.0], 1.0);
+        for i in 0..3 {
+            assert!(
+                (light[i] - SUN_COLOUR[i] * TURN_SHARE).abs() < 1e-9,
+                "an east face is not in the warm dark: {light:?}"
+            );
+        }
+        // The warmth is the read on the surface, not in the light alone:
+        // the canyon's own red under this light measures the concept's
+        // dark-warm median (82,31,24) — red well above blue.
+        let red = [0.71f64, 0.31, 0.17];
+        let pixel = [red[0] * light[0], red[1] * light[1], red[2] * light[2]];
         assert!(
-            (light[0] - SHADE[0]).abs() < 1e-9,
-            "an east face is not in shade"
+            pixel[0] > pixel[2] * 2.0,
+            "the warm dark is not warm: {pixel:?}"
+        );
+        assert!(
+            (light[0] - SHADE[0]).abs() > 1e-9,
+            "the east face still carries the plum"
+        );
+        // The cast shadow keeps the plum: a west face the sun looks at, in
+        // shadow, is the shade's own violet.
+        let cast = face_light(s, [-1.0, 0.0, 0.0], 0.0);
+        assert!(
+            (cast[0] - SHADE[0]).abs() < 1e-9,
+            "the cast shadow is not plum"
         );
         let top = face_light(s, [0.0, 1.0, 0.0], 1.0);
         assert!(top[0] > SHADE[0], "the top face is not lit");
@@ -593,9 +642,8 @@ mod tests {
         // shade-to-sun lerp. At the game's low sun the top face's share is
         // the sun's own y, and the fill makes up the rest of the turn.
         let d = s[1];
-        let sun_colour = [1.06, 0.99, 0.86];
         for i in 0..3 {
-            let expect = sun_colour[i] * d + FILL[i] * (1.0 - d);
+            let expect = SUN_COLOUR[i] * d + FILL[i] * (1.0 - d);
             assert!(
                 (top[i] - expect).abs() < 1e-9,
                 "the top face is not sun-plus-fill: {top:?} vs {expect}"

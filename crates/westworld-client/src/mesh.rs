@@ -16,7 +16,7 @@
 //!   way is culled away, leaving the player looking at the inside of the
 //!   world.
 //!
-//! The vertex layout is ten floats:
+//! The vertex layout is eleven floats:
 //!
 //! ```text
 //! position   x, y, z          world blocks
@@ -25,14 +25,20 @@
 //! sun        0..=1            how much of the sun this corner sees
 //! ambient    0..=1            occlusion times sky light
 //! shadow     0..=1            how much the cast shadow covers this corner
+//! turned     0..=1            how much this face is turned away from the sun
 //! ```
 //!
-//! The `shadow` channel is D69's: the violet carry of the shade is weighed
-//! by it, not by the sun the corner is missing. A corner the sun cannot
-//! reach — a cast shadow, or a face turned away — carries 1; a corner the
-//! sun fills carries 0. The two are interpolated independently across a
-//! shadow edge, so the edge blends from the fill's warm to the shade's
-//! violet instead of snapping.
+//! The `shadow` channel is D69's, split by D93: the violet carry of the
+//! shade is weighed by the **cast shadow alone**. A corner in a cast
+//! shadow — a face the sun looks at, with the ray to the sun blocked —
+//! carries 1. A face turned away from the sun carries 0 in `shadow` and
+//! 1 in `turned`: reading 09 keeps two shadow populations, cast shadows
+//! on the ground in the shade's plum and shaded *faces* in a warm dark
+//! ("deep reddish-brown and dark chocolate"), and carrying both to the
+//! same plum was why the backlit street read 47% dark-plum against the
+//! concept's 6%. The two are interpolated independently across a shadow
+//! edge, so the edge blends from the fill's warm to the shade's violet
+//! instead of snapping.
 //!
 //! `q` is in *world* blocks and the shader takes `fract(q)` inside the tile,
 //! so one quad can cover a whole merged run of blocks and still show the
@@ -45,7 +51,7 @@ use westworld_core::{block_def, is_opaque, BlockId, DetailBox, CHUNK_H, CHUNK_W}
 use crate::world::ChunkStore;
 
 /// Floats in one vertex.
-pub const VERTEX_FLOATS: usize = 10;
+pub const VERTEX_FLOATS: usize = 11;
 /// Bytes in one vertex.
 pub const VERTEX_BYTES: usize = VERTEX_FLOATS * 4;
 
@@ -561,9 +567,13 @@ fn emit_quad(
         let ao = (corner >> 1) as f32 / 3.0;
         let lit = (corner & 1) == 1;
         let sun_term = if lit { face_sun } else { 0.0 };
-        // D69: the cast shadow's own channel. A corner the sun cannot reach
-        // is carried toward the shade; a corner it fills is not.
-        let shadow = if lit { 0.0 } else { 1.0 };
+        // D93: the split. A face turned away from the sun (face_sun <= 0)
+        // is a *shaded face*, not a cast shadow: it carries the warm dark,
+        // not the plum. The cast shadow's own channel weighs the plum carry
+        // and is 1 only where the sun looks at the face and the ray to it
+        // is blocked (D69, split).
+        let turned_away = face_sun <= 0.0;
+        let shadow = if lit || turned_away { 0.0 } else { 1.0 };
         let ambient = ao * (mask.sky as f32 / 15.0);
         let tile = mask.tile;
         mesh.vertices.extend_from_slice(&[
@@ -577,6 +587,7 @@ fn emit_quad(
             sun_term,
             ambient,
             shadow,
+            if turned_away { 1.0 } else { 0.0 },
         ]);
     }
     mesh.indices
@@ -642,8 +653,9 @@ fn mesh_detail_box(
         ];
         let lit = face_sun > 0.0 && padded.sunlit(centre, sun);
         let sun_term = if lit { face_sun } else { 0.0 };
-        // D69: the cast shadow's own channel, as above.
-        let shadow = if lit { 0.0 } else { 1.0 };
+        // D93: the split, as above — a turned-away face is not a cast shadow.
+        let turned_away = face_sun <= 0.0;
+        let shadow = if lit || turned_away { 0.0 } else { 1.0 };
         let ambient = sky as f32 / 15.0;
 
         // D40: an axis-aligned face lying on a block boundary with a solid
@@ -702,6 +714,7 @@ fn mesh_detail_box(
                 sun_term,
                 ambient,
                 shadow,
+                if turned_away { 1.0 } else { 0.0 },
             ]);
         }
         mesh.indices
@@ -901,6 +914,50 @@ mod tests {
             .filter(|v| (v[1] - 41.0).abs() < 1e-6 && v[7] == 0.0)
             .count();
         assert!(shadowed > 0, "the pillar casts no shadow at all");
+    }
+
+    #[test]
+    fn a_turned_away_face_is_not_a_cast_shadow() {
+        // D93: reading 09 keeps two shadow populations, and the mesher keeps
+        // them apart. A face the sun looks at with the ray to it blocked is
+        // a **cast shadow**: shadow=1, turned=0, and it carries the plum.
+        // A face turned away from the sun is a **shaded face**: shadow=0,
+        // turned=1, and it carries the warm dark. Carrying both to the same
+        // plum was why the backlit street read dark-plum everywhere.
+        let mut c = flat(0, 0, 40);
+        let stone = block_id("red_sandstone");
+        // A tall pillar; the sun is in the west (-x), so its east face is
+        // turned away and the ground east of it falls into its cast shadow.
+        for y in 41..50 {
+            c.set(4, y, 8, stone);
+        }
+        let store = store_of(vec![c]);
+        let mesh = mesh_chunk(&store, 0, 0, &atlas(), &Sun::default());
+        let mut turned = 0;
+        let mut cast = 0;
+        for v in mesh.vertices.chunks(VERTEX_FLOATS) {
+            let lit = v[7] > 0.0;
+            let is_turned = v[10] > 0.0;
+            assert!(
+                !(lit && is_turned),
+                "a corner is both lit and turned away from the sun"
+            );
+            if is_turned {
+                assert!(
+                    v[9] == 0.0,
+                    "a turned-away face carries the cast shadow's plum"
+                );
+                turned += 1;
+            } else if !lit {
+                assert!(
+                    v[9] > 0.0,
+                    "a corner the sun cannot reach and is not turned carries no shadow"
+                );
+                cast += 1;
+            }
+        }
+        assert!(turned > 0, "the pillar shows no turned-away face");
+        assert!(cast > 0, "the pillar casts no cast shadow");
     }
 
     #[test]

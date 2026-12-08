@@ -5,9 +5,9 @@
 //! need: a **taper**, so a leg narrows to a hoof and a neck narrows to a
 //! poll, and a **pivot**, so a leg can swing and a neck can bob.
 //!
-//! The geometry is the same ten-float vertex the chunk mesher emits, drawn
-//! by the same shader from the same atlas: a horse is a handful of quads
-//! with a tile, not a second rendering path.
+//! The geometry is the same eleven-float vertex the chunk mesher emits,
+//! drawn by the same shader from the same atlas: a horse is a handful of
+//! quads with a tile, not a second rendering path.
 
 use westworld_core::atlas::AtlasManifest;
 use westworld_core::model::{rotation_yaw, Frame, Model};
@@ -205,8 +205,11 @@ pub fn mesh_model(
             ];
             let lit = face_sun > 0.0 && sunlit(store, probe, sun);
             let sun_term = if lit { face_sun } else { 0.0 };
-            // D69: the cast shadow's own channel, as the chunk mesher bakes.
-            let shadow = if lit { 0.0 } else { 1.0 };
+            // D93: the split, as the chunk mesher bakes it — a face turned
+            // away from the sun is a shaded face (the warm dark), not a cast
+            // shadow (the plum).
+            let turned_away = face_sun <= 0.0;
+            let shadow = if lit || turned_away { 0.0 } else { 1.0 };
 
             // Wind the quad counter-clockwise seen from outside. A tapered,
             // turned box's faces are not axis-aligned, so the winding is
@@ -252,6 +255,7 @@ pub fn mesh_model(
                     sun_term,
                     ambient,
                     shadow,
+                    if turned_away { 1.0 } else { 0.0 },
                 ]);
             }
             mesh.indices.extend_from_slice(&[

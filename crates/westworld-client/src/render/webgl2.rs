@@ -27,6 +27,7 @@ layout(location = 2) in vec2 a_tile;
 layout(location = 3) in float a_sun;
 layout(location = 4) in float a_ambient;
 layout(location = 5) in float a_shadow;
+layout(location = 6) in float a_turned;
 uniform mat4 u_view_proj;
 uniform vec3 u_eye;
 uniform vec3 u_sun_dir;
@@ -35,6 +36,7 @@ out vec2 v_tile;
 out float v_sun;
 out float v_ambient;
 out float v_shadow;
+out float v_turned;
 out float v_dist;
 out float v_sun_dot;
 out float v_elev;
@@ -45,6 +47,7 @@ void main() {
     v_sun = a_sun;
     v_ambient = a_ambient;
     v_shadow = a_shadow;
+    v_turned = a_turned;
     vec3 to_frag = a_pos - u_eye;
     float dist = length(to_frag);
     v_dist = dist;
@@ -65,6 +68,7 @@ uniform vec3 u_horizon;
 uniform vec3 u_shade;
 uniform vec3 u_sun_colour;
 uniform vec3 u_fill;
+uniform float u_warmth;
 uniform vec2 u_tile_uv;
 uniform vec2 u_haze;
 in vec2 v_q;
@@ -72,6 +76,7 @@ in vec2 v_tile;
 in float v_sun;
 in float v_ambient;
 in float v_shadow;
+in float v_turned;
 in float v_dist;
 in float v_sun_dot;
 in float v_elev;
@@ -107,18 +112,25 @@ void main() {
     float ambient = 0.35 + 0.65 * clamp(v_ambient, 0.0, 1.0);
     float s = clamp(v_sun, 0.0, 1.0);
     float sh = clamp(v_shadow, 0.0, 1.0);
-    // D69: the light is the shade's own violet in shadow, and the sun plus
-    // the dusty fill in sun — a face the sun reaches is filled, not carried.
-    // The 0.6 must equal SHADE_MIX in render/mod.rs, and the clamps must
-    // equal the Rust clamps, or the two backends drift.
+    float tn = clamp(v_turned, 0.0, 1.0);
+    // D69: the light is the shade's own violet in a cast shadow, and the sun
+    // plus the dusty fill in sun — a face the sun reaches is filled, not
+    // carried. The 0.6 must equal SHADE_MIX in render/mod.rs, and the
+    // clamps must equal the Rust clamps, or the two backends drift.
     vec3 shade_light = u_shade * ambient;
     vec3 fill_light = u_sun_colour * s + u_fill * (1.0 - s) * ambient;
-    vec3 light = mix(shade_light, fill_light, 1.0 - sh);
-    // D66: a shadow is a colour, not an absence. The fragment in shadow is
-    // carried toward the shade violet, so red sandstone in shadow reads plum
-    // and never black. The carry is weighed by the shadow alone, not by the
-    // sun the fragment is missing: a face turned from the low sun is filled
-    // with warmth, and the mesa's pale cap rock can be rendered pale.
+    vec3 base = mix(shade_light, fill_light, 1.0 - sh);
+    // D93: the split. A face turned away from the sun is not a cast shadow:
+    // it reads the warm dark — the sun's colour at TURN_SHARE, floored by
+    // the shade where the hour has taken the warmth away (u_warmth is the
+    // palette's own curve, light squared). The 0.42 must equal TURN_SHARE
+    // in render/mod.rs, or the two backends drift.
+    vec3 warm_light = (u_shade * (1.0 - u_warmth) + u_sun_colour * 0.42 * u_warmth) * ambient;
+    vec3 light = mix(base, warm_light, tn);
+    // D66: a cast shadow is a colour, not an absence. The fragment in a cast
+    // shadow is carried toward the shade violet, so red sandstone in shadow
+    // reads plum and never black. The carry is weighed by the shadow alone:
+    // a turned-away face takes no carry (D93), its warm dark is the read.
     vec3 col = mix(tex * light, u_shade, 0.6 * sh);
     float haze = smoothstep(u_haze.x, u_haze.y, v_dist);
     // The distance dissolves into the sky at the fragment's own angle from the
@@ -322,13 +334,14 @@ fn link_program(
 
 /// The vertex attributes of the one vertex format, shared by chunk geometry
 /// and entity geometry: `(location, size, offset)`.
-const ATTRIBUTES: [(u32, i32, i32); 6] = [
+const ATTRIBUTES: [(u32, i32, i32); 7] = [
     (0, 3, 0),
     (1, 2, 12),
     (2, 2, 20),
     (3, 1, 28),
     (4, 1, 32),
     (5, 1, 36),
+    (6, 1, 40),
 ];
 
 fn point_attributes(gl: &WebGl2RenderingContext) {
@@ -638,6 +651,9 @@ impl Renderer for WebGl2Renderer {
                 palette.fill[1],
                 palette.fill[2],
             );
+        }
+        if let Some(loc) = uniform("u_warmth") {
+            gl.uniform1f(Some(&loc), palette.warmth);
         }
         if let Some(loc) = uniform("u_sun_dir") {
             gl.uniform3f(

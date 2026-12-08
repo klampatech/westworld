@@ -3,6 +3,103 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+## 2026-12-08 — The split: a cast shadow is not a face turned away. Reading
+## 09's two shadow populations are now two lights — cast shadows carry the
+## plum, shaded faces read the warm dark — and the backlit street's dark
+## population flips from plum to warm (D93, the lighting unit's coverage half)
+
+- **What landed.** The gap D92's handoff named — the shadow split, the
+  lighting unit's coverage half. Reading 09 keeps two shadow populations:
+  cast shadows on the ground in the plum, and shaded *faces* in a warm dark
+  ("deep reddish-brown and dark chocolate"); its own dark pixels measure
+  **36% warm-dark at a median (82,31,24)** against **4–5% plum at (38,19,
+  24)**. The mesher used to carry *both* states the sun could not reach —
+  a cast shadow and a turned-away face — to the same plum, and the backlit
+  street read **56% dark-plum against 9% warm-dark**. The fix: the vertex
+  grows an **eleventh float, `turned`** (0..=1), set by the chunk mesher,
+  the detail-box mesher and the entity mesher wherever `face_sun <= 0`; the
+  `shadow` channel — D69's plum carry — is now 1 only where the sun looks
+  at the face and the ray to it is blocked. `shade()` grows the second
+  light: a turned-away face reads the **warm dark**, the sun's colour at
+  **`TURN_SHARE = 0.42`**, and takes no violet carry. On the canyon red
+  `#b5502b` that light measures **(81,33,16)** — the concept's own median.
+  The warm dark is carried only as far as **`palette.warmth`** (the fill's
+  own curve, `light` squared) returns it, so night keeps the shade's colour
+  (D61) instead of reading warm in a sun that is not there. Both backends
+  and the asset-gen preview take every constant from the palette or the one
+  `shade()`, so none can drift. Branch `feat/shadow-split` from `main` at
+  D92. The only D-number taken is **D93** — checked against `origin/main`
+  (ends D92) and every remote branch; the next free number is **D94**.
+
+- **How it was verified.** `cargo test --workspace` **473 passed, 0 failed**
+  (470 before, +3: the shader's warm-dark/cast-shadow split, the night
+  fallback, and the mesher's turned-vs-cast invariant); clippy `-D warnings`
+  clean; `cargo fmt --check` clean; `asset-gen check` **136 checks, 0
+  failures**; the atlas rebuilt **byte-identical** and every model
+  byte-identical (this is the render channel, not the paint); the wasm
+  client builds for `wasm32-unknown-unknown`. `town.sh` re-shot on the
+  rebuilt wasm, all eight pictures. The backlit street's dark population,
+  measured the same way D92's handoff measured it (Pillow over the
+  committed PNGs, lum < 70): **dark-plum 56% → 23%, warm-dark 9% → 35%**
+  against the concept's **4–5% and 36%** — the warm dark now *is* the
+  concept's share. The `--no-town` control measures **0% dark-plum**, so
+  every plum pixel left on the street is a building's legitimate cast
+  shadow. `daynight.sh` green — midnight **82.8/69.4/49.3** under noon
+  **159.2/138.3/98.5**, the pre-split record to the decimal: night did not
+  move. `climate.sh` and `horse.sh` green (exit 0, no console errors). The
+  vision read of the re-shot street: "mostly reads as warm low sunlight on
+  wood and sandy surfaces, with violet-plum concentrated in shadowed ground
+  areas; the shaded building faces remain warm-dark brown." The terrain
+  preview regenerated: long violet cast shadows, warm country, no black.
+
+- **What is NOT verified.** A human playtest (Kyle's). **The street's
+  dark-plum coverage (23%) is still above the concept's 4–5%** — with the
+  split landed those are legitimate building shadows, not a wrong carry, so
+  closing the gap is the town's geometry under rule 4's sun, not the light
+  model. **The facade striping artifact is diagnosed, not fixed** (below).
+  The other proofs (craft, survival, hunt, audio, …) were not re-run
+  locally — the load flake D88/D89 named; CI runs all sixteen on the PR.
+
+- **Deliberately not done.** **Raising `TURN_SHARE` past the concept's
+  median** — (82,31,24) is the concept's own measurement; a brighter warm
+  dark moves away from it, the reasoning D92 used for the plum. **Moving
+  the sun, its reach, or the town's layout** — the plum that remains is
+  cast shadow, and rule 4 asks for one low sun and long shadows; the
+  coverage gap belongs to the architecture unit. **A thirteenth float or
+  reusing `sun`/`ambient` for the third state** — the two states are
+  orthogonal, and one float each keeps the shadow-edge interpolation honest
+  (it still blends warm-to-violet across `shadow` alone). **Chasing the
+  facade striping in this unit** — it is on sunlit faces, which this unit
+  does not touch. **The facade striping, measured for whoever picks it up:**
+  the re-shot frame's left facade shows periodic luminance dips (a vertical
+  profile at x=200 steps 145→90 every ~20px), but the tight 4× crop reads
+  as the plank texture's own grain — the `weathered_planks` tile carries
+  grain lines every 8px at a 45% luminance dip, which is the weathering the
+  art direction asks for — and the right facade shows no dips at all. The
+  earlier session's "striping" read may have been partly grain; what is
+  left to diagnose is whether any *mesher* banding remains once grain is
+  excluded, and the handoff says so plainly rather than calling it fixed.
+
+- **Art state carried forward.** `asset-gen check`: 136 checks, 0 failures.
+  Rule 4's shadow half is now the concept's two populations (D92's hue,
+  D93's split); the street's remaining plum is cast shadow only, and its
+  coverage is the town's geometry, not the light. Rule 4's atmosphere half
+  is closed (D88, D89). Rules 1 and 2 hold. Rules 3 and 5 hold from
+  D86/D87. The cast: standing figures (D90) and rider (D91) wear the
+  treatment; the face stays open.
+
+- **ONE next task.** The **shadow-coverage gap on the backlit street** —
+  now cleanly attributable: the `--no-town` control measures 0% dark-plum,
+  so the street's 23% is buildings casting on the street under rule 4's
+  30° sun. Reading 09's street is mostly sunlit with long shadows
+  *raking* across it, not filled with them. Measure the concept's shadow
+  coverage on its own street, then close the gap in the town's geometry —
+  street width against building height, or which side the tall facades
+  stand on — without moving the sun or its reach (rule 4). The facade
+  striping diagnosis above follows if the coverage work lands cleanly.
+  Before writing anything, confirm the herdr `westworld` loop is stopped;
+  the showcase servers (8130, 8371) are Kyle's and stay.
+
 ## 2026-12-08 — The shadow plum is the concept's own measurement: the palette's
 ## shade moves from the bluer `#4a3357` approximation to reading 09's measured
 ## `#4f324f`, and the backlit street stops reading cool (D92, the lighting
