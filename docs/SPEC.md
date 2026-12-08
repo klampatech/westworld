@@ -1685,6 +1685,32 @@ pushed CI's boot past the five seconds. **It did not cause the bug; it walked
 into it.** The race was there for any client that ever boots slowly, and it
 would have found the next person who added a byte to the page.
 
+**D84 — 2026-12-07 — A refusal the proof asked for is a measurement, not a
+defect: every proof counts the same console errors.**
+
+The browser logs every 4xx the page receives as a console error, so a proof
+that *asks* for a refusal — the mount that is retried until the body reaches
+the rails, the drink that must be refused away from water — collects console
+errors by design. Three proofs already said so: `climate.py`, `hunt.py` and
+`survival.py` all read *"the proof asks for refusals: the browser logs every
+400 the server sends as a console error, and those are the measurements, not
+defects. Anything else is."* Two did not: **`audio.py` and `horse.py`**,
+which counted the 400s as faults — and so failed whenever a refusal
+happened, which is whenever the proof had to try more than once.
+
+That is not a proof that is too strict. It is a proof that contradicted the
+repo's own convention, three times written down, and it made CI red for
+reasons that had nothing to do with the work under test. Both now exempt the
+400 and count everything else, which is the convention the repo had already
+settled.
+
+Measured, not assumed: the audio proof was run eight times, four against the
+client before D83 and four against it after, and it failed **three of the
+old four and one of the new four** — the same flake either side of the
+change. The console error it collected was a single line the browser writes
+for a 400, with no URL in it; the proof's own console handler now names the
+refusals it asked for and counts the rest.
+
 **D69 — 2026-12-07 — A sunlit face is filled with the dust's warmth, not
 carried toward the shade: the cast shadow has its own channel, and the
 mesa's cap rock can finally render pale.**

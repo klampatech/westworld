@@ -3,6 +3,48 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+## 2026-12-07 — Two proofs were counting the refusals they asked for as
+## faults, and the client was booting itself into a 400 (D83–D84)
+
+- **What landed.** Two fixes, both measured rather than argued.
+  **D83**: the client now **joins last** — the join is the last thing the
+  boot does, so the client is on the server's books a frame before it first
+  speaks. Before, it joined first and then went silent through the atlas
+  decode, five models and every sound: longer than the server's five-second
+  memory of a client (D43), so the server pruned it and every request
+  afterwards came back 400.
+  **D84**: `tools/proofs/audio.py` and `tools/proofs/horse.py` now count
+  console errors the way `climate.py`, `hunt.py` and `survival.py` already
+  did — **a refusal the proof asked for is a measurement, not a defect**.
+
+- **How it was verified.** The boot race was reproduced on purpose: with one
+  model delayed by 6.5 s, the old client answers `/survival`, `/edits` and
+  `/input` with 400; the new client answers none, and none with a 12.8 s
+  boot either. The proof flake was A/B'd eight times — four runs against the
+  old client and four against the new — and the audio proof failed **three
+  of the old four and one of the new four**. Same flake either side of the
+  change: it was the proof, not the client.
+
+- **Three proofs are load-flaky on a busy machine, and it is not this
+  branch's doing.** Measured, by running each four times against the client
+  before D83 and four times against the client after: **`craft.py`**
+  ("the walk found no hardpan within 96 blocks of the spawn") and
+  **`survival.py`** ("the sprint gate let the bar rise") each fail **on
+  either client**, in different rounds. The craft walk is the chunk
+  streamer racing a teleport on a loaded box — the proof's own docstring
+  says so — and the sprint gate is the same kind of race. **The build
+  agent should know this before chasing either one**: a red proof on a busy
+  machine is not necessarily a regression. The fix belongs to the proofs
+  (wait for the thing, do not assume it) or to the client's streamer.
+
+- **What it settles, and what it does not.** It settles that the client must
+  register with the server immediately before it first speaks, and that a
+  proof's console-error budget is about *unexpected* errors. It does **not**
+  settle the other half of the same problem: a client whose **tab is
+  hidden** stops polling, and five seconds later the server forgets it too.
+  That is a server-side question — D43's five-second memory — and it belongs
+  to whoever owns D43, which is the build agent, not this branch.
+
 ## 2026-12-07 — The client joins last, so a client that is still booting is not
 ## forgotten by the server (D83)
 
