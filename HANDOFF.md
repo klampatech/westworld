@@ -3,6 +3,96 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+## 2026-12-08 — The street is widened and the sun-side row is lowered and set
+## back: the backlit street's shadow coverage is closed in the town's geometry,
+## and the game's street now measures within a point of the concept's (D94, the
+## graphics unit's coverage half)
+
+- **What landed.** The gap D93's handoff named — the shadow-coverage gap on
+  the backlit street, cleanly attributable to the town's geometry under rule
+  4's sun. Measured first, not eyeballed: reading 09's street region reads
+  **55.6% warm-lit against 9.0% plum cast shadow — a 13.9% shadow ratio**;
+  the game's read **6.2% warm-lit against 19.3% plum — a ~76% shadow ratio**,
+  five times the concept's, a plum trench. The cause is rule 4's geometry:
+  the one low 30° sun throws a shadow **1.476 blocks east for every block a
+  roof stands above the road**, and a five-block street boxed in by two
+  two-storey-and-parapet rows sat entirely inside the west row's shadow. Three
+  geometry levers closed it, and none of them is the sun: **the street is
+  widened** from five blocks to eight (`STREET_X0..STREET_X1` 32..39,
+  `EAST_FRONT` 39→42, `DEPTH` 8→7, both rows still on the pad); **the sun-side
+  row is lowered to single storeys behind false fronts and set back a block**
+  (`WEST_FRONT` 29→27, the west boardwalk widened to 28..31), so its shadow
+  lands on the boardwalk — the concept's "shadow along the building bases" —
+  and only rakes the road's west edge; **the tall false fronts move to the far
+  (east) row**, whose fronts face the sun and wear it and whose shadows fall
+  east, away from the road. The water tower keeps its own four-block width (it
+  closes the street's end, it does not span it), the corral steps clear of the
+  widened boardwalk, and the street's midline — the horses' and the proof
+  cameras' — moves to 36. New invariant
+  `the_sun_side_row_rakes_the_street_and_does_not_fill_it` computes each west
+  building's shadow edge from the sun's own 1.476 reach and requires it to
+  land on the street, stop short of the far boardwalk, and cover at most three
+  quarters of the street's width, with the town's tallest mass on the far side.
+  Branch `feat/street-sun` from `main` at D93. The only D-number taken is
+  **D94** — checked against `origin/main` (ends D93) and every remote branch.
+
+- **How it was verified.** `cargo test --workspace` green (the world crate's
+  **74**, including the new invariant); `cargo clippy --workspace
+  --all-targets -- -D warnings` clean; `cargo fmt --check` clean; `asset-gen
+  check` **136 checks, 0 failures** — the atlas is untouched, because this is
+  geometry, not paint. `town.sh` re-shot on the new midline (x=36), all eight
+  pictures. The new `town-street.png` measured against the concept with
+  `tools/proofs/measure_street.py` (committed with this decision — the same
+  classifier D92/D93 used, on viewer-chosen street boxes): **shadow ratio
+  ~76% → 14.8% against the concept's 13.9%; warm-lit 6.2% → 55.4% against the
+  concept's 55.6%.** The vision read of the re-shot street: "two-thirds to
+  three quarters of the visible street is in sunlight ... a bright, sunlit
+  scene with a warm golden-orange atmosphere ... not dark or dusky"; the
+  north-end shot reads **80–85% sunlit**. No floating, intersecting or sunken
+  geometry in any of the eight pictures.
+
+- **What is NOT verified.** A human playtest (Kyle's). **The approach view
+  still reads about half shadowed** — it sees the street's whole length and
+  the south end is where the west row's shadows pool; the concept's viewpoint
+  is down the middle, which the `street` shot now matches. **The water tower
+  is not in the approach picture** — it stands ~85 blocks out, past the
+  chunk-streaming radius (D28, D89); its geometry is unit-tested, its
+  visibility is the streaming radius's business, not the town's. The
+  load-flaky `craft.py`, `survival.py` and `audio.py` proofs were not re-run
+  locally — CI runs all sixteen on the PR. The concept and game street boxes
+  are viewer-chosen regions, not a surveyed road, so the ratios are a fair
+  comparison, not a survey.
+
+- **Deliberately not done.** **Moving or raising the sun** — D92 and D93 both
+  forbid it and rule 4 pins the one low west sun; the coverage gap was closed
+  in geometry, as the handoff directed. **A porch roof on the sun-side row** —
+  a porch is a slab at head height three blocks into the street, and it is the
+  porch, not the parapet, that would re-fill the road with plum. **Widening
+  the street past eight blocks** — the pad (20..48) is full at `DEPTH = 7`;
+  more width would shrink the buildings or the pad. **Chasing the facade
+  striping in this unit** — it is on sunlit faces, which this unit does not
+  touch; it is the next task below.
+
+- **Art state carried forward.** `asset-gen check`: 136 checks, 0 failures.
+  Rule 4's shadow half is now measured end to end: D92's hue, D93's split, and
+  D94's coverage — the street reads the concept's sunlit-with-raked-shadows,
+  not a plum trench. Rule 3's scale hierarchy points the right way (the tall
+  mass stands on the far, lit side). Rules 1, 2 and 5 hold from D86/D87. The
+  cast: standing figures (D90) and rider (D91) wear the treatment; the face
+  stays open.
+
+- **ONE next task.** The **facade striping / mesher-banding diagnosis**, redone
+  on the new town — D93 teed it up as the follow-up to the coverage work, and
+  the coverage work landed cleanly, but D93's striping measurement was taken on
+  the *old* layout and is now stale. Re-shoot the sunlit facades (the east row,
+  now the lit wall across the street), take vertical and horizontal luminance
+  profiles across a sunlit face, and separate the plank tile's own 8px grain
+  (rule 5's weathering, which is *wanted*) from any *mesher* banding (which is
+  not). If banding remains, fix it in the mesher; if it was grain all along,
+  say so plainly and close the item. Before writing anything, confirm the herdr
+  `westworld` loop is stopped; the showcase servers (8130, 8371) are Kyle's and
+  stay.
+
 ## 2026-12-08 — The split: a cast shadow is not a face turned away. Reading
 ## 09's two shadow populations are now two lights — cast shadows carry the
 ## plum, shaded faces read the warm dark — and the backlit street's dark

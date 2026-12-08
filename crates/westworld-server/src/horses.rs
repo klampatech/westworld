@@ -93,7 +93,8 @@ impl Horses {
                 .unwrap_or_default();
             for (i, (x, z0, z1)) in rails.into_iter().enumerate() {
                 // Beside the rail, on the street side, in the middle of it.
-                let street_side = if x < 34.0 { 1.0 } else { -1.0 };
+                // 36.0 is the street's own midline (D94): cells 32..39.
+                let street_side = if x < 36.0 { 1.0 } else { -1.0 };
                 let px = (x + street_side * 1.1).floor() as i32;
                 let pz = ((z0 + z1) * 0.5).floor() as i32;
                 let ground = world.ground_height(px, pz) as f32 + 1.0;
