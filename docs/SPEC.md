@@ -1344,6 +1344,74 @@ This spec is ready to be built when:
 
 Each decision is atomic: when, what, why, and what was rejected.
 
+**D96 — 2026-12-08 — The porch is a block, not a box: the storefront relief
+of reading 10 — the deep projecting roof that casts the concept's broad shadow
+band — closes in the town's geometry, and the sign stands off the false front
+on brackets.**
+
+The gap was measured before it was closed. Reading 10's relief is a hierarchy
+of projecting elements — bracketed cornice, sign band, "a deeply projecting
+porch roof casting a broad horizontal shadow across the lower wall and
+windows", recessed windows, boardwalk — and the game's porches were `DetailBox`es:
+the mesher's shadow reads the block store alone, so a box casts nothing, and
+the concept's signature band was missing (the unit's vision audit found the
+hotel facade shallow and flat, no band). Three further defects measured in the
+same pass: the porch slab spanned x∈[39,41] while the east wall face is at
+x=42 — a one-block slot of open sky ran the length of every porch, and the
+gate test had baked the off-by-one in (it asserted the roof edge at
+`front + out` instead of the wall face); the posts at x=39.5 intersected the
+hitching rail bars at x=39.6, overlapping the bank and the hotel in z; and the
+sign board projected 0.14 — nearly flush with the false front.
+
+The porch slab is now blocks: two cells from the wall face to the kerb, a
+block of overhang at each end, in tin. On the east row the slab falls entirely
+east of the road's edge, so D94's street coverage is untouched, and its shadow
+lands on the wall below — the mesher's corner shadow *is* the concept's band,
+at y∈(65.65,68) on the sunlit face, with nothing above it. The posts moved to
+x=40.5, under the slab's kerb-side edge and 0.9 clear of the rails. The sign
+board deepened to ¼ with two shallow corbel brackets under its ends, overlapping
+the board's underside by three hundredths — never face-to-face (D40) — and
+where a porch stands, board and brackets keep clear of the slab's top.
+
+Gates: the world test was rewritten for block geometry (slab touches its own
+wall — no slot; stops at the kerb; spans its own building, not the
+neighbour's; posts under the slab and clear of every hitching rail); a new
+sign test holds the board on its own wall at ¼ projection with two brackets
+and porch clearance; and a new client mesh gate, `the_porch_slab_shadows_the
+_wall_under_it`, meshes the hotel's chunk and reads the light channels:
+**102 shadowed corners in the band, 0 above it, 30 lit fascia corners**.
+
+Measured: `town.sh` re-shot on the new build (8 frames); the street's shadow
+ratio with the same classifier and street box reads **13.6% game vs 13.6%
+concept** — D94's 14.8% vs 13.9% holds, the slab adds nothing to the street;
+`asset-gen check` 136/0 (atlas untouched); `cargo test --workspace` all green;
+clippy and fmt clean. The vision audit of the hotel front finds all six of
+the concept's properties: plum band across the lower wall and windows, roof
+meeting the wall with no slot, posts clear of the rails, sign proud on
+brackets, violet shadows, sunlit parapet.
+
+One proof failure was environmental, not code: the npc proof initially failed
+because two leaked proof servers squatted on ports 8180/8181 (started before
+this session), so the proof's fresh server could not bind and the proof
+answered against a stale one that had a townsman. The two verified PIDs were
+killed; npc and horse then pass. Kyle's showcase servers (8130/8371) and the
+character worktree's server were not touched.
+
+Rejected: a porch on the sun-side (west) row — D94's rejection stands, and a
+¼-block shelf there would not fit between the window head (y 67.125) and the
+parapet-1 sign (y 67.25) without intersecting the joinery; the west row's
+storefront layer is the next unit and needs a reveal, not a shelf. Moving the
+porch's shadow onto the street — the slab is on the far side by D94's layout,
+and its shadow on the wall is the concept's own reading. Faking the band in
+the atlas — a generated image never ships as a tile (guardrail 1), and a
+painted band does not move geometry. Deeper corbels — the cornice course was
+not the measured gap; the storefront level was.
+
+Not proven: a human playtest; the west row's storefront is still flat (named
+as the next task); the thin vertical seam on the north-end facade is
+pre-existing — it is present in the pre-change image too, consistent with
+D95's per-block variant steps reading as weathering — and was not chased here.
+
 **D95 — 2026-12-08 — The mesher's merge keeps the atlas variant in its key:
 the facades' broad luminance bands were the mesher painting one block's
 variant across its neighbour's, not light, and the fix gives every block its

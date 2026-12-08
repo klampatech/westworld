@@ -733,28 +733,36 @@ impl Builder {
     }
 
     /// A porch: a tin roof over the boardwalk, on posts at the kerb.
+    ///
+    /// The slab is **blocks**, not a box: D94's lesson is that a projecting
+    /// element casts, and a box casts nothing — the mesher's shadow reads
+    /// the block store alone. As blocks the slab wears the boardwalk's two
+    /// cells from the wall face to the kerb, so there is no slot of open sky
+    /// between roof and wall (the box version stopped a block short of the
+    /// wall), and it throws the concept's broad shadow across the lower wall
+    /// and windows — entirely on its own side of the kerb, so the street's
+    /// shadow coverage (D94) is untouched.
     fn porch(&mut self, b: &Building) {
         let tin = block_id("tin");
         let post = block_id("bleached_wood");
-        let out = b.side.outward() as f32;
-        let front = b.front_x() as f32;
-        let inner = front + out; // the block just outside the front wall
-        let outer = front + out * 3.0; // the kerb
-        let y = (TOWN_GROUND + 4) as f32;
-        self.span(
-            [inner.min(outer), y, b.z0 as f32 - 0.3],
-            [inner.max(outer), y + 0.2, b.z1 as f32 + 1.3],
-            tin,
-        );
-        let px = front + out * 2.5;
+        let out = b.side.outward();
+        let front = b.front_x();
+        let y = TOWN_GROUND + 4;
+        // Two cells deep: the one beside the wall, and the one at the kerb.
+        for dx in [out, out * 2] {
+            self.fill(front + dx, y, b.z0 - 1, front + dx, y, b.z1 + 1, tin);
+        }
+        // The posts stand under the slab's kerb-side edge, clear of the
+        // hitching rails at the road's edge.
+        let px = front as f32 + out as f32 * 1.5;
         for z in [
             b.z0 as f32 + 0.3,
             (b.z0 + b.z1) as f32 * 0.5 + 0.5,
             b.z1 as f32 + 0.7,
         ] {
             self.span(
-                [px - 0.12, y - 3.0, z - 0.12],
-                [px + 0.12, y, z + 0.12],
+                [px - 0.12, y as f32 - 3.0, z - 0.12],
+                [px + 0.12, y as f32, z + 0.12],
                 post,
             );
         }
@@ -778,13 +786,25 @@ impl Builder {
         let half = (b.width() as f32 * 0.5 - 1.0).min(3.0);
         let mid = b.door_z as f32 + 0.5;
         let x = b.face_x();
+        // The board stands ¼ proud of the false front — reading 10's sign
+        // band projects, though far less than the cornice's brackets.
         let box_ = DetailBox {
-            centre: [x + out * 0.07, y, mid],
-            size: [0.14, 1.0, half * 2.0],
+            centre: [x + out * 0.125, y, mid],
+            size: [0.25, 1.0, half * 2.0],
             material: board,
             rotation: 0,
         };
         self.plan.boxes.push(box_);
+        // Two brackets hang the board off the wall under its ends, so the
+        // board stands proud of the false front on joinery rather than
+        // lying flat on it. They are shallow corbels: they overlap the
+        // board's underside by three hundredths — never face-to-face (D40)
+        // — and reach down far enough to read, but no further: where a
+        // porch slab stands below, the board and its brackets keep clear of
+        // the slab's top (the gate test holds this).
+        for bz in [mid - half + 0.5, mid + half - 0.5] {
+            self.bx([x + out * 0.1, y - 0.52, bz], [0.2, 0.1, 0.1], board);
+        }
         let bi = self.plan.buildings.len() - 1;
         self.plan.signs.push((bi, box_));
     }
@@ -1489,55 +1509,195 @@ mod tests {
 
     #[test]
     fn every_porch_stands_against_its_own_building() {
+        // The porch slab is blocks (D94's lesson: a projecting element
+        // casts, and only blocks cast), and it is held to the three things
+        // the box version got wrong: it must touch its own wall — no slot
+        // of open sky between roof and wall — stop at the kerb, and span
+        // its own building, not the neighbour's. The posts must stand under
+        // the slab and clear of the hitching rails at the road's edge.
         let plan = town();
+        let map = block_map(&plan);
+        let tin = block_id("tin");
+        let y = TOWN_GROUND + 4;
         for b in &plan.buildings {
             if !b.porch {
                 continue;
             }
-            let out = b.side.outward() as f32;
-            let front = b.front_x() as f32;
-            // The porch must be on *this* building's side of the street:
-            // the two rows' porches overlap in z, so picking the longest
-            // roof in the building's z-range can pick the neighbour's.
-            let midline = (STREET_X0 + STREET_X1) as f32 * 0.5;
-            let on_this_side = |bx: &DetailBox| match b.side {
-                Side::West => bx.centre[0] < midline,
-                Side::East => bx.centre[0] > midline,
-            };
-            let roof = plan
-                .boxes
-                .iter()
-                .filter(|bx| {
-                    let z = bx.centre[2];
-                    z > b.z0 as f32
-                        && z < b.z1 as f32 + 1.0
-                        && (bx.centre[1] - (TOWN_GROUND + 4) as f32).abs() < 0.2
-                        && bx.size[0] > 1.5
-                        && on_this_side(bx)
-                })
-                .max_by(|a, c| a.size[2].partial_cmp(&c.size[2]).unwrap())
-                .unwrap_or_else(|| panic!("{} has a porch with no roof", b.name));
-            // The porch roof starts at the front wall and reaches the kerb.
-            let inner = roof.centre[0] - roof.size[0] * 0.5;
-            let outer = roof.centre[0] + roof.size[0] * 0.5;
-            let (near, far) = if out > 0.0 {
-                (inner, outer)
-            } else {
-                (outer, inner)
-            };
-            assert!(
-                (near - (front + out)).abs() < 0.01,
+            let out = b.side.outward();
+            let front = b.front_x();
+            // The slab: two cells deep — the one beside the wall and the
+            // one at the kerb — with a block of overhang at each end.
+            for dx in [out, out * 2] {
+                for z in (b.z0 - 1)..=(b.z1 + 1) {
+                    assert_eq!(
+                        block_at(&map, (front + dx, y, z)),
+                        tin,
+                        "{}'s porch slab is missing at {},{},{}",
+                        b.name,
+                        front + dx,
+                        y,
+                        z
+                    );
+                }
+            }
+            // It touches its own wall: the cell beside the front wall is
+            // slab, so no slot opens between the roof and the wall (the
+            // box version stopped a block short and left one).
+            assert_eq!(
+                block_at(&map, (front + out, y, b.door_z)),
+                tin,
                 "{}'s porch does not touch its own wall",
                 b.name
             );
-            assert!(
-                (far - (front + out * 3.0)).abs() < 0.01,
-                "{}'s porch does not reach the kerb",
+            // It stops at the kerb: the road's edge cell at slab height is
+            // air, so the slab never reaches over the road.
+            assert_eq!(
+                block_at(&map, (front + out * 3, y, b.door_z)),
+                0,
+                "{}'s porch reaches past the kerb onto the road",
                 b.name
             );
-            // And it spans its own building, not the neighbour's.
-            assert!(roof.centre[2] - roof.size[2] * 0.5 >= b.z0 as f32 - 0.4);
-            assert!(roof.centre[2] + roof.size[2] * 0.5 <= b.z1 as f32 + 1.4);
+            // And it spans its own building, not the neighbour's: one block
+            // of overhang either end, air beyond. The check is one block
+            // past each end, not the whole walk — the next building's own
+            // porch slab stands in the gap between them (D94's front lines
+            // put the rows a fixed distance apart, and the porches meet the
+            // kerb on both sides).
+            for z in [b.z0 - 2, b.z1 + 2] {
+                assert_eq!(
+                    block_at(&map, (front + out, y, z)),
+                    0,
+                    "{}'s porch runs past its own z-range at {}",
+                    b.name,
+                    z
+                );
+            }
+            // The posts: under the slab's kerb-side edge, and clear of the
+            // hitching rails that stand at the road's edge.
+            let px = front as f32 + out as f32 * 1.5;
+            let posts: Vec<&DetailBox> = plan
+                .boxes
+                .iter()
+                .filter(|bx| {
+                    (bx.centre[0] - px).abs() < 0.01
+                        && (bx.size[1] - 3.0).abs() < 0.01
+                        && bx.centre[2] > b.z0 as f32
+                        && bx.centre[2] < b.z1 as f32 + 1.0
+                })
+                .collect();
+            assert!(
+                posts.len() >= 3,
+                "{} has {} porch posts under its slab",
+                b.name,
+                posts.len()
+            );
+            for p in &posts {
+                // Under the slab: the slab's two cells run from the wall
+                // face to the kerb — x in [front, front+3·out] turned into
+                // a lo..hi — and the post stands inside that.
+                let (lo, hi) = if out > 0 {
+                    ((front + 1) as f32, (front + 3) as f32)
+                } else {
+                    ((front - 2) as f32, front as f32)
+                };
+                assert!(
+                    p.centre[0] >= lo.min(hi) && p.centre[0] <= lo.max(hi),
+                    "{}'s porch post at {} does not stand under its slab",
+                    b.name,
+                    p.centre[0]
+                );
+                // Clear of every hitching rail: the rail bar stands at the
+                // road's edge, the post a block further out.
+                for h in &plan.hitching {
+                    let z_overlap =
+                        p.centre[2] + 0.12 > h.z0 - 0.2 && p.centre[2] - 0.12 < h.z1 + 0.2;
+                    assert!(
+                        (p.centre[0] - h.x).abs() > 0.5 || !z_overlap,
+                        "{}'s porch post intersects the hitching rail at {},{}",
+                        b.name,
+                        h.x,
+                        p.centre[2]
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_sign_stands_off_its_wall_on_brackets() {
+        // Reading 10's sign band projects from the false front on joinery:
+        // the board stands ¼ proud, and two brackets hang it under its ends.
+        // Where a porch slab stands below, the board and its brackets keep
+        // clear of the slab's top — the porch and the sign are both part of
+        // the same storefront, and they may not interpenetrate.
+        let plan = town();
+        for (bi, board) in &plan.signs {
+            let b = &plan.buildings[*bi];
+            let out = b.side.outward() as f32;
+            let x = b.face_x();
+            // The board's wall-side face lies on the false front, and it
+            // projects ¼ from it.
+            let wall_edge = if out > 0.0 {
+                board.centre[0] - board.size[0] * 0.5
+            } else {
+                board.centre[0] + board.size[0] * 0.5
+            };
+            assert!(
+                (wall_edge - x).abs() < 0.01,
+                "{}'s sign does not stand on its own wall",
+                b.name
+            );
+            assert!(
+                (board.size[0] - 0.25).abs() < 0.01,
+                "{}'s sign board is {:.2} deep, not ¼",
+                b.name,
+                board.size[0]
+            );
+            // Two brackets under the board's ends: they overlap the board's
+            // underside, hang below it, and stand on the wall's own plane.
+            let brackets: Vec<&DetailBox> = plan
+                .boxes
+                .iter()
+                .filter(|bx| {
+                    bx.material == board.material
+                        && (bx.size[0] - 0.2).abs() < 0.01
+                        && (bx.size[1] - 0.1).abs() < 0.01
+                        && (bx.size[2] - 0.1).abs() < 0.01
+                        && (bx.centre[1] - (board.centre[1] - 0.52)).abs() < 0.01
+                        && bx.centre[2] > board.centre[2] - board.size[2] * 0.5
+                        && bx.centre[2] < board.centre[2] + board.size[2] * 0.5
+                        // On *this* board's wall: the rows' signs share a
+                        // y and overlap in z across the street, so the x
+                        // is what tells one sign's brackets from another's.
+                        && (bx.centre[0] - out * 0.1 - x).abs() < 0.01
+                })
+                .collect();
+            assert_eq!(
+                brackets.len(),
+                2,
+                "{}'s sign has {} brackets under it",
+                b.name,
+                brackets.len()
+            );
+            for br in &brackets {
+                let top = br.centre[1] + br.size[1] * 0.5;
+                let bottom = board.centre[1] - board.size[1] * 0.5;
+                assert!(
+                    top > bottom,
+                    "{}'s sign bracket meets the board face-to-face",
+                    b.name
+                );
+                // Where a porch stands, the bracket keeps clear of the
+                // slab's top face.
+                if b.porch {
+                    let slab_top = (TOWN_GROUND + 5) as f32;
+                    assert!(
+                        br.centre[1] - br.size[1] * 0.5 > slab_top,
+                        "{}'s sign bracket is buried in its porch slab",
+                        b.name
+                    );
+                }
+            }
         }
     }
 
