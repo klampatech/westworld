@@ -1214,6 +1214,23 @@ already places `juniper_log` and `juniper_leaves`, so the junipers reach the
 player — but a wash-side view, or trees drawn in the preview, is what would
 show them, and that is still owed.
 
+Landing note (same unit): the craft proof — the only proof whose spawn the
+gate broke, because the world's own spawn is deliberately wash-free — now
+starts its server with `--spawn -3,-57`, a column whose boot chunks hold
+sand, hardpan and the (-3,-49) juniper alike; the phantom client-side walks
+that preceded it could never leave the server-owned body (D30 corrects a
+teleport straight back, and the chunks a walk would read are dropped with
+it), and are gone. The wash-side view D80 owed exists:
+`docs/proofs/w1-wash-juniper.png` shows the tree the client holds — three
+logs and sixty-seven needle blocks verified in-page — drawn trunk-and-crown.
+It reads **purple-black, not olive**, from three angles: the sun is fixed low
+in the west (D25) with a 40-block shadow reach, and the wash country lies in
+the highlands' long shadow, so the juniper's olive albedo (`0x6f7a56`) never
+reads. That tension — green must follow the water, and the water's country
+is where the shadow is — is recorded here as a candidate unit of its own: a
+fill floor for foliage in shade, junipers sited on the lit bank tops where
+the gate allows, or the backlit silhouette accepted as the western look.
+
 **D79 — 2026-12-07 — The strata are tilted-and-eroded geology, not a layer
 cake of painted stripes, and the preview finally tells the truth about the
 cliff faces (W3).**

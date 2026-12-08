@@ -19,6 +19,16 @@ One server, four stages, all against the server's own answers:
   * the control (D38): a client that never joined cannot craft, and a craft
     the pack cannot feed is refused — not half-run.
 
+The server starts the body on a column where all three families sit in the
+chunks the client boots with (`--spawn`): the world's own spawn point is
+deliberately wash-free, and W1 put the juniper on the wash, so at the
+world's own spawn the scan sees no log. The server owns the player (D30), so
+a proof that needs a camera somewhere asks the server to start the body
+there instead of moving the client and hoping it stays — the reason
+`--spawn` exists, and the reason this proof does not walk: a client-side
+teleport is corrected straight back, and the chunks a walk would read are
+dropped with it.
+
     python3 tools/proofs/craft.py --base-port 8290 \
         --out docs/proofs/craft
 """
@@ -52,6 +62,13 @@ WATER = 15
 GLASS = 18
 PLANK = 12
 ADOBE = 13
+
+# The column the craft server starts the body on: a wash-side column whose
+# boot chunks hold sand, hardpan and a juniper log alike — the juniper at
+# (-3,-49) stands in the spawn column's own chunk, eight blocks north. The
+# seed is fixed, so the column is fixed; `--spawn` overrides it for a world
+# that moves.
+DEFAULT_SPAWN = "-3,-57"
 
 
 def post(url, body):
@@ -92,11 +109,11 @@ def wait_up(port, timeout=15.0):
 
 
 class Server:
-    def __init__(self, port, *flags):
+    def __init__(self, port, spawn, *flags):
         self.port = port
         self.proc = subprocess.Popen(
             [SERVER, "--port", str(port), "--no-world", "--no-town",
-             "--no-horse", "--no-npc", *flags],
+             "--no-horse", "--no-npc", "--spawn", spawn, *flags],
             stdout=open(f"/tmp/westworld-craft-{port}.log", "wb"),
             stderr=subprocess.STDOUT,
         )
@@ -128,33 +145,6 @@ def wait_ready(page, timeout=60.0):
             return s
         time.sleep(0.1)
     raise AssertionError(f"the page never booted; last state: {hud_state(page)}")
-
-
-def settle(page, timeout=20.0):
-    """Wait for the streamer to finish delivering the chunks around the body.
-
-    A teleport starts an asynchronous fetch, and a scan that reads the held
-    chunks before they arrive reads air: a fixed sleep after a teleport raced
-    this in CI, and the walk came back empty on a loaded machine. Wait until
-    nothing is in flight and the held set has stopped growing.
-    """
-    # A moment of grace first: right after a teleport the streamer has not
-    # asked for the new chunks yet, and "nothing in flight" then means "not
-    # asked", not "arrived". And the body is still falling from the teleport
-    # height, so the wait also asks for the body to have landed — by then the
-    # streamer has seen the new place and asked for what is around it.
-    time.sleep(0.4)
-    deadline = time.time() + timeout
-    last = (-1, -1, None)
-    while time.time() < deadline:
-        s = hud_state(page)
-        pos = s.get("position")
-        landed = pos is not None and last[2] is not None and abs(pos[1] - last[2]) < 0.05
-        now = (s.get("chunks", 0), s.get("meshed", 0), pos[1] if pos else None)
-        if s.get("in_flight", 1) == 0 and landed and now[:2] == last[:2]:
-            return
-        last = now
-        time.sleep(0.2)
 
 
 def pack(port, client):
@@ -194,57 +184,6 @@ def scan(page, px, py, pz, radius=40):
     )
 
 
-def scan_hardpan(page, px, py, pz):
-    """One read of the held chunks for a hardpan cell (block 7) in the window."""
-    return page.evaluate(
-        """([px, py, pz]) => {
-            const out = [];
-            for (let x = Math.floor(px) - 8; x <= Math.floor(px) + 8; x++)
-              for (let z = Math.floor(pz) - 8; z <= Math.floor(pz) + 8; z++)
-                for (let y = Math.floor(py) - 8; y <= Math.floor(py) + 4; y++) {
-                  if (window.__westworld.block_at(x, y, z) === 7) out.push([x, y, z]);
-                }
-            return out;
-        }""",
-        [px, py, pz],
-    )
-
-
-def find_hardpan(page, spawn, radius=96, step=24):
-    """Walk the body out to the alkali hardpan and bring a cell back.
-
-    The hardpan is a patch of the plain's surface on a scale of tens of
-    blocks (the landform's own fbm decides), and the client holds only the
-    chunks around the body — so the proof walks the body out, the way the
-    well proof walks to the mesa, until the held chunks answer with a hardpan
-    cell. The seed is fixed, so the walk is deterministic.
-    """
-    x0, _, z0 = spawn
-    for r in range(step, radius, step):
-        for (dx, dz) in [(r, 0), (-r, 0), (0, r), (0, -r), (r, r), (-r, -r)]:
-            page.evaluate(
-                "([x, y, z]) => window.__westworld.teleport(x, y, z)",
-                [x0 + dx + 0.5, 80.0, z0 + dz + 0.5],
-            )
-            settle(page)
-            # The scan reads the chunks the client holds, and a late chunk is
-            # a miss: scan, and if the window answers with nothing at all,
-            # give the streamer a moment and scan again before walking on.
-            found = scan_hardpan(page, x0 + dx + 0.5, 70.0, z0 + dz + 0.5)
-            if not found:
-                time.sleep(0.8)
-                settle(page)
-                found = scan_hardpan(page, x0 + dx + 0.5, 70.0, z0 + dz + 0.5)
-            if found:
-                page.evaluate(
-                    "([x, y, z]) => window.__westworld.teleport(x, y, z)",
-                    [spawn[0], 80.0, spawn[2]],
-                )
-                settle(page)
-                return found[0]
-    return None
-
-
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--base-port", type=int, default=8290)
@@ -252,6 +191,10 @@ def main():
     parser.add_argument("--report", default=None)
     parser.add_argument("--width", type=int, default=1280)
     parser.add_argument("--height", type=int, default=720)
+    parser.add_argument(
+        "--spawn", default=DEFAULT_SPAWN,
+        help="the column the server starts the body on (x,z)",
+    )
     args = parser.parse_args()
 
     port = args.base_port
@@ -259,9 +202,9 @@ def main():
         print(f"something already answers on {port}", file=sys.stderr)
         return 1
 
-    report: dict = {"stage": "craft", "port": port}
+    report: dict = {"stage": "craft", "port": port, "spawn": args.spawn}
     failures: list[str] = []
-    server = Server(port)
+    server = Server(port, args.spawn)
     server.wait()
 
     with sync_playwright() as p:
@@ -281,19 +224,23 @@ def main():
         report["joined"] = {"client": client, "position": state["position"]}
 
         # ---- the drops: breaking earns what the block was.
+        # One scan of the chunks the client boots with answers for all three
+        # families: the server started the body on a column where the land
+        # holds them all (see DEFAULT_SPAWN), so there is nothing to walk to
+        # and nothing to race — the scan reads what arrived, and wait_ready
+        # has already waited for all of it.
         found = scan(page, px, py, pz)
         sands = found.get(str(SAND), found.get(SAND, []))
+        hardpans = found.get(str(HARDPAN), found.get(HARDPAN, []))
         logs = found.get(str(JUNIPER), found.get(JUNIPER, []))
         # The graph eats five sands across its stages (two smelted, one
         # pressed, and the proof's own refusals), so the scan must hold five.
         SANDS_NEEDED = 5
-        # The hardpan is a patch of the plain's surface tens of blocks away:
-        # the proof walks the body out to it, the way the well proof walks to
-        # the mesa. The seed is fixed, so the walk is deterministic.
-        hardpan_cell = find_hardpan(page, state["position"])
+        hardpan_cell = hardpans[0] if hardpans else None
+        juniper_cell = logs[0] if logs else None
         report["scan"] = {
             "desert_sand": len(sands),
-            "juniper_log": len(logs),
+            "juniper_log": juniper_cell,
             "hardpan": hardpan_cell,
         }
         if len(sands) < SANDS_NEEDED:
@@ -302,9 +249,15 @@ def main():
                 f"the proof needs {SANDS_NEEDED}"
             )
         if hardpan_cell is None:
-            failures.append("the walk found no hardpan within 96 blocks of the spawn")
-        if not logs:
-            failures.append("the scan found no juniper log near the spawn")
+            failures.append(
+                f"the scan found no hardpan cell within 40 blocks of the "
+                f"spawn at {args.spawn}"
+            )
+        if juniper_cell is None:
+            failures.append(
+                f"the scan found no juniper log within 40 blocks of the "
+                f"spawn at {args.spawn}"
+            )
         if failures:
             report["console_errors"] = console
             print(json.dumps(report, indent=2), file=sys.stderr)
@@ -315,7 +268,7 @@ def main():
             return 1
 
         breaks = []
-        for cell in [sands[0], sands[1], hardpan_cell, logs[0]]:
+        for cell in [sands[0], sands[1], hardpan_cell, juniper_cell]:
             code, _ = post(
                 f"http://localhost:{port}/edit",
                 {"client": client, "x": cell[0], "y": cell[1], "z": cell[2], "block": 0},
