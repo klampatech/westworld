@@ -3,6 +3,103 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+## 2026-12-08 — The rider wears the cast's treatment: the seated figure is
+## rebuilt out of C, and the proof finally has a picture of a rider (D91,
+## the cast's second unit)
+
+- **What landed.** The gap D90's handoff named: the cast was half-built —
+  the standing figures wore C (D90) and the rider was still the old box
+  grammar, fifteen **uniform** boxes, a 0.22 head a shade small and square,
+  shoulders **0.59** across, no wedge anywhere. `tools/asset-gen`'s
+  `rider()` is rebuilt from the same numbers D90 lifted from
+  `tools/props/character-prototype.py`: the head is C's head — the **same
+  box the townsman wears**, 0.23 × 0.27 × 0.25; shoulders pulled in to
+  **0.496** across the outer edges (±0.19); every limb a **wedge — thick at
+  shoulder/hip, thin at elbow/knee** with the townsman's own tapers (thigh
+  1.32, shin 1.36, upper arm 1.16, forearm 1.25, torso 1.21, pelvis 1.125).
+  The taper runs along each part's own y axis, so the saddle pitch carries
+  the wedge with it — the thick end stays at the hip however far the thigh
+  reaches forward. The one dimension the camera pins is the seat stack:
+  pelvis 0.22 + torso 0.52 + half a head puts the head's centre **0.875**
+  above the seat, and with the saddle top at 1.46 the eyes land at
+  **2.335** against `RIDER_EYE`'s 2.36 — inside the coupling test's 0.15
+  with room to spare. The torso is the one part not at the townsman's 0.37:
+  a seated stack has to reach the camera, and the old rider reached it the
+  same way. Skeleton, clothes, **fifteen parts / 180 triangles** and the
+  gait are untouched. New test
+  `the_rider_wears_the_cast_treatment` pins the head against the
+  townsman's, the span and all six wedges. And the proof grew the picture
+  that never existed: **`horse.py` opens a second tab that photographs the
+  rider** (your own rider is never drawn — the camera is inside its head),
+  Play button dismissed first so the logo does not cover him. Branch
+  `feat/rider-treatment` from `main` at D90. The only D-number taken is
+  **D91** — checked against `origin/main` (ends D90) and every other
+  branch, including the stale `feat/phase-1-food` (ends D56); the next free
+  number is **D92**.
+
+- **How it was verified.** `cargo test --workspace` **469 passed, 0
+  failed** (468 before, +1 for the treatment test); clippy `-D warnings`
+  clean; `cargo fmt --check` clean; `asset-gen check` **136 checks,
+  0 failures** (the atlas is untouched — this is the model channel); `asset-gen
+  models` regenerated, **only `rider.json` changed** — horse, townsman,
+  player and animal byte-identical. The eye coupling is measured, not hoped
+  for: a scratch test printed seat **1.460**, eyes **2.335**, `RIDER_EYE`
+  **2.36**, head ratio against the standing height **0.1380**, shoulder span
+  **0.496**, boots at **-0.659** (the sit-inside-the-horse test wants
+  < -0.3). **horse.sh green** — walk to the rail, mount, gallop at 5.45
+  blocks/s, dismount clean, zero page errors; the control (`--no-horse
+  --no-npc --no-animals`) still draws 0 entity triangles and takes no
+  picture (the observer is gated on `--expect-horses`). **players.sh green**
+  (228 entity triangles both ways) and **npc.sh green** (228 / 2976) as the
+  model-channel sanity run, and their re-shot frames are committed the way
+  D90's were. `horse-rider.png` read against reading 07: title gone, rider
+  fully visible, seated with no clipping, the pair at the lower story's
+  height against the facades — **building over figure over props**.
+
+- **What is NOT verified.** A human playtest (Kyle's). **The rider is
+  backlit at proof distance** — a dark silhouette against the low sun six
+  blocks down the street — and the wedges do not resolve in the picture;
+  the vision read of the silhouette still says "blocky". The numbers are
+  pinned by tests; a sunlit close render of the seated figure is owed by the
+  lighting unit, exactly as D90 owed one for the townsman. The observer tab
+  cannot be repositioned for a closer or lit shot: a client teleport is
+  reconciled straight back to the server's body (D30 — the first version of
+  the proof tried it and the report caught the camera at the spawn), so the
+  vantage is the spawn, which the proof's own contract puts in the middle of
+  the street. The other proofs were not re-run locally (the load flake
+  D88/D89 named); CI runs all sixteen on the PR.
+
+- **Deliberately not done.** **Lowering `RIDER_EYE`/`RIDE_EYE_HEIGHT` to a
+  treatment-faithful ~2.15** — the mounted camera is a gameplay surface and
+  the neck-lean was chosen against 2.36 so the rider looks over the poll;
+  a model unit does not move the camera under itself, so the stack reaches
+  the constant. **Spreading the legs wider than the horse's barrel** — the
+  box channel has no roll, and a straddle that cleared the 0.54-wide barrel
+  would detach the thighs from the pelvis; the lower legs hang where they
+  always hung, inside the barrel's silhouette, and the picture shows no
+  clipping. **The face** — D85 leaves it open and it stays open. **The
+  other cast members** (riders on rails, drifters) — D85's unit was the
+  treatment on the figures the country already puts on its rails; the
+  townsman and the rider are those figures, and new NPCs are content, not
+  graphics. **A glTF path in the client** — the model channel is the
+  generated JSON skeleton (D90, same reason).
+
+- **Art state carried forward.** `asset-gen check`: 136 checks, 0 failures.
+  Rule 4's atmosphere half is closed (D88, D89); what still breaks rule 4
+  is the pre-existing **facade striping artifact** (the lighting unit's).
+  Rules 1 and 2 hold. Rules 3 and 5 hold from D86/D87. The cast: the
+  **standing** figures (D90) and the **rider** (D91) now wear the treatment;
+  the face remains the one open question.
+
+- **ONE next task.** The gap list resumes at its top — **lighting and
+  shadows**: one warm low sun, shadows LONG and **VIOLET**, never black, and
+  the pre-existing **facade striping artifact** that D88/D89/D90 each named
+  as the half of rule 4 still open. Measure it first: render the town street
+  and the terrain preview, read them against `09-synthesis-redrock-town.png`
+  with the vision tool, and fix the one gap the read names. Before writing
+  anything, confirm the herdr `westworld` loop is stopped; the showcase
+  servers (8130, 8371) are Kyle's and stay.
+
 ## 2026-12-08 — The standing figures wear the cast's treatment: the townsman
 ## and the player body are rebuilt out of C (D90, the cast's first unit)
 

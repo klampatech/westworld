@@ -289,6 +289,31 @@ pub fn horse() -> Model {
 
 /// The rider: a seated figure, authored to sit on the horse's saddle. Its
 /// root is the seat, so the client puts it where the saddle is.
+///
+/// **The proportions are the cast's** (D85, built out by D90 for the
+/// standing figures and by D91 for this one): the head is C's head — the
+/// same box the townsman wears, 0.23 across and **0.27 tall** — the
+/// shoulders are pulled in to C's span (about **0.49** across the outer
+/// edges, where the old seated figure's were 0.59), and every limb is a
+/// **wedge — thick at the shoulder or hip, thin at the elbow or knee** —
+/// with the townsman's own tapers (thigh 1.32, shin 1.36, upper arm 1.16,
+/// forearm 1.25, torso 1.21, pelvis 1.125). He is the same man the
+/// townsman is, seated instead of standing: the clothes are his riding
+/// clothes (a light shirt, dark trousers, a brown leather hat), and the
+/// test `the_rider_wears_the_cast_treatment` measures the head, the span
+/// and the wedges so the treatment cannot drift back.
+///
+/// The one dimension the camera pins is the **seat stack**: the pelvis and
+/// torso together must carry the head to `RIDER_EYE`, because the
+/// simulation's mounted eye height is written against this model
+/// (`the_rider_sits_where_the_simulation_puts_the_camera`). The stack is
+/// pelvis 0.22 + torso 0.52 + half a head = the head's centre 0.875 above
+/// the seat, and the saddle top sits 1.46 above the ground, so the eyes
+/// land at **2.335** against the constant's 2.36 — inside the test's 0.15
+/// with room to spare. The torso is the one part that is not the
+/// townsman's 0.37: a seated figure's stack has to reach the camera, and
+/// the old rider reached it the same way. What the treatment changed is
+/// everything the eye can see — the head's size, the span, the facets.
 // The parts are appended one at a time, each with the comment that says
 // what it is and why it is that shape; folding them into a `vec![]` would
 // cost every one of those comments, and the rider appends in loops as
@@ -301,80 +326,119 @@ pub fn rider() -> Model {
     let leather = "leather";
 
     let mut parts = Vec::new();
-    // 0 — the hips, on the seat.
-    parts.push(part(
-        "hips",
-        None,
-        trousers,
-        [0.0, 0.0, 0.0],
-        [0.0, 0.11, 0.0],
-        [0.34, 0.22, 0.26],
-    ));
-    // 1 — the torso. It bobs a little with the horse.
-    parts.push(swinging(
+    // 0 — the hips, on the seat: the root. C's pelvis wedge the way the
+    // townsman's is — narrower at the crotch (0.24) than at the waist
+    // (0.27), the taper running the same way as the limbs' — a shade
+    // thicker than the standing figure's because it is pressed against the
+    // saddle. The old hips were 0.34 across and uniform; the treatment
+    // pulls them in and facets them.
+    parts.push(tapered(
         part(
-            "torso",
-            Some(0),
-            shirt,
-            [0.0, 0.22, 0.0],
-            [0.0, 0.26, 0.0],
-            [0.38, 0.52, 0.24],
+            "hips",
+            None,
+            trousers,
+            [0.0, 0.0, 0.0],
+            [0.0, 0.11, 0.0],
+            [0.24, 0.22, 0.20],
+        ),
+        1,
+        1.125,
+    ));
+    // 1 — the torso, in the shirt. It bobs a little with the horse, and it
+    // is C's chest: narrow at the waist (0.28), broad at the shoulders
+    // (0.34 under the taper), squashed front-to-back (0.21), so the shirt
+    // reads as a chest and not as a crate. The old torso was 0.38 across
+    // and uniform.
+    parts.push(swinging(
+        tapered(
+            part(
+                "torso",
+                Some(0),
+                shirt,
+                [0.0, 0.22, 0.0],
+                [0.0, 0.26, 0.0],
+                [0.28, 0.52, 0.21],
+            ),
+            1,
+            1.21,
         ),
         0.04,
         0.0,
     ));
-    // 2 — the head.
+    // 2 — the head: C's head, the same box the townsman wears. The old
+    // rider's head was 0.22 × 0.26 × 0.22 — a shade small and a shade
+    // square; this one is the treatment's, 0.27 tall.
     parts.push(part(
         "head",
         Some(1),
         skin,
         [0.0, 0.52, 0.0],
-        [0.0, 0.14, 0.0],
-        [0.22, 0.26, 0.22],
+        [0.0, 0.135, 0.0],
+        [0.23, 0.27, 0.25],
     ));
-    // 3, 4 — a hat: a brim and a crown. A western without hats is a costume
-    // party.
+    // 3, 4 — a hat: a brim and a creased crown, the townsman's own grammar
+    // (brim 0.42, crown narrowing to the top under a 0.78 taper) in brown
+    // leather instead of his black — the rider's hat, and the cheapest way
+    // to tell two people apart at forty blocks. A western without hats is
+    // a costume party.
     parts.push(part(
         "hat_brim",
         Some(2),
         leather,
-        [0.0, 0.25, 0.0],
-        [0.0, 0.02, 0.0],
-        [0.48, 0.04, 0.48],
+        [0.0, 0.27, 0.0],
+        [0.0, 0.015, 0.0],
+        [0.42, 0.03, 0.42],
     ));
-    parts.push(part(
-        "hat_crown",
-        Some(3),
-        leather,
-        [0.0, 0.04, 0.0],
-        [0.0, 0.08, 0.0],
-        [0.24, 0.16, 0.24],
+    parts.push(tapered(
+        part(
+            "hat_crown",
+            Some(3),
+            leather,
+            [0.0, 0.0, 0.0],
+            [0.0, 0.075, 0.0],
+            [0.236, 0.15, 0.236],
+        ),
+        1,
+        0.78,
     ));
 
     // The legs: a thigh reaching forward and down along the horse's side, a
-    // shin hanging back to vertical, and a boot.
-    for (side, x) in [("left", 0.14), ("right", -0.14)] {
+    // shin hanging back to vertical, and a boot. Each limb is C's wedge
+    // with the townsman's numbers: the thigh is 0.18 across at the hip and
+    // 0.136 at the knee (taper 1.32), the shin 0.136 at the knee and 0.10
+    // at the ankle (taper 1.36). The taper runs along the part's own y
+    // axis, so the pitch carries the wedge with it: the thick end stays at
+    // the hip and the knee however far the thigh reaches forward.
+    for (side, x) in [("left", 0.13), ("right", -0.13)] {
         let thigh = parts.len();
         parts.push(pitched(
-            part(
-                &format!("thigh_{side}"),
-                Some(0),
-                trousers,
-                [x, 0.10, 0.02],
-                [0.0, -0.22, 0.0],
-                [0.15, 0.46, 0.17],
+            tapered(
+                part(
+                    &format!("thigh_{side}"),
+                    Some(0),
+                    trousers,
+                    [x, 0.10, 0.02],
+                    [0.0, -0.22, 0.0],
+                    [0.136, 0.44, 0.15],
+                ),
+                1,
+                1.32,
             ),
             1.20,
         ));
         let shin = parts.len();
         parts.push(pitched(
-            part(
-                &format!("shin_{side}"),
-                Some(thigh),
-                trousers,
-                [0.0, -0.46, 0.0],
-                [0.0, -0.21, 0.0],
-                [0.13, 0.42, 0.14],
+            tapered(
+                part(
+                    &format!("shin_{side}"),
+                    Some(thigh),
+                    trousers,
+                    [0.0, -0.44, 0.0],
+                    [0.0, -0.24, 0.0],
+                    [0.10, 0.48, 0.11],
+                ),
+                1,
+                1.36,
             ),
             -1.20,
         ));
@@ -382,34 +446,46 @@ pub fn rider() -> Model {
             &format!("boot_{side}"),
             Some(shin),
             leather,
-            [0.0, -0.42, 0.0],
-            [0.0, -0.05, -0.05],
-            [0.14, 0.12, 0.28],
+            [0.0, -0.48, 0.0],
+            [0.0, -0.06, -0.05],
+            [0.15, 0.12, 0.28],
         ));
     }
 
-    // The arms: reaching forward and down to the reins.
-    for (side, x) in [("left", 0.24), ("right", -0.24)] {
+    // The arms: reaching forward and down to the reins. The shoulders are
+    // pulled in to C's span — ±0.19, where the old rider's were ±0.24 —
+    // and the arms are wedges with the townsman's numbers: the upper arm
+    // 0.116 at the shoulder to 0.10 at the elbow (taper 1.16), the forearm
+    // 0.10 at the elbow to 0.08 at the wrist (taper 1.25).
+    for (side, x) in [("left", 0.19), ("right", -0.19)] {
         let upper = parts.len();
         parts.push(pitched(
-            part(
-                &format!("upper_arm_{side}"),
-                Some(1),
-                shirt,
-                [x, 0.46, 0.0],
-                [0.0, -0.17, 0.0],
-                [0.11, 0.34, 0.12],
+            tapered(
+                part(
+                    &format!("upper_arm_{side}"),
+                    Some(1),
+                    shirt,
+                    [x, 0.50, 0.0],
+                    [0.0, -0.15, 0.0],
+                    [0.10, 0.30, 0.10],
+                ),
+                1,
+                1.16,
             ),
             0.85,
         ));
         parts.push(pitched(
-            part(
-                &format!("forearm_{side}"),
-                Some(upper),
-                skin,
-                [0.0, -0.34, 0.0],
-                [0.0, -0.15, 0.0],
-                [0.10, 0.30, 0.10],
+            tapered(
+                part(
+                    &format!("forearm_{side}"),
+                    Some(upper),
+                    skin,
+                    [0.0, -0.30, 0.0],
+                    [0.0, -0.14, 0.0],
+                    [0.08, 0.28, 0.08],
+                ),
+                1,
+                1.25,
             ),
             0.55,
         ));
@@ -1223,6 +1299,94 @@ mod tests {
             ((phase("leg_front_left") - phase("leg_front_right")).abs() - 0.5).abs() < 1e-6,
             "the two pairs are not half a cycle apart"
         );
+    }
+
+    #[test]
+    fn the_rider_wears_the_cast_treatment() {
+        // D91: the cast's second unit. The rider is the same man as the
+        // townsman — the same head, the same shoulder span, the same limb
+        // wedges — seated instead of standing. The treatment's head/height
+        // *ratio* is a property of the standing figure and is pinned by
+        // `the_townsman_wears_the_cast_treatment`; a seated figure's extent
+        // is not a standing height, so what this one is measured against is
+        // the head's size, the span and the facets — the things the eye can
+        // see.
+        let rider = rider();
+        let townsman = townsman();
+        let head_of = |m: &Model| {
+            m.parts
+                .iter()
+                .find(|p| p.name == "head")
+                .expect("a head")
+                .size
+        };
+        assert_eq!(
+            head_of(&rider),
+            head_of(&townsman),
+            "the rider does not wear the townsman's head: {:?} against {:?}",
+            head_of(&rider),
+            head_of(&townsman)
+        );
+        // The shoulders, measured the same way the townsman's test measures
+        // them: C's span is about 0.49 across the outer edges, where the
+        // old seated figure's arms stood 0.59 apart.
+        let frames = rider.frames(0.0, 0.0);
+        let mut max_x = f32::MIN;
+        let mut min_x = f32::MAX;
+        for (part, frame) in rider.parts.iter().zip(&frames) {
+            if !part.name.starts_with("upper_arm_") {
+                continue;
+            }
+            for corner in part.corners() {
+                let p = frame.apply(corner);
+                max_x = max_x.max(p[0]);
+                min_x = min_x.min(p[0]);
+            }
+        }
+        let span = max_x - min_x;
+        assert!(
+            (span - 0.49).abs() < 0.06,
+            "the rider's shoulders are {span:.3} across; the cast treatment is about 0.49"
+        );
+        // Faceted: every limb is a wedge — thick at the shoulder or hip,
+        // thin at the elbow or knee — with the townsman's own taper, so the
+        // two figures cannot drift apart facet by facet. A taper above 1.0
+        // widens the part's far (+y) end; for these limbs that end is the
+        // shoulder or the hip, whichever way the part is pitched.
+        for (name, taper) in [
+            ("thigh_left", 1.32),
+            ("shin_left", 1.36),
+            ("upper_arm_left", 1.16),
+            ("forearm_left", 1.25),
+        ] {
+            let part = rider
+                .parts
+                .iter()
+                .find(|p| p.name == name)
+                .unwrap_or_else(|| panic!("no {name}"));
+            assert!(
+                (part.taper - taper).abs() < 1e-6 && part.taper_axis == 1,
+                "{name} is not the townsman's wedge: taper {} on axis {}, want {taper} on 1",
+                part.taper,
+                part.taper_axis
+            );
+        }
+        // And the pelvis and the torso wear the same wedges as the
+        // townsman's: the pelvis the way C's is (crotch narrow, waist
+        // broad), the chest narrow at the waist and broad at the shoulders.
+        for (name, taper) in [("hips", 1.125), ("torso", 1.21)] {
+            let part = rider
+                .parts
+                .iter()
+                .find(|p| p.name == name)
+                .unwrap_or_else(|| panic!("no {name}"));
+            assert!(
+                (part.taper - taper).abs() < 1e-6 && part.taper_axis == 1,
+                "{name} is not the townsman's wedge: taper {} on axis {}, want {taper} on 1",
+                part.taper,
+                part.taper_axis
+            );
+        }
     }
 
     #[test]
