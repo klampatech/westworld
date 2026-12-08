@@ -3,6 +3,43 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+## 2026-12-07 — The cast is C, and the rig is a rig at last (D85)
+
+- **What landed.** Kyle chose **C** — the faceted low-poly figure — with
+  **B's rig on it**. So `tools/props/character-prototype.py` now builds C,
+  skins it to the same armature, exports `character-C-lowpoly.glb` (skinned)
+  and `character-C-lowpoly-blocks.glb` (remeshed to cubes), and **poses**
+  it: `character-C-lowpoly-posed.png` is the rig, actually turned.
+
+- **The pose test is the point.** A rig that exists is not a rig. The test
+  turns the bones and measures the **evaluated** (deformed) mesh: the left
+  arm travels **0.131 m** and the figure **0.148 m**. It found **four**
+  bugs a screenshot never would have:
+  1. every vertex sat in one group called `"rig"` — Blender maps groups to
+     bones **by name**, so nothing was skinned at all;
+  2. the skinning judged each vertex by its **object-local** coordinate
+     against **world-space** bones, which weighted the whole body to the
+     bone at the origin;
+  3. one bone per vertex tore the elbow open when the arm bent (now
+     blended across the two nearest bones);
+  4. the test itself measured the **right** arm while posing the **left**
+     bone.
+
+  **D81's claim that B was "a skinned glTF" was wrong.** The armature
+  exported, the bones were there, and the mesh had never moved.
+
+- **Two boxes, the same numbers.** Blender **4.3.2 on the build box** and
+  **5.3.0 on Kyle's MacBook** produce identical ratios, triangle counts and
+  travel to the millimetre — so the harness can iterate on m5 while the
+  shipped asset is authored on the MacBook. **The MacBook's output is what
+  is committed.**
+
+- **A setup trap worth knowing.** Blender on Debian runs its scripts under
+  the `python3` on `PATH`, and the glTF exporter needs numpy — without it
+  the run dies **at the export, after the render has already been spent**.
+  Fix: `sudo apt-get install -y python3-numpy`. It is in the art runbook
+  now, with the four rig traps.
+
 ## 2026-12-07 — Two proofs were counting the refusals they asked for as
 ## faults, and the client was booting itself into a 400 (D83–D84)
 

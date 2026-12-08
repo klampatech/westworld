@@ -44,7 +44,7 @@ here fails, that is a finding — fix the command and record it in this file.
 
 | Tool | Where | Notes |
 |---|---|---|
-| **Blender 4.3.2** | `/usr/bin/blender` on **m5** (the agent's box) | installed 2026-12-07. Drives headless; `BLOCKS` remesh + glTF export confirmed |
+| **Blender 4.3.2** | `/usr/bin/blender` on **m5** (the agent's box) | installed 2026-12-07. Drives headless; `BLOCKS` remesh + glTF export confirmed — **and the glTF export needs `python3-numpy`** (see § 4) |
 | **Blender 5.3.0** | `/Applications/Blender.app` on Kyle's **MacBook** | the authoring machine; `blender` is on its PATH via `/opt/homebrew/bin` |
 | **mmx** (MiniMax CLI) | `/home/kyle/.local/bin/mmx` | **pointed at the key proxy** — see § 2 |
 | **GIMP / ffmpeg / node** | Kyle's MacBook | `export PATH="/opt/homebrew/bin:$PATH"` first — brew is NOT on a non-interactive SSH PATH |
@@ -193,6 +193,55 @@ blender --background --factory-startup \
   setting `.scale` and the *measurement* is wrong — and a decision read off
   a stale number is not a decision. Call
   `bpy.context.view_layer.update()` first.
+
+**And the fourth trap, which costs the whole run:**
+
+- **Blender on Debian runs its scripts under the `python3` on `PATH`, and
+  the glTF exporter needs numpy.** Blender 4.3.2 is a Debian package, so
+  `io_scene_gltf2` does `import numpy` against **`/usr/bin/python3`** — not a
+  venv, not Blender's bundled interpreter. Without it the run dies with
+  `ModuleNotFoundError: No module named 'numpy'` **at the export, after the
+  render has already been spent**. The fix is the Debian package:
+  `sudo apt-get install -y python3-numpy`. A `pip install numpy` into the
+  user site does **not** work: Blender's embedded interpreter does not
+  enable the user site. Probe it before a long run:
+  ```bash
+  blender --background --factory-startup --python-expr \
+    "import bpy, numpy, os; bpy.ops.mesh.primitive_cube_add(); \
+     bpy.ops.export_scene.gltf(filepath='/tmp/p.glb', export_format='GLB'); \
+     print('GLTF OK', os.path.getsize('/tmp/p.glb'))"
+  ```
+- **A rig that exists is not a rig — and neither is a rig that does not
+  tear.** Blender maps vertex groups to bones **BY NAME**, so a single
+  group called `"rig"` weights nothing at all: the armature exports, the
+  glTF carries it, and the mesh never moves. Four traps, all found by the
+  pose test in `tools/props/character-prototype.py`:
+  1. **One vertex group per bone, named for the bone.** A group named
+     anything else is invisible to the modifier.
+  2. **Skin by the vertex's WORLD position** (`obj.matrix_world @ v.co`),
+     not its raw coordinate. A primitive built at a location carries that
+     location on the OBJECT, so `v.co` sits near the origin — and every
+     vertex gets judged against the bone at the origin, which weights the
+     whole body to `"root"`.
+  3. **Blend the two nearest bones** (weights `d2/(d1+d2)` and
+     `d1/(d1+d2)`). One bone per vertex pins a joint to one side of it, and
+     the elbow tears open when the arm bends.
+  4. **Measure the part the pose moves.** The bones are named `.L`/`.R` and
+     the parts `_L`/`_R`; measuring one while posing the other reads a
+     perfectly good rig as a dead one.
+
+  The proof is that the **mesh moves**, and the measurement is read off the
+  **evaluated** (deformed) mesh, not the rest pose:
+  ```python
+  dg = bpy.context.evaluated_depsgraph_get()
+  ev = ob.evaluated_get(dg); me = ev.to_mesh()
+  pts = [ev.matrix_world @ v.co for v in me.vertices]
+  ```
+  A rig that does not move the mesh must **fail** the proof, not pass it.
+  And swing the bones about a **world** axis pulled into bone space
+  (`bone.matrix_local.to_3x3().inverted() @ axis`), because the bone's
+  local axes carry its roll — and pose the limb **across the camera**, not
+  into it, or the movement foreshortens to nothing.
 
 **Also:** `matrix_world` aside, the character treatment is decided by a
 **render, not an argument** (D81). The candidates, their measured ratios and

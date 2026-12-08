@@ -18,6 +18,12 @@ Three candidates:
   C  stylised low-poly   — natural proportions (1:6.7), faceted, simplified,
                            no cube grammar and no anatomy.
 
+Kyle chose C on 2026-12-07 — the facets read as a choice in a voxel world,
+where a smooth figure reads as a foreign object pasted in — and asked for
+**B's rig on C**: the same armature, the same skinning, the same skinned
+glTF. So C is built, rigged and posed here, and the pose test proves the
+rig moves the mesh rather than merely existing.
+
 Everything else is held constant: one canyon, one low warm sun, one violet
 shadow fill, one camera, one resolution. So the only variable is the figure.
 
@@ -28,10 +34,13 @@ It writes, into --out (or ./character-out):
     character-A-minifig.png
     character-B-rigged.png
     character-C-lowpoly.png
+    character-C-lowpoly-posed.png   (the rig, actually posed)
     character-B-rigged.glb        (skinned, with the armature)
     character-B-rigged-blocks.glb (the same figure REMESHED TO CUBES —
                                     D21's requirement 2: the output must be
                                     consumable by the voxel pipeline)
+    character-C-lowpoly.glb       (skinned, with the armature — the cast)
+    character-C-lowpoly-blocks.glb (the same, remeshed to cubes)
 
 and it PRINTS the numbers that decide the question, so the decision is
 read off a measurement and not off an impression:
@@ -48,7 +57,7 @@ figure is judged against the country it has to stand in.
 import math
 import os
 import sys
-from mathutils import Vector
+from mathutils import Quaternion, Vector
 
 import bpy
 
@@ -442,21 +451,47 @@ def build_armature(parts):
         segs.append((name, Vector(h), Vector(t)))
     bpy.ops.object.mode_set(mode="OBJECT")
 
-    # skin: every vertex goes to the nearest bone segment
+    # Skin: every vertex goes to the nearest bone segment.
+    #
+    # ONE VERTEX GROUP PER BONE, and the group is named FOR THE BONE. The
+    # armature modifier maps vertex groups to bones BY NAME, so a single
+    # group called "rig" weights nothing at all: the armature exists, the
+    # glTF exports it, and the mesh never moves. That is not a rig, it is
+    # the bones of a rig.
+    #
+    # And the nearest bone is found from the vertex's WORLD position, not
+    # its raw coordinate: a primitive built at a location carries that
+    # location on the OBJECT, so `v.co` sits near the origin and every
+    # vertex would be judged against the bone at the origin — which is how
+    # the whole body ends up weighted to "root".
     for obj in parts:
         mw = obj.modifiers.new("Armature", "ARMATURE")
         mw.object = arm
         obj.parent = arm
-        vg = obj.vertex_groups.new(name="rig")
         me = obj.data
+        groups = {}
         for v in me.vertices:
-            best, bestd = None, 1e9
+            p = obj.matrix_world @ v.co
+            ds = []
             for name, h, t in segs:
-                d = (v.co - closest_point_on_segment(v.co, h, t)).length
-                if d < bestd:
-                    best, bestd = name, d
-            if best:
-                vg.add([v.index], 1.0, "REPLACE")
+                d = (p - closest_point_on_segment(p, h, t)).length
+                ds.append((d, name))
+            ds.sort()
+            (d1, n1), (d2, n2) = ds[0], ds[1]
+            # BLEND the two nearest bones. One bone per vertex pins a joint
+            # to one side of it, and when that joint bends the sphere is
+            # left sticking out of the arm — a rig that tears at the elbow.
+            # The nearer bone gets the larger share, and the two shares sum
+            # to one, so the joint follows both bones and stays round.
+            total = d1 + d2
+            if total <= 0.0:
+                continue
+            for name, w in ((n1, d2 / total), (n2, d1 / total)):
+                if w <= 0.0005:
+                    continue
+                if name not in groups:
+                    groups[name] = obj.vertex_groups.new(name=name)
+                groups[name].add([v.index], w, "REPLACE")
     return arm
 
 
@@ -567,6 +602,88 @@ def measure(parts, label):
             "shoulders": shoulders, "tris": tris, "cubes": cubes}
 
 
+def pose_test(parts, arm, label, out_path):
+    """A rig that exists but does not move the mesh is not a rig.
+
+    Turn a bone and measure how far the mesh it is supposed to carry
+    actually travels. The measurement is read off the EVALUATED mesh — the
+    armature modifier deforms it there — so this is the deformed vertex
+    positions, not the rest-pose ones.
+    """
+    bpy.ops.object.select_all(action="DESELECT")
+    bpy.context.view_layer.objects.active = arm
+    arm.select_set(True)
+    bpy.ops.object.mode_set(mode="POSE")
+
+    def deformed(ob):
+        dg = bpy.context.evaluated_depsgraph_get()
+        ev = ob.evaluated_get(dg)
+        me = ev.to_mesh()
+        pts = [ev.matrix_world @ v.co for v in me.vertices]
+        ev.to_mesh_clear()
+        return pts
+
+    # The part the pose is measured on must be the part the pose moves: the
+    # bones are named ".L" and ".R" and the parts are named "_L" and "_R",
+    # and measuring one while posing the other reads a perfectly good rig as
+    # a dead one.
+    meshes = [o for o in parts if o.type == "MESH"]
+    arm_part = next(o for o in parts if o.name == "upperarm_L")
+    bpy.context.view_layer.update()
+    rest = {o.name: deformed(o) for o in meshes}
+
+    def swing(bone_name, world_axis, degrees):
+        """Turn a bone about a WORLD axis, in the bone's own space.
+
+        The bone's local axes depend on its roll, so a hard-coded local
+        axis swings the arm in an arbitrary direction — and a pose that
+        moves the mesh sideways is a worse picture than one that moves it
+        forward. The rest matrix carries the roll, so the world axis is
+        pulled into bone space through it.
+        """
+        bone = arm.data.bones[bone_name]
+        local = bone.matrix_local.to_3x3().inverted() @ Vector(world_axis)
+        pb = arm.pose.bones[bone_name]
+        pb.rotation_mode = "QUATERNION"
+        pb.rotation_quaternion = Quaternion(local.normalized(),
+                                            math.radians(degrees))
+
+    # a pose a reader can see: the arm out and the leg forward.
+    #
+    # The camera stands on -Y and looks along +Y, so a limb swinging in the
+    # XZ plane crosses the screen and a limb swinging in the YZ plane
+    # comes straight at the lens and foreshortens to nothing. The arm goes
+    # out (about Y) and the leg goes forward (about X).
+    swing("upperarm.L", (0.0, 1.0, 0.0), 48.0)
+    swing("lowerarm.L", (0.0, 1.0, 0.0), 26.0)
+    swing("thigh.L", (1.0, 0.0, 0.0), -26.0)
+    swing("shin.L", (1.0, 0.0, 0.0), 18.0)
+    bpy.context.view_layer.update()
+    posed = {o.name: deformed(o) for o in meshes}
+
+    def travel_of(name):
+        return max((a - b).length for a, b in zip(rest[name], posed[name]))
+
+    arm_travel = travel_of("upperarm_L")
+    travel = max(travel_of(o.name) for o in meshes)
+    print(f"  [{label}] the left arm travels {arm_travel:.3f} m and the figure "
+          f"{travel:.3f} m when the bones turn")
+    if travel < 0.02:
+        print(f"  [{label}] THE RIG DID NOT MOVE THE MESH — this is not a rig")
+    else:
+        print(f"  [{label}] the rig moves the mesh")
+
+    if out_path:
+        bpy.context.scene.render.filepath = out_path
+        bpy.ops.render.render(write_still=True)
+        print(f"  [{label}] wrote {out_path}")
+
+    for bone_name in ("upperarm.L", "lowerarm.L", "thigh.L", "shin.L"):
+        arm.pose.bones[bone_name].rotation_quaternion = Quaternion((1.0, 0.0, 0.0, 0.0))
+    bpy.context.view_layer.update()
+    bpy.ops.object.mode_set(mode="OBJECT")
+
+
 def blocks_remesh_test(parts, out_path):
     """D21's requirement 2: the figure must be consumable by the voxel
     pipeline — a block grid, or a mesh remeshed to blocks. This proves the
@@ -584,6 +701,14 @@ def blocks_remesh_test(parts, out_path):
     for mod in list(joined.modifiers):
         if mod.type == "ARMATURE":
             joined.modifiers.remove(mod)
+    # and drop the armature itself: the voxel figure is not rigged, and an
+    # armature left in the scene would ride along into the export.
+    for o in list(bpy.data.objects):
+        if o.type == "ARMATURE":
+            try:
+                bpy.data.objects.remove(o, do_unlink=True)
+            except (ReferenceError, RuntimeError):
+                pass
     mod = joined.modifiers.new("blocks", "REMESH")
     mod.mode = "BLOCKS"
     mod.voxel_size = 0.06
@@ -639,6 +764,7 @@ def main():
     bpy.context.scene.render.filepath = os.path.join(out, "character-B-rigged.png")
     bpy.ops.render.render(write_still=True)
     say(f"  wrote {bpy.context.scene.render.filepath}")
+    pose_test(parts, arm, "B", os.path.join(out, "character-B-rigged-posed.png"))
     glb = os.path.join(out, "character-B-rigged.glb")
     bpy.ops.export_scene.gltf(filepath=glb, export_format="GLB")
     say(f"  wrote {glb} (skinned, with the armature)")
@@ -646,16 +772,22 @@ def main():
     purge(parts)
     purge([arm])
 
-    # C — low-poly
+    # C — low-poly, and RIGGED: Kyle's call (2026-12-07) is C's treatment
+    # with B's rig, so the cast is faceted AND animated.
     parts = build_lowpoly()
-    results.append(measure(parts, "C stylised low-poly"))
+    arm = build_armature(parts)
+    results.append(measure(parts, "C stylised low-poly, rigged"))
     bpy.context.scene.render.filepath = os.path.join(out, "character-C-lowpoly.png")
     bpy.ops.render.render(write_still=True)
     say(f"  wrote {bpy.context.scene.render.filepath}")
+    # the rig has to move the mesh, not merely exist
+    pose_test(parts, arm, "C", os.path.join(out, "character-C-lowpoly-posed.png"))
     glb = os.path.join(out, "character-C-lowpoly.glb")
     bpy.ops.export_scene.gltf(filepath=glb, export_format="GLB")
-    say(f"  wrote {glb}")
+    say(f"  wrote {glb} (skinned, with the armature)")
+    blocks_remesh_test(parts, os.path.join(out, "character-C-lowpoly-blocks.glb"))
     purge(parts)
+    purge([arm])
 
     say("\n=== SUMMARY ===")
     for r in results:

@@ -1611,6 +1611,13 @@ non-minifig when asked. What it does **not** settle: which of B and C the
 country wants. That is a human's call, and the three renders are the
 instrument of it.
 
+**Settled on 2026-12-07: C, with B's rig — see D85.** And this entry's
+claim that B is "a non-voxel rigged figure … a skinned glTF" was **wrong
+about the rig**: the armature existed and the glTF exported it, but every
+vertex sat in one vertex group called `"rig"`, and Blender maps groups to
+bones **by name** — so nothing was ever skinned to anything. The pose test
+in D85 is what found it, and it would have found it for B too.
+
 The lesson the first pass taught, recorded in the script so it is not
 relearned: **the render is the instrument, so the render has to be right.**
 Three things were wrong. Blender's cone puts `radius1` at the **bottom**, so
@@ -1710,6 +1717,48 @@ old four and one of the new four** — the same flake either side of the
 change. The console error it collected was a single line the browser writes
 for a 400, with no URL in it; the proof's own console handler now names the
 refusals it asked for and counts the rest.
+
+**D85 — 2026-12-07 — The cast is C: faceted, low-poly, and rigged like B.**
+
+Kyle's call, on the evidence D81 put in front of him: **C**, the stylised
+low-poly figure — with **B's rig on it**. C won on the world it has to stand
+in: in a voxel country a smooth-skinned human reads as a foreign object
+pasted in, while facets read as a choice. B's rig came with it because a
+cast that cannot be animated is a cast of statues, and the townsman's daily
+schedule is already a thing the server owns.
+
+So the treatment is: **faceted, head/height 0.138 (1:7.2), 1328 triangles,
+skinned.** One armature — the same bones, the same skinned glTF — and the
+proof that it is a rig rather than the bones of a rig is a **pose test**:
+the bones are turned and the mesh is measured on the **evaluated** (deformed)
+vertices. The left arm travels **0.131 m** and the figure **0.148 m**, and
+the rendered pose shows the arm out and bent and the knee breaking forward
+with nothing torn at any joint. A rig that exists but does not move the mesh
+fails the proof; it does not pass it.
+
+**And the pose test found four bugs, none of which a screenshot would have
+caught.** Every vertex sat in one vertex group called `"rig"` — Blender maps
+groups to bones **by name**, so nothing was ever skinned. The skinning judged
+each vertex by its **object-local** coordinate against **world-space** bones,
+so the whole body was weighted to the bone at the origin. One bone per vertex
+pins a joint to one side of it, and the elbow tore open when the arm bent.
+And the test itself measured the **right** arm while posing the **left** bone.
+**D81's claim that B was "a skinned glTF" was wrong**, and this is what found
+it: the armature was exported, the bones were there, and the mesh had never
+moved.
+
+Two more facts the render settled. The figure still **remeshes to blocks** —
+164 verts, 340 tris at a 0.06 m voxel — because the armature is dropped
+before the remesh: the voxel figure is a static mesh by definition. And the
+numbers are **reproducible across Blender versions**: 4.3.2 on the build box
+and 5.3.0 on the MacBook's authoring machine give the same ratios, the same
+triangle counts and the same travel to the millimetre.
+
+What this settles: the treatment for the whole cast — the townsman, the
+riders, the drifters — and the proportion rule the rest of the country
+follows. What it does **not** settle: the face. These figures have no
+faces, and the cast's faces are a later question; the rig makes them
+answerable.
 
 **D69 — 2026-12-07 — A sunlit face is filled with the dust's warmth, not
 carried toward the shade: the cast shadow has its own channel, and the
