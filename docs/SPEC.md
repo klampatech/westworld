@@ -1343,6 +1343,76 @@ This spec is ready to be built when:
 
 Each decision is atomic: when, what, why, and what was rejected.
 
+**D90 — 2026-12-08 — The standing figures wear the cast's treatment: the
+ townsman and the player body are rebuilt out of C — head/height 0.138,
+ faceted wedges, shoulders pulled in (D85 built out; the cast's first unit).**
+
+D85 settled the cast's treatment and left it unbuilt. The standing figures
+ the country puts on its rails were still the old box grammar: nineteen
+ *uniform* boxes, a 0.22 head on a 1.96 figure — a head/height of **0.112**,
+ below the treatment's 0.138 — and shoulders **0.64** across, wide and
+ small-headed, which is the minifig read turned inside out. The render said
+ the same thing in words: a figure whose limbs are "uniform, straight
+ rectangular limbs with little to no taper" and whose proportions read
+ "toy- or minifig-like".
+
+The rebuild carries C's measured numbers into the box channel the client
+ actually draws — the JSON model channel (`tools/asset-gen`, served at
+ `/models/*.json`, meshed by `model_mesh`), not a new rendering path:
+ head **0.27 on a 1.956 figure — 0.1385, the treatment's 0.138 (1:7.2)**;
+ shoulders pulled in to **0.496** across the outer edges (C's 0.49);
+ and every limb a **wedge — thick at the shoulder or hip, thin at the
+ elbow or knee** — the thigh 0.18 at the hip to 0.136 at the knee (C's
+ 0.09 to 0.068), the shin 0.136 at the knee to 0.10 at the ankle (C's 0.068
+ to 0.05), the upper arm 0.116 at the shoulder to 0.10 at the elbow (C's
+ 0.058 to 0.05), the forearm 0.10 at the elbow to 0.08 at the wrist (C's
+ 0.05 to 0.04), the torso 0.28 at the waist to 0.34 at the shoulders
+ (C's chest, squashed front-to-back), the pelvis the way C's is and the
+ hat crown narrowing to the top (0.236 to 0.184). The channel's one shape
+ lever is the taper, and a taper above 1.0 widens the part's far (+y) end;
+ for a hanging limb that end is the shoulder or the hip, so the wedge
+ thickens exactly where C's cones do. The faceting is measured, not hoped
+ for: `the_townsman_wears_the_cast_treatment` pins the ratio (±0.005), the
+ shoulder span and the four limb wedges, on the townsman **and** the
+ derived player, so the treatment cannot drift back by the next edit.
+
+What the rebuild does **not** touch: the skeleton (19 parts, the same
+ names, the legs half a cycle apart, each arm against the leg on its own
+ side), the clothes (the townsman's dark coat, black hat and neckerchief
+ stay the town's other clothes; `player()` still derives the rider's
+ clothes from the same skeleton, so the player body is rebuilt with him
+ automatically), and the gait rig (D47's distance-over-stride). He is still
+ **228 triangles** — the same nineteen boxes, wedged instead of uniform —
+ so the horse proof's entity-triangle control and `players.py`'s
+ `PLAYER_TRIANGLES` assertion hold unchanged. The horse, the rider and the
+ animal are byte-identical: only `townsman.json` and `player.json` change.
+
+Rejected: **re-rendering the candidates or redesigning the treatment** —
+ D85 settled it and the instrument (`character-prototype.py`) is in the
+ repo; the numbers are lifted from it, not re-derived. **A glTF path in the
+ client** — the spec's model channel is the generated JSON skeleton, and
+ D85's treatment is a set of proportions and a shape grammar, not a file
+ format; the skinned glb is the Blender-side instrument, and nothing in the
+ spec asks the client to consume it. **The rider in this unit** — it is a
+ seated figure authored against the horse's saddle, and its head position is
+ coupled to `RIDER_EYE` (the mount camera); rebuilding it is the cast's next
+ unit, not a drive-by. **The face** — D85 leaves it open, and it stays open.
+
+Measured: `cargo test --workspace` 468 passed; clippy `-D warnings` clean;
+ `cargo fmt --check` clean; `asset-gen check` 136 checks, 0 failures (the
+ atlas is untouched — this is the model channel, not the paint); the npc
+ proof green with the townsman on screen at **228 entity triangles** (the
+ control's 2976 plus his 228) and the players proof green against the new
+ `player.json`; the old and new frames of the same camera differ around the
+ figure (18,745 pixels above 10%, concentrated on him and the foreground),
+ and the new figure reads against reading 07's hierarchy — building over
+ figure over props, the man about one door-height. **What the pictures do
+ not yet prove:** at proof distance, in the town's violet shadow, the wedges
+ are hard to resolve — the vision read of the silhouette still says "boxy",
+ and the figure spends most of his day in the bank's shade. The numbers are
+ pinned by tests; the render of a sunlit figure at close range is owed by the
+ lighting unit, not claimed here.
+
 **D89 — 2026-12-08 — The world ends one ring further out than the haze
 ends: the streaming radius is three, and the lamp ends at the nearest edge
 the world can ever have (rule 4, the edge half).**

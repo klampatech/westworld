@@ -3,6 +3,81 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+## 2026-12-08 — The standing figures wear the cast's treatment: the townsman
+## and the player body are rebuilt out of C (D90, the cast's first unit)
+
+- **What landed.** The gap D89's handoff named: the cast was decided (D85)
+  and never built. The townsman — and the player body derived from him —
+  were still the old box grammar: nineteen **uniform** boxes, a 0.22 head on
+  a 1.96 figure (head/height **0.112**, the treatment is **0.138**),
+  shoulders **0.64** across. `tools/asset-gen`'s `townsman()` is rebuilt
+  from C's measured numbers (`tools/props/character-prototype.py`): head
+  **0.27 on 1.956 → 0.1385**; shoulders pulled in to **0.496**; every limb
+  a **wedge — thick at shoulder/hip, thin at elbow/knee** (thigh 1.32, shin
+  1.36, upper arm 1.16, forearm 1.25, torso 1.21, pelvis 1.125, crown 0.78
+  — a taper above 1.0 widens the far (+y) end, which for a hanging limb is
+  the shoulder or hip, so the wedge thickens exactly where C's cones do).
+  The skeleton, the clothes, the gait rig and the 228-triangle count are
+  untouched; `player()` derives the new proportions automatically. Only
+  `assets/models/townsman.json` and `player.json` change — horse, rider and
+  animal are byte-identical. New test
+  `the_townsman_wears_the_cast_treatment` pins the ratio (±0.005), the
+  shoulder span and the four wedges on both figures, so the treatment
+  cannot drift back. The only D-number taken is **D90** — checked against
+  `origin/main` (ends D89) and every remote branch; the next free number is
+  **D91**. Branch `feat/cast-treatment` from `main` at D89.
+
+- **How it was verified.** `cargo test --workspace` **468 passed, 0
+  failed** (467 before, +1 for the treatment test); clippy `-D warnings`
+  clean; `cargo fmt --check` clean; `asset-gen check` **136 checks,
+  0 failures** (the atlas is untouched — this is the model channel, not the
+  paint); `asset-gen models` regenerated, only the two standing figures
+  changed; **npc.sh green** — the townsman on screen at **228 entity
+  triangles** (the `--no-npc` control's 2976 plus his 228), walked his stop
+  at 12:00 and arrived; **players.sh green** against the new `player.json`
+  (`PLAYER_TRIANGLES` = 228 still asserted, zero console errors). The old
+  and new frames of the same camera differ by **18,745 pixels above 10%,
+  concentrated around the figure and the foreground** — the new model is on
+  screen. Vision read of the new frame against reading 07: **building >
+  figure > props, the man about one door-height** — the scale hierarchy
+  reads.
+
+- **What is NOT verified.** A human playtest (Kyle's). **The wedges do not
+  read at proof distance in the town's shadow** — the vision read of the
+  silhouette still says "boxy", and the townsman spends most of his day in
+  the bank's shade; the numbers are pinned by tests, but a sunlit close
+  render of the figure has not been made, and no claim is made that the
+  faceting is visible in the current pictures. fps is unchanged in kind
+  (19 boxes were 19 boxes before). The other proofs were not re-run locally
+  (the load flake D88/D89 named); CI runs them all on the PR.
+
+- **Deliberately not done.** **The rider** — it is a seated figure authored
+  against the horse's saddle, and its head position is coupled to
+  `RIDER_EYE` (the mount camera) by
+  `the_rider_sits_where_the_simulation_puts_the_camera`; rebuilding it is
+  the cast's next unit, not a drive-by. **The face** — D85 leaves it open
+  and it stays open. **A glTF path in the client** — the spec's model
+  channel is the generated JSON skeleton; D85's treatment is proportions and
+  a shape grammar, not a file format, and the skinned glb is the
+  Blender-side instrument. **Re-rendering the candidates** — the treatment
+  is decided; the numbers were lifted from the instrument, not re-derived.
+
+- **Art state carried forward.** `asset-gen check`: 136 checks, 0 failures.
+  Rule 4's atmosphere half is closed (D88, D89); what still breaks rule 4
+  is the pre-existing **facade striping artifact** (the lighting unit's).
+  Rules 1 and 2 hold. Rules 3 and 5 hold from D86/D87. The cast: the
+  **standing** figures now wear the treatment; the **rider** does not yet.
+
+- **ONE next task.** The cast's **rider** (the same C treatment on the
+  seated figure): rebuild `rider()` from the same wedges and head ratio,
+  keeping the saddle seat and the `RIDER_EYE` coupling green
+  (`the_rider_sits_where_the_simulation_puts_the_camera`, horse.sh), proved
+  by a riding picture beside reading 07's scale hierarchy. After the cast,
+  the gap list resumes at its top — lighting and shadows (the violet-shadow
+  rule and the facade striping artifact). Before writing anything, confirm
+  the herdr `westworld` loop is stopped; the showcase servers (8130, 8371)
+  are Kyle's and stay.
+
 ## 2026-12-08 — The world's edge is hidden: the streaming radius is three
 ## and the haze lamp ends at the nearest the edge can ever be (D89, rule 4's
 ## edge half)
