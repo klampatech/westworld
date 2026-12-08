@@ -2,9 +2,16 @@
 
 **Decision D18 (2026-12-01).** The game's textures are **generated, not
 painted**, from code in `tools/asset-gen`. Props are **boxes**, described as
-data. Blender is **not** installed and **no Blender MCP** is used. The
-character treatment is still open and is the one thing that might change
-this.
+data. **No Blender MCP** is used. The character treatment is still open and
+is the one thing that might change this.
+
+**Update (2026-12-07).** The character treatment has moved (D81), and with
+it the Blender question: **Blender is now installed and driven headless** —
+**4.3.2 on the box the agent works on** (`/usr/bin/blender`, so the harness
+can drive it), **5.3.0 on Kyle's MacBook** (the authoring machine) — and the
+first scripted Blender asset, `tools/props/character-prototype.py`, builds
+three character candidates from source and renders them reproducibly.
+**Still no MCP**, and still no Blender for the props: the boxes cover them.
 
 This document is the "what do we need" answer. It is also the thing the next
 person reads before touching `assets/`.
@@ -155,17 +162,22 @@ construction, and it does not run unattended.
 fully reproducible, and runs in CI. If we need Blender, that is the way to
 drive it.
 
-**And the more important point: we probably do not need Blender for props
-at all.** Box models cover props. Blender earns its place only for the
-character — skinning, rigging, animation — which is the one open question
-in this document.
+**And the more important point: we do not need Blender for props at all.**
+Box models cover props. Blender earns its place only for the character —
+skinning, rigging, animation — and the character decision (D81) has now
+said yes.
 
-So: **no Blender MCP. Blender headless, if and only if the character
-decision needs it.** That is a decision about a thing we have not decided
-yet, so it is a decision not to install 500 MB of software yet.
+So: **no Blender MCP, ever. Blender headless, driven by a script.** And the
+"if and only if" has been answered: it is installed — **4.3.2 on the build
+box** (`/usr/bin/blender`, so the harness can drive it) and **5.3.0 on Kyle's
+MacBook** (the authoring machine) — and the script that drives it is
+`tools/props/character-prototype.py`, which builds the candidates from
+source, renders them under one camera and one sun, and remeshes the rigged
+figure to blocks so the voxel pipeline can eat it.
 
-Installing Blender later is cheap: it is one download, and it does not
-change anything else in this pipeline.
+**The props are still boxes.** Installing Blender did not change the props,
+and it must not: a box is a box, and the generator paints it faster than a
+modeller could.
 
 ---
 
