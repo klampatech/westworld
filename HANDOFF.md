@@ -3,6 +3,82 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+## 2026-12-08 — The midground stops reading crisp: the haze ramp starts a
+## sixth of the way back, not half (D88, rule 4's atmosphere half)
+
+- **What landed.** The graphics focus's atmosphere gap, measured not
+  assumed. The sky (D67) and the shadows (D66) were already in, and the far
+  end of the street already dissolved — but the vision reads of
+  `town-approach.png` and the `--no-town` control kept calling the **20-35
+  block band** "crisp and saturated", "little true aerial-perspective
+  falloff": D28's ramp ran from halfway back (24) to the world's edge (48),
+  so that band carried only 0-26% of the sky. The ramp now starts a **sixth**
+  of the way back — 8 to 48 blocks, midpoint at 28, where reading 09 carries
+  its main desaturation. 24 blocks take 0.35 of the sky (was 0.0), 32 take
+  0.65 (was 0.26); the near country inside 8 blocks stays crisp; the ramp
+  still ends exactly at the world's edge and still derives from the
+  streaming radius (D28's coupling). One file of game code
+  (`crates/westworld-client/src/game.rs`): the ramp, two tests updated, one
+  new test (`the_midground_desaturates_where_the_old_ramp_left_it_crisp`).
+  Branch `feat/atmosphere-ramp` from `main` at D87.
+
+- **How it was verified.** `cargo test --workspace` **466 passed, 0 failed**;
+  clippy `-D warnings` clean; `cargo fmt --check` clean; `asset-gen check`
+  **136 checks, 0 failures** (unchanged — this is the renderer, not the
+  atlas). The first attempt (a third back, 16→48) was measured and
+  **rejected**: 29,562 pixels changed but the read still failed the frame
+  ("dark purple building masses remain sharp") — the sixth-back ramp is the
+  one that landed. Re-shot: `town.sh` **eight cameras, every picture
+  written**; `daynight.sh` green (noon mean (159,138,98) warmer and brighter
+  than midnight (82,69,49)); `foundation.py` re-shot against a fresh server.
+  The reads, after: town-street — "a dusty golden-hour western street with
+  convincing atmospheric depth, rather than a crisp Minecraft scene";
+  town-approach — "a dusty golden-hour western vista with atmospheric depth,
+  not a crisp clear-day Minecraft-like scene" (262,595 pixels changed vs the
+  old lamp, changed pixels' mean saturation down 0.077); the no-town control
+  — far horizon "fades noticeably toward the sky's yellow-orange", "no
+  obvious hard edge", "a hot, dusty desert atmosphere"; foundation mesa —
+  "a dusty western vista overall". The foreground stays crisp in every read.
+
+- **What is NOT verified.** A human playtest (Kyle's). The fps numbers were
+  not re-measured (this is a fragment-shader constant change, not geometry —
+  the triangle count and the chunk count are untouched). The 13,608-pixel
+  haze negative control was measured on D28's original lamp and not re-run
+  (the `?fog=0` tool it used no longer exists). The other proofs (climate,
+  craft, hunt, survival, audio, horse, npc, players, loop, mouse, well,
+  no-offline) were not re-run locally; CI runs all of them on the PR.
+
+- **Deliberately not done.** The **hard world-edge line** on the foundation
+  horizon — it is pre-existing (the old-before frame shows it, the new ramp
+  softens it only slightly) and D28 already said hiding it "is a question
+  about how much world to stream"; extending the streaming radius doubles
+  the chunk count (25→49 wanted) and needs its own fps/chunk measurement, so
+  it is its own unit, named below, not smuggled in here. The **striping
+  artifact** on the facades — pre-existing, belongs to the lighting unit.
+  The streaming radius, the palette, the sky model, the atlas and the town
+  are untouched. The only number taken is **D88**; the next free number is
+  **D89** — checked against `origin/main` and every remote branch.
+
+- **Art state carried forward.** `asset-gen check`: 136 checks, 0 failures
+  (untouched). Rule 4 is now nearly closed: the far country dissolves into
+  the warm horizon band and the midground desaturates with distance; what
+  still breaks it is the **hard world-edge line** at the streamed world's
+  edge (the foundation horizon) and the pre-existing striping artifact.
+  Rules 1 and 2 hold. Rules 3 and 5 hold from D86/D87. The cast (D85's
+  treatment) is still unbuilt and stays queued after the world-edge unit.
+
+- **ONE next task.** The next graphics gap: **hide the world's edge** — the
+  streamed world still ends on a visible hard horizon line (measured: the
+  foundation-mesa horizon, old and new frames alike). D28 deferred it to
+  "how much world to stream"; the unit is the streaming radius and the lamp
+  coupling — the ramp must finish at the **nearest** possible world edge
+  (WANT_RADIUS·16, not (WANT_RADIUS+1)·16), one more ring of chunks is the
+  candidate, and the 51-fps / 34-chunk acceptance numbers must be re-measured
+  before and after. After that, the cast (D85's treatment, built out). Before
+  writing anything, confirm the herdr `westworld` loop is stopped — two
+  agents in one working tree have destroyed each other's work here; the
+  showcase servers (8130, 8371) are Kyle's and stay.
+
 ## 2026-12-08 — The town weathers from the world's seed: worn ruts,
 ## patched roofs, one fallen sign, a sagging corral, heaved boards (D87, rule 5)
 
