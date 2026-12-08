@@ -2,7 +2,10 @@
 # The horse proof: walk to the saloon's horse, mount it, ride the street,
 # get off — and the same keys against a server with the horses taken away
 # (`--no-horse`, D38). A picture of somebody riding proves nothing if the
-# same camera shows a horse when there is none.
+# same camera shows a horse when there is none. The rider itself is
+# photographed by a second tab: your own rider is never drawn (the camera
+# is inside its head), so `horse-rider.png` is the only picture of the
+# seated figure the cast's treatment is proved against (D91).
 #
 #   tools/proofs/horse.sh
 #

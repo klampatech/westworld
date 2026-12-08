@@ -180,6 +180,78 @@ def main() -> int:
         time.sleep(0.5)
         page.screenshot(path=f"{args.out}-mounted.png")
 
+        # 3b — the rider, through somebody else's eyes. The client you ride
+        # yourself never draws your own rider — the camera is inside that
+        # head — so the only picture of a rider on a horse is the one a
+        # second tab takes (the server owns every body, D30: this tab joins,
+        # points its camera at the mounted body and photographs it). The
+        # control run has nobody to mount, so it takes no picture.
+        if args.expect_horses > 0:
+            observer = browser.new_page(
+                viewport={"width": args.width, "height": args.height}
+            )
+            observer.on("pageerror", lambda e: errors.append(str(e)))
+            observer.on(
+                "console",
+                lambda m: errors.append(m.text)
+                if m.type == "error" and "400" not in m.text
+                else None,
+            )
+            observer.goto(args.url)
+            wait_for(
+                observer, "the observer to become ready", lambda s: s.get("ready"), 60.0
+            )
+            # The title screen hides the rider behind its own logo, so the
+            # Play button goes first — the explicit affordance (D64).
+            observer.click("#play")
+            # Let the country finish loading, the way the other two-tab
+            # proofs do, so the frame holds ground and not sky.
+            deadline = time.time() + 60.0
+            while time.time() < deadline:
+                s = state(observer)
+                if (
+                    s.get("in_flight", 1) == 0
+                    and s.get("dirty", 1) == 0
+                    and s.get("meshed", 0) >= 9
+                ):
+                    break
+                time.sleep(0.1)
+            ridden = json.loads(observer.evaluate("() => window.__westworld.horses()"))
+            target = next(
+                (h for h in ridden if h["id"] == report["mounted"]["id"]), None
+            )
+            if target is None:
+                print(
+                    "the observer's tab saw no ridden horse where the first tab mounted one",
+                    file=sys.stderr,
+                )
+                return 1
+            # The vantage is the observer's own spawn: the middle of the
+            # street, a few blocks back along the walk the first tab made to
+            # the rail, so the frame holds the whole horse and rider with
+            # the street and the buildings behind them — the scale hierarchy
+            # reading 07 asks for. (A teleport would not hold: the server
+            # owns the body and reconciles it straight back, D30.)
+            here = state(observer)["position"]
+            face(
+                observer,
+                here,
+                [
+                    target["position"][0],
+                    target["position"][1] + 1.3,
+                    target["position"][2],
+                ],
+                -0.05,
+            )
+            time.sleep(0.8)
+            observer.screenshot(path=f"{args.out}-rider.png")
+            report["rider_picture"] = {
+                "camera": here,
+                "horse": target["position"],
+                "distance": math.dist(here, target["position"]),
+            }
+            observer.close()
+
         # 4 — ride: the same `W`, plus shift for the gallop. The speed is
         # measured from samples taken **while the keys are held**: a
         # screenshot inside the window would add its own seconds to the clock

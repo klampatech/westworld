@@ -1343,6 +1343,75 @@ This spec is ready to be built when:
 
 Each decision is atomic: when, what, why, and what was rejected.
 
+**D91 — 2026-12-08 — The rider wears the cast's treatment: the seated figure
+ is rebuilt out of C — the townsman's head, shoulders and limb wedges — and
+ the mount camera still lands in his head (D85 built out; the cast's second
+ unit).**
+
+D90 rebuilt the standing figures and left the rider as the cast's one open
+ figure: still the old box grammar, fifteen uniform boxes, a 0.22
+ head that was a shade small and a shade square, shoulders **0.59** across
+ (the treatment is about 0.49), and not a wedge anywhere. The rider is the
+ same man the townsman is, seated instead of standing, so the rebuild lifts
+ the same numbers D90 lifted from `tools/props/character-prototype.py` and
+ re-poses them for the saddle: the head is C's head — the **same box the
+ townsman wears**, 0.23 across and 0.27 tall; the shoulders pull in to
+ **0.496** across the outer edges (±0.19, where the old rider's stood ±0.24);
+ and every limb is a **wedge — thick at the shoulder or hip, thin at the
+ elbow or knee** — with the townsman's own tapers (thigh 1.32, shin 1.36,
+ upper arm 1.16, forearm 1.25, torso 1.21, pelvis 1.125). The taper runs
+ along each part's own y axis, so the pitch carries the wedge with it: the
+ thick end stays at the hip and the knee however far the thigh reaches
+ forward along the horse's side. The skeleton, the clothes (a light shirt,
+ dark trousers, a brown leather hat), the part count — **fifteen parts,
+ 180 triangles, unchanged** — and the gait are the old one's, so the horse
+ proof's entity-triangle control holds.
+
+The one dimension the camera pins is the **seat stack**: the simulation's
+ mounted eye height is written against this model, so the pelvis and torso
+ together must carry the head to `RIDER_EYE`. The stack is pelvis 0.22 +
+ torso 0.52 + half a head — the head's centre **0.875** above the seat — and
+ the saddle top sits 1.46 above the ground, so the eyes land at **2.335**
+ against the constant's 2.36, inside `the_rider_sits_where_the_simulation_
+ puts_the_camera`'s 0.15 with room to spare. The torso is the one part that
+ is not the townsman's 0.37: a seated figure's stack has to reach the
+ camera, and the old rider reached it the same way. What the treatment
+ changed is everything the eye can see — the head's size, the span, the
+ facets — and the new test `the_rider_wears_the_cast_treatment` measures the
+ head against the townsman's, the span, and all six wedges, so the two
+ figures cannot drift apart facet by facet.
+
+Rejected: **lowering `RIDER_EYE`/`RIDE_EYE_HEIGHT` to a treatment-faithful
+ 2.15** — the mounted camera is a gameplay surface, the neck-lean was chosen
+ against 2.36 so the rider looks over the poll rather than into it, and a
+ unit that rebuilds a model does not get to move the camera under it; the
+ stack reaches the constant instead. **Re-rendering the candidates or
+ redesigning the treatment** — D85 settled it and the instrument is in the
+ repo; the numbers are lifted from it, not re-derived. **A glTF path in the
+ client** — the model channel is the generated JSON skeleton (D90, same
+ reason). **The face** — D85 leaves it open, and it stays open. **Spreading
+ the legs wider than the horse's barrel** — the box channel has no roll, so
+ a straddle that cleared the 0.54-wide barrel would detach the thighs from
+ the pelvis; the legs hang where they always hung, and the picture says so.
+
+Measured: `cargo test --workspace` **469 passed** (468 before, +1 for the
+ treatment test); clippy `-D warnings` clean; `cargo fmt --check` clean;
+ `asset-gen check` **136 checks, 0 failures** (the atlas is untouched — this
+ is the model channel, not the paint); only `rider.json` regenerated, the
+ horse, townsman, player and animal byte-identical. The eye coupling is
+ measured, not hoped for: seat 1.460, eyes 2.335, `RIDER_EYE` 2.36.
+ `horse.sh` is green end to end — walk to the rail, mount, gallop, dismount
+ — and the proof grew the picture that had never existed: **a second tab
+ photographs the rider**, because your own rider is never drawn (the camera
+ is inside its head). `horse-rider.png` shows the rider seated on the horse
+ in the street at six blocks, the title dismissed, no clipping between rider
+ and horse, the pair at the lower story's height against the facades —
+ reading 07's scale hierarchy. **What the picture does not prove:** the
+ rider is backlit at proof distance, a dark silhouette against the low sun,
+ and the wedges do not resolve in it — the same limit D90 named for the
+ townsman. The numbers are pinned by tests; a sunlit close render of the
+ seated figure is owed by the lighting unit, not claimed here.
+
 **D90 — 2026-12-08 — The standing figures wear the cast's treatment: the
  townsman and the player body are rebuilt out of C — head/height 0.138,
  faceted wedges, shoulders pulled in (D85 built out; the cast's first unit).**
