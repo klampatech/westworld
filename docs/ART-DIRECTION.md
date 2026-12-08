@@ -213,6 +213,14 @@ branch — see **D62** in `docs/SPEC.md`.
 - `concept-art/concepts/*.png` — the renders, 1280×720: the **nine reads**
   (`01`–`09`, the table above) and **six later prop and interior studies**
   (`10`–`15`), which are not part of the nine-render review
+- `concept-art/characters/*.png` — the **character treatment** candidates and
+  the type specimen (**D79**, **D80**): `character-A-minifig.png`,
+  `character-B-rigged.png`, `character-C-lowpoly.png`,
+  `character-treatment-comparison.png` (the three side by side, with the
+  measured ratios), and `type-specimen.png`. These are **not** image-model
+  output — they are rendered by `tools/props/character-prototype.py`, which
+  builds the figures from source and prints the numbers the decision rests
+  on, so the render is reproducible rather than sampled
 - `concept-art/_contact-sheet.png` — full review sheet
 - `concept-art/_contact-sheet-chat.png` — chat-sized copy
 - `concept-art/_shortlist.png` — the shortlist the review picked from

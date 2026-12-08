@@ -79,7 +79,16 @@ def main() -> int:
         page = browser.new_page(viewport={"width": args.width, "height": args.height})
         errors: list[str] = []
         page.on("pageerror", lambda e: errors.append(str(e)))
-        page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+
+        def console(m):
+            # The proof *asks* for refusals: the body is asked to get off a
+            # horse it is not riding, and the browser logs every 400 the
+            # server sends as a console error. Those are the measurements,
+            # not defects. Anything else is.
+            if m.type == "error" and "400" not in m.text:
+                errors.append(m.text)
+
+        page.on("console", console)
         page.goto(args.url)
 
         wait_for(page, "the client to become ready", lambda s: s.get("ready"), 60.0)
