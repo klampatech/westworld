@@ -3,6 +3,78 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+## 2026-12-08 — The town weathers from the world's seed: worn ruts,
+## patched roofs, one fallen sign, a sagging corral, heaved boards (D87, rule 5)
+
+- **What landed.** The last of the five texture rules still fully open —
+  weathering — as **geometry**, stamped from the world's seed, exactly as the
+  focus prescribes. `Town::new` takes the seed now (`World::set_town` passes
+  the landform's), and a new `weathering` pass runs last over the plan: the
+  street wears through to alkali hardpan in two wheel-gauge ruts and patches
+  (**121 worn cells at the default seed**, columns 33 and 35 heaviest);
+  seeded roofs wear scrap-tin patches sunk 0.01 into the roof (no coplanar
+  faces, never on the parapet column); **one seeded sign comes off its false
+  front** and lies flat on its boardwalk — at the default seed the telegraph
+  office's, at z≈56, clear of its doorway and of every barrel and post on the
+  walk; the corral's eight straight rails are taken apart into **20 sagging
+  overlapping segments** and some posts settle into the ground; boards heave
+  a hair proud of the boardwalk. Block count is **unchanged at 4254** — the
+  ruts are material swaps on the road's own cells — and the detail count went
+  362 → **385**, under the bound of 500. New file
+  `crates/westworld-world/src/weathering.rs`; branch `feat/weathering` from
+  `main` (which carries D86 and everything before it).
+
+- **How it was verified.** `cargo test --workspace` **465 passed, 0 failed**
+  (6 new: same-seed-weathers-the-same, different-seed-weathers-differently,
+  a 25-seed sweep holding the street/road/detail invariants, a fallen sign
+  clear of its doorway across 25 seeds, the corral sags but stands, the roofs
+  wear their patches); clippy `-D warnings` clean; `cargo fmt --check` clean;
+  `asset-gen check` **136 checks, 0 failures** (unchanged — this is world-gen,
+  not texture). `town.sh` re-shot: **eight cameras, every picture written**.
+  Close-ups of the actual aged spots at the server's own seed
+  (`docs/proofs/closeup-fallen-sign.png`, `closeup-ruts.png`,
+  `closeup-corral.png`), read with the vision tool: the sign lies flat on the
+  boardwalk beside the telegraph office; the corral rails "visibly dip
+  downward between the posts" with settled posts; the road reads mottled and
+  worn. The striping artifact on the facades is **pre-existing** (re-read of
+  the pre-weathering frame confirms it) and the "floating debris" one read
+  suspected does not survive a second, targeted read nor a pixel-diff of the
+  two frames — the diff's changed regions are tonal (the worn road), not new
+  geometry.
+
+- **What is NOT verified.** A human playtest (Kyle's). The close-ups confirm
+  the fallen sign, the sag and the wear read; the roof patches are verified
+  by test, not by eye — they sit behind the false fronts at street level.
+  The other proofs were not re-run: this unit touches only the town's
+  generation, and the world crate's own tests (determinism, chunks, pad)
+  cover the seeded world; `town.sh` is the town proof.
+
+- **Deliberately not done.** Texture-level aging (guardrail 1: the atlas is
+  byte-reproducible and CI-diffed; rust bleed already lives in the material —
+  the tin block's face *is* `rusty_tin`); weathering the country outside the
+  pad; per-start randomisation (the same world must weather the same); the
+  striping artifact and the street's gold haze — those are the lighting and
+  atmosphere units'. The only number taken is **D87**; the next free number
+  is **D88**.
+
+- **Art state carried forward.** `asset-gen check`: 136 checks, 0 failures.
+  Rule 5 is now materially closer — the town carries geometry age — but the
+  rule is not closed: paint fade and surface staining are texture-level and
+  guarded by the atlas rule, and the render still shows pristine boards where
+  a sag or patch would not read at street scale. Rule 4 is still half-open
+  (the striping artifact; the gold haze). Rules 1 and 2 hold (0.00% green on
+  untended ground; the atlas is painted and byte-reproducible).
+
+- **ONE next task.** The next graphics gap: **atmosphere** — distant terrain
+  desaturating toward the sky colour, and the far end of the street dissolving
+  into warm gold haze, so the vista stops reading as clear blue-sky Minecraft
+  (rule 4's other half; reading 09's far end bleaches to peach-gold). The
+  gradient sky is in the renderer; whether the *scene* uses it is the unit.
+  After that, the cast (D85's treatment, built out). Before writing anything,
+  confirm the herdr `westworld` loop is stopped — two agents in one working
+  tree have destroyed each other's work here; the showcase servers (8130,
+  8371) are Kyle's and stay.
+
 ## 2026-12-07 — The facades wear their joinery: framed windows, framed
 ## doors, and a cornice-and-corbel course on every false front (D86, rule 3)
 
