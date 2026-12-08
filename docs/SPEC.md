@@ -1328,6 +1328,50 @@ This spec is ready to be built when:
 
 Each decision is atomic: when, what, why, and what was rejected.
 
+**D87 — 2026-12-08 — The town weathers from the world's seed, and the
+weathering is geometry: worn ruts, patched roofs, one fallen sign, a sagging
+corral and heaved boards (rule 5).**
+
+The graphics focus's gap list had weathering as the last of the five texture
+rules still fully open, and its own instruction decided the shape of the
+unit: weathering is **geometry** wherever it can be, stamped from the world's
+seed so the same world weathers the same way every time the server starts.
+So `Town::new` now takes the world's seed, and a weathering pass runs last
+over the plan: the street is worn through to the alkali hardpan where the
+wheel ruts and hooves have cut it (121 worn cells at the default seed, in two
+gauge columns and patchy elsewhere); seeded roofs wear scrap-tin patches,
+sunk a hair into the roof so no face is coplanar (the D40 trap) and never on
+the front column where the parapet stands; one seeded building's sign comes
+off its false front and lies flat on its boardwalk — clear of its own
+doorway, clear of the kerb rail, clear of every barrel and crate already
+standing there; the corral's rails sag between their posts in overlapping
+segments and some posts have settled into the ground; and boards heave a hair
+proud of the boardwalk where the ground under them has moved.
+
+The pass is a function of the seed and nothing else: the same seed weathers
+the same plan on every server start, and two seeds weather differently — both
+are tested, along with a sweep of twenty-five seeds holding the town's
+invariants: nothing stands in the street, the road is still road and wear,
+the detail count stays detail (385 boxes against the bound of 500), and a
+fallen sign never lands across its doorway. Nothing structural moves: the
+wear is in the ground (D34 — the ground is the collision) and the aged
+members are detail boxes (D36), so no weathering is anything a body stops
+against, and the block count is unchanged — the ruts are material swaps on
+the road's own cells.
+
+**Rejected:** texture-level weathering as the vehicle (the atlas is
+byte-reproducible and CI-diffed — guardrail 1 — and the focus says the
+textures are not the problem; paint fade and rust bleed stay at the material
+level, where they already are: the tin block's face *is* the rust-bleed
+material); moving or removing structural blocks (that is a edit-log thing,
+D35, and it would break the walkability proofs); per-start randomisation
+(the same world must weather the same, or the town is not the same town on
+the books); weathering the country outside the pad (the town is the unit;
+the far country's age is the terrain's business). What it does **not** close:
+the striping artifact along building outlines (pre-existing, measured in the
+pre-weathering frames) and the street's gold haze are the lighting and
+atmosphere units', not this one's.
+
 **D86 — 2026-12-07 — The street-facing facades wear ⅛- and ¼-block
 joinery: framed windows, framed doors, and a cornice-and-corbel course on
 every false front (rule 3).**

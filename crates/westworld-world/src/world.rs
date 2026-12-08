@@ -64,7 +64,9 @@ impl World {
     /// says it is.
     pub fn set_town(&mut self, enabled: bool) {
         if enabled {
-            let town = Town::new();
+            // The town weathers from the world's own seed, so the same
+            // world weathers the same way every time the server starts.
+            let town = Town::new(self.landform.seed());
             self.landform.set_pad(Some(Pad {
                 x0: PAD_X0,
                 x1: PAD_X1,

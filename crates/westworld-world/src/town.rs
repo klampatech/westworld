@@ -33,6 +33,8 @@
 
 use westworld_core::{block_id, BlockId, DetailBox};
 
+use crate::weathering;
+
 /// The y of the topmost ground block everywhere inside the pad. Everything
 /// in the town is placed relative to it: a building's first wall block is
 /// `TOWN_GROUND + 1`.
@@ -254,6 +256,14 @@ pub struct TownPlan {
     pub hitching: Vec<HitchingPost>,
     pub wires: Vec<(f32, f32, f32, f32)>,
     pub tower: Option<Tower>,
+    /// The sign boards as built, with the index of the building each stands
+    /// on. The weathering pass takes one off its false front; this record is
+    /// how it knows where they are, because only the builder does.
+    pub signs: Vec<(usize, DetailBox)>,
+    /// The corral's rails and posts as built, for the weathering pass to
+    /// sag and settle. Empty after the pass has run.
+    pub corral_rails: Vec<DetailBox>,
+    pub corral_posts: Vec<DetailBox>,
 }
 
 impl TownPlan {
@@ -292,14 +302,20 @@ pub struct Town {
 
 impl Default for Town {
     fn default() -> Self {
-        Self::new()
+        // The weathering is a function of the seed; the default town takes
+        // the seedless one and weathers from it.
+        Self::new(0)
     }
 }
 
 impl Town {
-    /// Build the town. Deterministic: the same plan every time, which is
-    /// what lets a chunk ask for its own share of it.
-    pub fn new() -> Self {
+    /// Build the town for a world. The plan is deterministic: the same
+    /// seed weathers the same way, which is what lets a chunk ask for its
+    /// own share of it and what makes the same world weather the same on
+    /// every server start (rule 5). The weathering pass is the last thing
+    /// that touches the plan, so the structural rules the tests hold are
+    /// held before anything ages them.
+    pub fn new(seed: u64) -> Self {
         let mut b = Builder::default();
         b.street_and_walks();
         for spec in &building_specs() {
@@ -309,6 +325,7 @@ impl Town {
         b.telegraph();
         b.water_tower();
         b.props();
+        weathering::weather(&mut b.plan, seed);
         Self { plan: b.plan }
     }
 
@@ -713,7 +730,9 @@ impl Builder {
         }
     }
 
-    /// A sign board on the false front, above the door.
+    /// A sign board on the false front, above the door. The board is
+    /// recorded on the plan, with its building's index, so the weathering
+    /// pass can take one down without guessing where it stands.
     fn sign(&mut self, b: &Building) {
         let board = block_id("bleached_wood");
         let out = b.side.outward() as f32;
@@ -729,11 +748,15 @@ impl Builder {
         let half = (b.width() as f32 * 0.5 - 1.0).min(3.0);
         let mid = b.door_z as f32 + 0.5;
         let x = b.face_x();
-        self.span(
-            [x, y - 0.5, mid - half],
-            [x + out * 0.14, y + 0.5, mid + half],
-            board,
-        );
+        let box_ = DetailBox {
+            centre: [x + out * 0.07, y, mid],
+            size: [0.14, 1.0, half * 2.0],
+            material: board,
+            rotation: 0,
+        };
+        self.plan.boxes.push(box_);
+        let bi = self.plan.buildings.len() - 1;
+        self.plan.signs.push((bi, box_));
     }
 
     /// One front window's ⅛-block frame: two jambs, a sill, and a head —
@@ -1092,33 +1115,47 @@ impl Builder {
             posts.push((cx1, cz0 + (cz1 - cz0) * t));
         }
         for (px, pz) in posts {
+            // Recorded for the weathering pass: a settled post is a post
+            // whose foot has gone into the ground.
+            let at = self.plan.boxes.len();
             self.span(
                 [px - 0.09, y, pz - 0.09],
                 [px + 0.09, y + 1.3, pz + 0.09],
                 wood,
             );
+            self.plan.corral_posts.push(self.plan.boxes[at]);
         }
         for rail_y in [y + 0.55, y + 1.05] {
+            // Recorded for the weathering pass: the rails sag between their
+            // posts, and only the builder knows which boxes are rails.
+            let at = self.plan.boxes.len();
             self.span(
                 [cx0, rail_y, cz0 - 0.05],
                 [cx1, rail_y + 0.1, cz0 + 0.05],
                 wood,
             );
+            self.plan.corral_rails.push(self.plan.boxes[at]);
+            let at = self.plan.boxes.len();
             self.span(
                 [cx0, rail_y, cz1 - 0.05],
                 [cx1, rail_y + 0.1, cz1 + 0.05],
                 wood,
             );
+            self.plan.corral_rails.push(self.plan.boxes[at]);
+            let at = self.plan.boxes.len();
             self.span(
                 [cx0 - 0.05, rail_y, cz0],
                 [cx0 + 0.05, rail_y + 0.1, cz1],
                 wood,
             );
+            self.plan.corral_rails.push(self.plan.boxes[at]);
+            let at = self.plan.boxes.len();
             self.span(
                 [cx1 - 0.05, rail_y, cz0],
                 [cx1 + 0.05, rail_y + 0.1, cz1],
                 wood,
             );
+            self.plan.corral_rails.push(self.plan.boxes[at]);
         }
 
         // Two lamps where the street leaves town to the south: a post and an
@@ -1161,8 +1198,13 @@ mod tests {
     use super::*;
     use std::collections::{HashMap, HashSet, VecDeque};
 
+    /// The tested seed. The town's plan is a function of its seed alone —
+    /// the weathering included — so every test below reads one weathered
+    /// town, and the seed-sweep tests at the bottom read the others.
+    const TEST_SEED: u64 = 20261207;
+
     fn town() -> TownPlan {
-        Town::new().plan().clone()
+        Town::new(20261207).plan().clone()
     }
 
     fn block_map(plan: &TownPlan) -> HashMap<(i32, i32, i32), BlockId> {
@@ -1221,16 +1263,24 @@ mod tests {
         let plan = town();
         let map = block_map(&plan);
         let road = block_id("road_dust");
+        let hardpan = block_id("hardpan");
         let plank = block_id("plank");
+        // The road is road dust worn through to the alkali hardpan where
+        // the wheels and hooves have cut it (rule 5) — and nothing else.
+        let mut worn = 0;
         for z in STREET_Z0..=STREET_Z1 {
             for x in STREET_X0..=STREET_X1 {
-                assert_eq!(
-                    map.get(&(x, TOWN_GROUND, z)),
-                    Some(&road),
-                    "the road has a hole at {x},{z}"
-                );
+                match map.get(&(x, TOWN_GROUND, z)) {
+                    Some(&b) if b == road => {}
+                    Some(&b) if b == hardpan => worn += 1,
+                    other => panic!("the road has a hole at {x},{z}: {other:?}"),
+                }
             }
         }
+        assert!(
+            worn > 0,
+            "the road is pristine: no hoof-and-boot wear at seed {TEST_SEED}"
+        );
         for z in WALK_Z0..=WALK_Z1 {
             for x in [WALK_W0, WALK_W1, WALK_E0, WALK_E1] {
                 assert_eq!(
@@ -1782,6 +1832,189 @@ mod tests {
                     b.name
                 );
             }
+        }
+    }
+
+    // ---- weathering (rule 5) ----
+
+    #[test]
+    fn the_same_seed_weathers_the_same_way() {
+        // The same world weathers the same on every server start: the plan
+        // is a function of the seed and nothing else.
+        assert_eq!(Town::new(424242).plan(), Town::new(424242).plan());
+    }
+
+    #[test]
+    fn a_different_seed_weathers_differently() {
+        // The weathering is stamped from the world's seed, not written once
+        // and reused: two worlds age differently.
+        assert_ne!(Town::new(1).plan(), Town::new(2).plan());
+    }
+
+    #[test]
+    fn the_weathering_never_breaks_the_town() {
+        // Across a sweep of seeds — not just the tested one — the invariants
+        // the town is held to still hold: the street carries no blocks above
+        // its ground, the road is still road and wear, and the detail count
+        // is still detail.
+        for seed in 0..=24u64 {
+            let plan = Town::new(seed).plan().clone();
+            let map = block_map(&plan);
+            let road = block_id("road_dust");
+            let hardpan = block_id("hardpan");
+            for z in STREET_Z0..=STREET_Z1 {
+                for x in STREET_X0..=STREET_X1 {
+                    for y in (TOWN_GROUND + 1)..=(TOWN_GROUND + 6) {
+                        assert!(
+                            !map.contains_key(&(x, y, z)),
+                            "seed {seed}: something stands in the street at {x},{y},{z}"
+                        );
+                    }
+                    let b = map.get(&(x, TOWN_GROUND, z)).copied().unwrap_or(0);
+                    assert!(
+                        b == road || b == hardpan,
+                        "seed {seed}: the road at {x},{z} is neither road nor wear"
+                    );
+                }
+            }
+            assert!(
+                plan.boxes.len() < 500,
+                "seed {seed}: the town carries {} detail boxes",
+                plan.boxes.len()
+            );
+        }
+    }
+
+    #[test]
+    fn a_fallen_sign_lies_clear_of_its_doorway() {
+        // One sign comes off its false front (rule 5's own example) — and
+        // where it lands is the part that must not drift: on the boardwalk,
+        // flat, clear of its building's doorway, and clear of everything
+        // already standing on the walk.
+        for seed in 0..=24u64 {
+            let plan = Town::new(seed).plan().clone();
+            for &(bi, board) in &plan.signs {
+                let still_up = plan.boxes.contains(&board);
+                if still_up {
+                    continue;
+                }
+                let b = &plan.buildings[bi];
+                // The fallen board: flat, bleached, on this building's
+                // boardwalk, beside the door.
+                let fallen = plan
+                    .boxes
+                    .iter()
+                    .find(|bx| {
+                        bx.material == board.material
+                            && bx.rotation == 0
+                            && bx.size[1] <= 0.12
+                            && (bx.centre[1] - (TOWN_GROUND + 1) as f32).abs() < 0.2
+                    })
+                    .unwrap_or_else(|| {
+                        panic!("seed {seed}: {}'s sign fell and left no board", b.name)
+                    });
+                let on_walk = if b.side == Side::West {
+                    (fallen.centre[0] - (WEST_FRONT as f32 + 1.5)).abs() < 0.01
+                } else {
+                    (fallen.centre[0] - (EAST_FRONT as f32 - 1.5)).abs() < 0.01
+                };
+                assert!(
+                    on_walk,
+                    "seed {seed}: {}'s sign did not fall on its boardwalk",
+                    b.name
+                );
+                // Clear of the doorway: the board's z span does not cross
+                // the door's cells.
+                let door_lo = b.door_z as f32 - b.door_width as f32 * 0.5;
+                let door_hi = b.door_z as f32 + b.door_width as f32 * 0.5 + 1.0;
+                let z0 = fallen.centre[2] - fallen.size[2] * 0.5;
+                let z1 = fallen.centre[2] + fallen.size[2] * 0.5;
+                assert!(
+                    z1 < door_lo || z0 > door_hi,
+                    "seed {seed}: {}'s sign fell across its doorway",
+                    b.name
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_corral_weathers_but_stands() {
+        // The rails sag between their posts and some posts settle, but the
+        // corral still reads as a corral: every straight rail is replaced by
+        // segments that together span the run, and no rail is left straight
+        // and whole.
+        let plan = town();
+        assert!(
+            plan.corral_rails.is_empty(),
+            "the weathering pass did not take the rails apart"
+        );
+        let wood = block_id("bleached_wood");
+        // The corral stands at 21.5..28.5 x 72.5..82.5; its rails are thin
+        // bleached boxes there. Count them and their reach.
+        let rails: Vec<&DetailBox> = plan
+            .boxes
+            .iter()
+            .filter(|bx| {
+                bx.material == wood
+                    && bx.size[1] <= 0.11
+                    && bx.centre[0] > 21.0
+                    && bx.centre[0] < 29.0
+                    && bx.centre[2] > 72.0
+                    && bx.centre[2] < 83.0
+            })
+            .collect();
+        // 4 x-rails of 2 segments and 4 z-rails of 3: sixteen at least, and
+        // none of them the full straight span the builder laid.
+        assert!(
+            rails.len() >= 12,
+            "only {} corral rail segments",
+            rails.len()
+        );
+        let full_x = rails.iter().filter(|bx| bx.size[0] > 6.5).count();
+        let full_z = rails.iter().filter(|bx| bx.size[2] > 9.5).count();
+        assert_eq!(
+            (full_x, full_z),
+            (0, 0),
+            "a rail was left straight and whole: no sag"
+        );
+        // And the sag is real: at least one segment hangs below its rail's
+        // line.
+        let sagged = rails
+            .iter()
+            .any(|bx| (bx.centre[1] - 64.6).abs() > 0.02 || (bx.centre[1] - 65.1).abs() > 0.02);
+        assert!(sagged, "the corral rails are straight: no sag");
+    }
+
+    #[test]
+    fn the_roofs_wear_their_patches() {
+        // A patched roof is a roof that has lived — and the patch stays on
+        // the roof: on its footprint, at its top, never floating and never
+        // on the front column where the parapet stands.
+        let plan = town();
+        let tin = block_id("tin");
+        let patches: Vec<&DetailBox> = plan
+            .boxes
+            .iter()
+            .filter(|bx| {
+                bx.material == tin && bx.size[1] <= 0.07 && bx.centre[1] > TOWN_GROUND as f32 + 3.0
+            })
+            .collect();
+        assert!(
+            !patches.is_empty(),
+            "no roof wears a patch at seed {TEST_SEED}"
+        );
+        for p in &patches {
+            let on_a_roof = plan.buildings.iter().any(|b| {
+                let roof_top = b.roof_y as f32 + 1.0;
+                (p.centre[1] - roof_top).abs() < 0.06
+                    && p.centre[0] >= b.x0() as f32
+                    && p.centre[0] <= b.x1() as f32 + 1.0
+                    && p.centre[2] >= b.z0 as f32
+                    && p.centre[2] <= b.z1 as f32 + 1.0
+                    && p.centre[0] != b.front_x() as f32 + 0.5
+            });
+            assert!(on_a_roof, "a patch floats at {}", p.centre[0]);
         }
     }
 

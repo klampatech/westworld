@@ -9,6 +9,7 @@ pub mod landform;
 pub mod noise;
 pub mod region;
 pub mod town;
+pub mod weathering;
 pub mod world;
 
 pub use landform::{Column, ColumnKind, Feature, FeatureKind, Landform, Pad, Tree};
