@@ -1344,6 +1344,67 @@ This spec is ready to be built when:
 
 Each decision is atomic: when, what, why, and what was rejected.
 
+**D95 — 2026-12-08 — The mesher's merge keeps the atlas variant in its key:
+the facades' broad luminance bands were the mesher painting one block's
+variant across its neighbour's, not light, and the fix gives every block its
+own weathering.**
+
+The facade "striping" the vision reads kept reporting on the town's sunlit
+faces separated into two things, and only one of them was a defect. The
+high-frequency striping — a 0.25-block period phase-locked to world y, which
+explains 74% of a clean hotel strip's variance and leaves a flat
+low-frequency residual — is the plank tile's own wood grain: rule 5's
+weathering, wanted, and it is what D93's "periodic dips" actually were. The
+low-frequency banding — broad vertical luminance steps of up to ~17% across
+the church and hotel faces — was mesher banding, and it had a precise cause.
+The greedy mesher merges adjacent faces whose `MaskCell` compares equal, and
+a merged quad shows **one** atlas tile across its whole extent. `MaskCell`'s
+equality compared the material, the corner occlusion and the sky — but **not
+the tile**. So merges ran across variant boundaries, and each merged region
+was painted with its *origin* cell's variant. The region boundaries landed
+where the material changed (a window, a door, a lamp) or where a chunk ended
+— neither of which reads as weathering — and the variant system (four tiles
+per material, picked by position hash) was silently switched off on every
+contiguous face.
+
+The evidence is exact. On the church's street face a measured dark band
+(z 76–80, luminance 119 against 139 on its flanks — a 14% step) coincided
+with one merged quad: the darkest adobe variant (atlas luminance 132.4)
+painted across four blocks by the origin cell, against the flank's variant
+(157.1). The variant ratio 132.4/157.1 = 0.843 matches the measured
+119/139 = 0.856 within two points. Every light channel on the wall was
+uniform — sun 0.75 (the face's own `face_sun`), ambient 1.00, shadow 0,
+turned 0 — so the band was the tile, not the light; and a per-block
+hash-variant prediction fit the measured luminance at correlation **−0.018**,
+because the mesher was showing merge-region variants, not per-block ones.
+
+The fix is one line of key: the tile joins the material, the corners and the
+sky in `MaskCell`'s equality. Merging still happens **within** one variant —
+a run of same-variant cells is still one quad — but never **across** variants,
+so every block shows its own hash variant. That is the per-block texturing
+the spec already described as existing ("the game's mesher already textures
+per-block", the strata decision) and the per-block variation the concept asks
+for ("clear per-block/per-brick variation ... mostly sharp, block-by-block
+brightness steps ... little smooth tonal blending"). The cost is measured, not
+assumed: quad counts rose 1.6–8× on the chunks measured (town 748→1745,
+465→739, 299→559; country 92→227, 119→947, 43→195) while mesh time rose
+**8.6%** (3.93→4.27 ms/chunk, native release), because the dominant cost is
+the per-cell sun ray-march in the mask scan, not the quad emit — and D33's
+two-chunks-a-frame budget already prices expensive meshing. Verified: the
+church face's per-block luminance now tracks its hash-variant luminance at
+correlation **0.979** (from −0.018), the hotel's at **0.693** (noisier — the
+plank tiles carry their own board grain), and the old 14% merge-region step
+is gone (the dark band reads 125, level with its flanks). Gated by
+`a_flat_chunk_keeps_its_variants_across_the_merge` in `mesh.rs`; the
+diagnostic that found it, `facade_probe`, is kept as an `#[ignore]`d tool
+that dumps a facade's merge structure and vertex light channels. The whole
+workspace is green (**474 tests**), clippy `-D warnings` and fmt clean.
+Rejected: keeping the merge across variants (that *is* the banding); narrowing
+the variant spread instead (the concept wants sharp per-block steps — the
+spread is the weathering); per-vertex tiles inside one merged quad (a quad is
+a rectangle — showing N variants across it means splitting it, which is the
+fix).
+
 **D94 — 2026-12-08 — The street is widened and the sun-side row is lowered
 and set back: the backlit street's shadow coverage is closed in the town's
 geometry, not by moving the sun (the graphics unit, the coverage half of

@@ -36,6 +36,13 @@ def main() -> int:
     parser.add_argument("--yaw", type=float, default=3.14159265)
     parser.add_argument("--pitch", type=float, default=0.0)
     parser.add_argument("--settle", type=float, default=10.0)
+    parser.add_argument(
+        "--clean",
+        action="store_true",
+        help="hide the page's DOM overlays (hud, title, crosshair, bars) so "
+        "the picture measures the world, not the interface. Measurement shots "
+        "only: the shipped screen keeps its overlays.",
+    )
     args = parser.parse_args()
 
     with sync_playwright() as p:
@@ -55,6 +62,17 @@ def main() -> int:
             print("the client never became ready", file=sys.stderr)
             print("\n".join(errors), file=sys.stderr)
             return 1
+
+        if args.clean:
+            # The overlays are DOM elements over the canvas; the world is the
+            # canvas. Hide them so a picture can be measured.
+            page.evaluate(
+                "() => { for (const id of ['crosshair', 'hud', 'click',"
+                " 'hotbar', 'craftbar', 'note', 'status', 'title',"
+                " 'inventory', 'compass', 'debug', 'pause']) {"
+                " const el = document.getElementById(id);"
+                " if (el) el.style.display = 'none'; } }"
+            )
 
         page.evaluate("([y, p]) => window.__westworld.set_look(y, p)", [args.yaw, args.pitch])
         time.sleep(args.settle)
