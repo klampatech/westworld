@@ -20,7 +20,8 @@
 //!   and roofs, hitching rails, telegraph poles and wire, signs, barrels,
 //!   crates, the wagon and its wheels, fences, the water tower's legs — and
 //!   the facades' joinery: window and door frames in ⅛-block members, a
-//!   ¼-block cornice and corbel course on every false front (rule 3, the
+//!   ¼-block cornice and corbel course on every false front, a storefront
+//!   shelf on every facade without a porch (rule 3, the
 //!   ¼/⅛ grammar: the street-facing surfaces wear sub-block carpentry so
 //!   the town does not read as one uniform metre grid). A box is an
 //!   axis-aligned cuboid with a material that is a *block id*, so it shows
@@ -230,6 +231,16 @@ impl Building {
             }
         }
         out
+    }
+    /// Whether the building wears a **storefront shelf** — a ¼-block band
+    /// along the false front at the window-head line. The shelf is what a
+    /// building wears in place of a porch: reading 09's shadow-side facades
+    /// wear ledge lines above their ground-floor windows, and reading 10's
+    /// awning is one continuous horizontal across the storefront. A
+    /// building with a porch wears the porch slab instead — the slab is
+    /// already the storefront's horizontal, three blocks into the street.
+    pub fn wears_storefront_shelf(&self) -> bool {
+        !self.porch
     }
 }
 
@@ -690,10 +701,11 @@ impl Builder {
             self.set(front, sill, z, glass);
             self.set(front, sill + 1, z, glass);
             let storey = (sill - ground - 1) / 4;
-            // Under a porch roof the slab's own edge is the window's head:
-            // a lintel there would be buried in the roof and fight its
-            // underside for the depth test, so it is left off.
-            let head = !(b.porch && storey == 0);
+            // Under a porch roof the slab's own edge is the window's head,
+            // and at the storefront the shelf's underside is: a lintel in
+            // either place would be buried in the roof or interpenetrate
+            // the shelf, so it is left off.
+            let head = !((b.porch || b.wears_storefront_shelf()) && storey == 0);
             self.window_frame(b, sill, z, head);
         }
         for storey in 0..b.storeys {
@@ -706,6 +718,9 @@ impl Builder {
         }
         self.door_frame(b);
         self.cornice(b);
+        if b.wears_storefront_shelf() {
+            self.storefront_shelf(b);
+        }
 
         // A lamp beside the door, so the front reads as a front at dusk.
         let lamp = block_id("lamp");
@@ -775,13 +790,17 @@ impl Builder {
         let board = block_id("bleached_wood");
         let out = b.side.outward() as f32;
         // High on the false front, but never so high that the board reaches
-        // the corbel course under the cornice: the sign keeps a gap beneath
-        // it, so no two faces ever meet coplanar.
+        // the corbel course under the cornice, and never so low that it
+        // meets the storefront shelf's top face: the board keeps an eighth
+        // of a block of air beneath it, so no two faces ever meet coplanar
+        // (D40) — the shelf and the sign are both part of the same
+        // storefront.
         let y = if b.parapet > 0 {
             (b.roof_y as f32 + b.parapet as f32 * 0.5)
                 .min(b.roof_y as f32 + b.parapet as f32 - 1.25)
+                + EIGHTH
         } else {
-            b.wall_top as f32 - 0.6
+            b.wall_top as f32 - 0.6 + EIGHTH
         };
         let half = (b.width() as f32 * 0.5 - 1.0).min(3.0);
         let mid = b.door_z as f32 + 0.5;
@@ -809,10 +828,43 @@ impl Builder {
         self.plan.signs.push((bi, box_));
     }
 
+    /// The storefront shelf: a ¼-block band running the false front's full
+    /// width at the window-head line — the ledge reading 09's shadow-side
+    /// facades wear above their ground-floor windows, and what reading 10's
+    /// continuous awning becomes at storefront scale. Where the shelf
+    /// stands it is the head of the openings beneath it: the ground-floor
+    /// window heads are left off, and a three-block door's head comes off
+    /// with its jambs reaching into the shelf — the porch's own trick, one
+    /// storey down.
+    ///
+    /// The shelf is trim, not a slab: ¼ proud of the face, so it never
+    /// reaches the boardwalk's path, and a box casts nothing, so D94's
+    /// street coverage is untouched. What it gives the facade is the
+    /// concept's horizontal: on the shadow-side row the shelf's top face is
+    /// turned into the cast shadow's plum by the false front above it, and
+    /// reads as the ledge line against the warm dark of the wall (D93).
+    fn storefront_shelf(&mut self, b: &Building) {
+        let trim = block_id("bleached_wood");
+        let out = b.side.outward() as f32;
+        let face = b.face_x();
+        let (x0, x1) = (
+            face.min(face + out * QUARTER),
+            face.max(face + out * QUARTER),
+        );
+        // The window-head line: the first storey's sill plus two.
+        let y0 = (TOWN_GROUND + 4) as f32;
+        self.span(
+            [x0, y0, b.z0 as f32],
+            [x1, y0 + QUARTER, b.z1 as f32 + 1.0],
+            trim,
+        );
+    }
+
     /// One front window's ⅛-block frame: two jambs, a sill, and a head —
-    /// the head left off under a porch roof, where the slab's edge is the
-    /// window's head. Dark stone, because the concept facades frame their
-    /// glass in the darkest board on the lot.
+    /// the head left off under a porch roof or behind a storefront shelf,
+    /// where the slab's edge or the shelf's underside is the window's head.
+    /// Dark stone, because the concept facades frame their glass in the
+    /// darkest board on the lot.
     fn window_frame(&mut self, b: &Building, sill: i32, z: i32, head: bool) {
         let frame = block_id("dark_stone");
         let out = b.side.outward() as f32;
@@ -820,9 +872,14 @@ impl Builder {
         let t = EIGHTH * 0.5;
         let y0 = sill as f32;
         let y1 = sill as f32 + 2.0;
-        // The jambs, one either side of the glass, spanning it whole.
+        // The jambs, one either side of the glass, spanning it whole. Where
+        // the porch slab or the storefront shelf is the window's head, the
+        // jambs reach a twentieth of a block into it rather than meeting its
+        // underside face-to-face (D40) — the same overlap the sign's
+        // brackets and the cornice's corbels wear.
+        let jamb_top = if head { y1 } else { y1 + 0.05 };
         for jz in [z as f32 - EIGHTH, z as f32 + 1.0] {
-            self.span([cx - t, y0, jz], [cx + t, y1, jz + EIGHTH], frame);
+            self.span([cx - t, y0, jz], [cx + t, jamb_top, jz + EIGHTH], frame);
         }
         // The sill board, a hair wider than the glass so its shadow reads.
         self.span(
@@ -849,16 +906,27 @@ impl Builder {
         let t = EIGHTH * 0.5;
         let ground = (TOWN_GROUND + 1) as f32;
         let top = ground + b.door_height as f32;
+        // Where the door rises to meet the storefront shelf's underside — a
+        // three-block door — the shelf *is* the door's head: the head frame
+        // is left off (it would interpenetrate the shelf), and the jambs
+        // reach a twentieth of a block into the shelf rather than meeting
+        // it face-to-face (D40). A two-block door tops out below the shelf
+        // and keeps its whole frame.
+        let shelf_y = (TOWN_GROUND + 4) as f32;
+        let shelf_is_head = b.wears_storefront_shelf() && (top - shelf_y).abs() < 1e-4;
+        let jamb_top = if shelf_is_head { top + 0.05 } else { top };
         let half = b.door_width / 2;
         let (za, zb) = ((b.door_z - half) as f32, (b.door_z + half + 1) as f32);
         for jz in [za - EIGHTH, zb] {
-            self.span([cx - t, ground, jz], [cx + t, top, jz + EIGHTH], frame);
+            self.span([cx - t, ground, jz], [cx + t, jamb_top, jz + EIGHTH], frame);
         }
-        self.span(
-            [cx - t, top, za - EIGHTH],
-            [cx + t, top + EIGHTH, zb + EIGHTH],
-            frame,
-        );
+        if !shelf_is_head {
+            self.span(
+                [cx - t, top, za - EIGHTH],
+                [cx + t, top + EIGHTH, zb + EIGHTH],
+                frame,
+            );
+        }
     }
 
     /// The false front's ¼-block trim: a cornice band along the top of the
@@ -1697,6 +1765,17 @@ mod tests {
                         b.name
                     );
                 }
+                // Where a storefront shelf stands, the board keeps clear of
+                // the shelf's top face — the shelf and the sign are both
+                // part of the same storefront and may not meet face-to-face.
+                if b.wears_storefront_shelf() {
+                    let shelf_top = (TOWN_GROUND + 4) as f32 + QUARTER;
+                    assert!(
+                        board.centre[1] - board.size[1] * 0.5 > shelf_top,
+                        "{}'s sign meets its storefront shelf face-to-face",
+                        b.name
+                    );
+                }
             }
         }
     }
@@ -1943,15 +2022,16 @@ mod tests {
     fn every_front_window_wears_a_frame() {
         // Rule 3 at street level: the openings the street sees are framed in
         // ⅛-block joinery, not left as holes. A frame is two jambs, a sill
-        // and a head — the head left off under a porch roof, where the
-        // slab's own edge is the window's head.
+        // and a head — the head left off under a porch roof or behind a
+        // storefront shelf, where the slab's edge or the shelf's underside
+        // is the window's head.
         let plan = town();
         const EPS: f32 = 1e-3;
         let mut framed = 0;
         for b in &plan.buildings {
             for (sill, z) in b.front_windows() {
                 let storey = (sill - TOWN_GROUND - 2) / 4;
-                let head = !(b.porch && storey == 0);
+                let head = !((b.porch || b.wears_storefront_shelf()) && storey == 0);
                 let members: Vec<&DetailBox> = plan
                     .boxes
                     .iter()
@@ -1986,7 +2066,8 @@ mod tests {
                     "{}'s window has no sill",
                     b.name
                 );
-                // A head over the glass, unless the porch roof is it.
+                // A head over the glass, unless the porch roof or the
+                // storefront shelf is it.
                 if head {
                     assert!(
                         members.iter().any(|bx| {
@@ -2006,12 +2087,16 @@ mod tests {
     fn the_door_wears_a_frame() {
         // The doorway reads as a cut in joinery: two ⅛-block jambs flanking
         // the opening and a head over it, in the same dark stone as the
-        // window frames.
+        // window frames — unless the storefront shelf's underside is the
+        // head (a three-block door rising to meet it), where the head frame
+        // is left off and the jambs reach into the shelf instead.
         let plan = town();
         const EPS: f32 = 1e-3;
         for b in &plan.buildings {
             let ground = (TOWN_GROUND + 1) as f32;
             let top = ground + b.door_height as f32;
+            let shelf_y = (TOWN_GROUND + 4) as f32;
+            let shelf_is_head = b.wears_storefront_shelf() && (top - shelf_y).abs() < 1e-3;
             let half = b.door_width / 2;
             let za = (b.door_z - half) as f32;
             let zb = (b.door_z + half + 1) as f32;
@@ -2035,14 +2120,119 @@ mod tests {
                 })
                 .count();
             assert_eq!(jambs, 2, "{}'s door has {jambs} jambs", b.name);
-            assert!(
-                members
-                    .iter()
-                    .any(|bx| bx.centre[1] - bx.size[1] * 0.5 >= top - EPS),
-                "{}'s door has no head",
-                b.name
-            );
+            if shelf_is_head {
+                // The shelf is the door's head: no head frame of its own —
+                // and the jambs overlap the shelf's underside rather than
+                // meeting it face-to-face (D40).
+                assert!(
+                    !members
+                        .iter()
+                        .any(|bx| bx.centre[1] - bx.size[1] * 0.5 >= top - EPS),
+                    "{}'s door wears a head the shelf has already taken",
+                    b.name
+                );
+                assert!(
+                    members
+                        .iter()
+                        .any(|bx| bx.centre[1] + bx.size[1] * 0.5 > shelf_y),
+                    "{}'s door jambs meet the storefront shelf face-to-face",
+                    b.name
+                );
+            } else {
+                assert!(
+                    members
+                        .iter()
+                        .any(|bx| bx.centre[1] - bx.size[1] * 0.5 >= top - EPS),
+                    "{}'s door has no head",
+                    b.name
+                );
+            }
         }
+    }
+
+    #[test]
+    fn the_storefront_shelf_wears_the_row_that_has_no_porch() {
+        // Reading 09's shadow-side facades and reading 10's awning line:
+        // every building without a porch wears one ¼-block shelf at the
+        // window-head line — the storefront's horizontal — and nothing
+        // meets it face-to-face. The shelf's underside is the ground
+        // floor's head: no ⅛-block joinery stands in the shelf's own band,
+        // and the three-block door's jambs reach *into* the shelf rather
+        // than meeting its underside coplanar (D40).
+        let plan = town();
+        const EPS: f32 = 1e-3;
+        let trim = block_id("bleached_wood");
+        let shelf_y = (TOWN_GROUND + 4) as f32;
+        let mut shelves = 0;
+        for b in &plan.buildings {
+            let out = b.side.outward() as f32;
+            let shelves_on: Vec<&DetailBox> = plan
+                .boxes
+                .iter()
+                .filter(|bx| {
+                    bx.material == trim
+                        && (bx.size[0] - QUARTER).abs() < 0.01
+                        && (bx.size[1] - QUARTER).abs() < 0.01
+                        && (bx.centre[1] - (shelf_y + QUARTER * 0.5)).abs() < EPS
+                        && (bx.centre[0] - b.face_x() - out * QUARTER * 0.5).abs() < EPS
+                        && (bx.centre[2] - (b.z0 as f32 + b.width() as f32 * 0.5)).abs() < EPS
+                        && (bx.size[2] - b.width() as f32).abs() < EPS
+                })
+                .collect();
+            if b.wears_storefront_shelf() {
+                assert_eq!(
+                    shelves_on.len(),
+                    1,
+                    "{} wears {} storefront shelves",
+                    b.name,
+                    shelves_on.len()
+                );
+                shelves += 1;
+                // The shelf's underside is the ground floor's head: no
+                // ⅛-block joinery may stand in the shelf's own band over
+                // the first storey's windows.
+                for (sill, z) in b.front_windows() {
+                    if sill != TOWN_GROUND + 2 {
+                        continue;
+                    }
+                    let head_in_band = plan.boxes.iter().any(|bx| {
+                        is_eighth_joinery(b, bx)
+                            && bx.centre[1] - bx.size[1] * 0.5 >= shelf_y - EPS
+                            && bx.centre[1] + bx.size[1] * 0.5 <= shelf_y + EIGHTH + EPS
+                            && bx.centre[2] > z as f32 - 1.0
+                            && bx.centre[2] < z as f32 + 2.0
+                    });
+                    assert!(
+                        !head_in_band,
+                        "{}'s window at z={z} wears a head the shelf has taken",
+                        b.name
+                    );
+                }
+                // The sign keeps an eighth of air above the shelf, never a
+                // face-to-face meeting.
+                for (bi, board) in &plan.signs {
+                    if plan.buildings[*bi].name != b.name {
+                        continue;
+                    }
+                    assert!(
+                        board.centre[1] - board.size[1] * 0.5 >= shelf_y + QUARTER,
+                        "{}'s sign meets its shelf face-to-face",
+                        b.name
+                    );
+                }
+            } else {
+                assert_eq!(
+                    shelves_on.len(),
+                    0,
+                    "{} wears a shelf the porch already is",
+                    b.name
+                );
+            }
+        }
+        assert!(
+            shelves >= 4,
+            "only {shelves} storefront shelves in the town"
+        );
     }
 
     #[test]
