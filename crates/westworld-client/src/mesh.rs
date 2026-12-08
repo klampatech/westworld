@@ -284,7 +284,17 @@ struct MaskCell {
 
 impl PartialEq for MaskCell {
     fn eq(&self, other: &Self) -> bool {
-        self.material == other.material && self.corners == other.corners && self.sky == other.sky
+        // The tile is part of the key: a merged quad shows one tile across
+        // its whole extent, so merging two cells whose variants differ would
+        // paint the origin cell's variant over its neighbour's — a luminance
+        // step at the merge boundary that belongs to no architecture and no
+        // geology. The variants are the weathering (rule 5); they survive
+        // the merge or the merge is wrong. Merging within one variant still
+        // happens, so a run of same-variant cells is still one quad.
+        self.material == other.material
+            && self.tile == other.tile
+            && self.corners == other.corners
+            && self.sky == other.sky
     }
 }
 
@@ -810,12 +820,58 @@ mod tests {
     }
 
     #[test]
-    fn a_flat_chunk_meshes_to_one_merged_floor() {
+    fn a_flat_chunk_keeps_its_variants_across_the_merge() {
         let store = store_of(vec![flat(0, 0, 40)]);
-        let mesh = mesh_chunk(&store, 0, 0, &atlas(), &Sun::default());
+        let a = atlas();
+        let mesh = mesh_chunk(&store, 0, 0, &a, &Sun::default());
         assert!(mesh.quads() >= 1, "no geometry at all");
         let tops = flat_quads(&mesh, 41.0);
-        assert_eq!(tops.len(), 1, "the ground's top is not one merged quad");
+        // The variants are the weathering (rule 5). They split the floor, so
+        // it is no longer one quad — but same-variant neighbours still merge,
+        // so it is far fewer than one quad per cell. A floor that merged
+        // across variants would paint one variant over its neighbour's, which
+        // is the luminance step the merge rule exists to prevent.
+        assert!(
+            tops.len() > 1,
+            "the variants did not split the floor at all"
+        );
+        assert!(
+            tops.len() < 256,
+            "the floor did not merge at all: {} quads for 256 cells",
+            tops.len()
+        );
+        // No quad spans two variants: every cell a top quad covers hashes to
+        // the variant that quad shows.
+        let sand = a.material("sandstone_red").expect("sandstone_red");
+        let n = sand.tiles.len() as u64;
+        for quad in tops.iter() {
+            let tu = quad[5];
+            let tv = quad[6];
+            let px = (tu * a.width as f32).round() as u32;
+            let py = (tv * a.height as f32).round() as u32;
+            let shown = sand
+                .tiles
+                .iter()
+                .position(|t| t.x == px && t.y == py)
+                .expect("the quad's tile is not a red_sandstone variant");
+            let mut x0 = f32::MAX;
+            let mut x1 = f32::MIN;
+            let mut z0 = f32::MAX;
+            let mut z1 = f32::MIN;
+            for k in 0..4 {
+                let o = k * VERTEX_FLOATS;
+                x0 = x0.min(quad[o]);
+                x1 = x1.max(quad[o]);
+                z0 = z0.min(quad[o + 2]);
+                z1 = z1.max(quad[o + 2]);
+            }
+            for cx in x0 as i32..x1 as i32 {
+                for cz in z0 as i32..z1 as i32 {
+                    let want = (westworld_core::atlas::position_hash(cx, 40, cz) % n) as usize;
+                    assert_eq!(want, shown, "a top quad spans two variants at {cx},{cz}");
+                }
+            }
+        }
     }
 
     #[test]

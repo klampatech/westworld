@@ -3,6 +3,187 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+## 2026-12-08 — The whole-world audit on D95's mesher is clean: no chunk-border
+## seam in town or country, measured at the mesh level; the one "artifact" the
+## vision found from above was a roof (the diagnostic camera stood inside the
+## west row). The stale proof pictures are regenerated; the audit ships with
+## D95 on PR #27
+
+- **What landed.** The ONE next task the D95 entry named — the whole-world
+  visual audit on the new mesher — and nothing else. All eight `town.sh`
+  frames and `foundation-mesa.png` regenerated against this build and
+  vision-audited, town and country: **no chunk-border seam, no noise read,
+  no artifact** in any player-distance frame; the per-block variation reads
+  as weathering, the shadows read plum, the horizon reads warm gold. The
+  border was then probed at the mesh level rather than left to the eye:
+  `seam_probe` (new `#[ignore]`d tool, `crates/westworld-client/tests/`)
+  meshes the country chunks around the (32, 32) corner with the store fully
+  padded (the sun's reach is 40 blocks, more than two chunks) and pairs the
+  up-facing quads ending and starting at the x=32 border at equal height —
+  **worst `sun` jump across the border 0.0000**, 271 quads in the window,
+  `shadow` binary (0/1, D93's split) throughout. One anomaly chased to its
+  cause: a top-down country view read as "mismatched rectangular regions";
+  the dark regions measured flat, uniform and **warm** (R>G>B, ratio ~0.66
+  neutral — not the plum of a cast shadow, not the page background), and the
+  camera stood at (24, 30) — inside the west row's footprint (`WEST_FRONT`
+  27, `DEPTH` 7 → x 21..27). The rectangles are **roofs seen from above**,
+  exactly as the town should render them. Drove by: the wasm-only unused
+  `StereoPannerNode` import in `audio.rs` (CI's clippy never saw it — the
+  module is `cfg`'d out of native builds) is removed; `audio.rs`,
+  `seam_probe.rs`, the nine regenerated proof pictures, this handoff and the
+  D95 spec entry all ride on `feat/facade-banding` / PR #27.
+
+- **How it was verified.** Commands run: `bash tools/proofs/town.sh` (all
+  eight frames, ports 8160–8167, no failures); `foundation.py` against a
+  fresh `--no-world` server on 8250 (port 8099 was busy with a server I did
+  not touch, and Kyle's showcase servers 8130/8371 were left alone);
+  `cargo test -p westworld-client --test seam_probe -- --ignored`
+  (`BORDER x=32: 1 paired columns, worst sun jump 0.0000`); vision audits
+  (`understand_image`) on town-street, town-approach, town-northend,
+  town-spawn, foundation-mesa, plus two close-range boundary shots and
+  magnified crops of the top-down anomaly; `cargo test --workspace` —
+  **474 passed, 0 failed, 2 ignored** (both probes); `cargo clippy
+  --workspace --all-targets -- -D warnings` clean; `cargo fmt --check` clean;
+  the wasm client rebuilt with **zero warnings** (it had one).
+
+- **What is NOT verified.** A human playtest (Kyle's). The audit covered the
+  committed proof cameras' views — street, approach, north end, spawn, the
+  mesa country, and two close-range boundary shots — not every angle in the
+  world; a camera standing somewhere new could still find something. The
+  foundation frame's strata read "flat" to the vision at proof distance —
+  D79's warp displaces band boundaries by a couple of blocks across a cliff
+  face, which that distance does not resolve; D79 is merged and was measured
+  when it landed, so this was noted, not chased. The eight town frames and
+  the foundation frame are the **committed** proof pictures, now current with
+  the mesher — but they are pictures of one seed at one hour, not a audit of
+  every world.
+
+- **Deliberately not done.** **No code fix** — the audit found no defect to
+  fix; the mesher key, the light field and the town geometry all held. **No
+  new decision number** — an audit is verification, not a decision; the
+  result is appended to D95's entry, which is this branch's own and unmerged
+  (checked: `origin/main` ends D94, every other remote branch is merged or
+  stale, PR #27 is the only open one). **The relief / storefront-projection
+  measurement was NOT started** — that is the next unit, not this one.
+
+- **Art state carried forward.** `asset-gen check`: 136 checks, 0 failures —
+  the atlas was not touched; this unit re-photographed the world, it did not
+  repaint it. Rule 4 holds at every audited view (one warm low sun, plum
+  cast shadows, warm horizon); rule 5 now reads as weathering at player
+  distance in town and country on the new mesher. The reads still call the
+  facades "flat" against the concept's deep relief — that gap is open and is
+  the next unit's.
+
+- **ONE next task.** The town reads clean on the new mesher, so the next unit
+  is the **relief / storefront-projection gap**: measure the facades against
+  reading 10's "deep relief, large projecting storefront elements" — the
+  false fronts are flat planes; the concept's are porch roofs, awnings,
+  balconies and sign brackets that throw real geometry into the street
+  (D94's shadow lesson applies: projecting elements cast, so measure their
+  shadows too) — and close it in the town's geometry. Before writing
+  anything, confirm the herdr `westworld` loop is stopped; the showcase
+  servers (8130, 8371) are Kyle's and stay.
+
+## 2026-12-08 — The facade "striping" was two different things: the plank
+tile's own grain (wanted, rule 5) and mesher banding (the mesher painting one
+block's atlas variant across its neighbour's). The merge now keeps the variant
+in its key, so every block shows its own weathering (D95, the graphics unit's
+banding half)
+
+- **What landed.** The diagnosis D94's handoff named — separate the plank
+tile's grain from mesher banding on the sunlit facades — and the fix the
+diagnosis demanded. The two turned out to be cleanly separable. The
+high-frequency striping is the **plank tile's own wood grain**: a 0.25-block
+period phase-locked to world y, explaining 74% of a clean hotel strip's
+variance with a flat low-frequency residual — rule 5's weathering, wanted,
+and what D93's "periodic dips" actually were. The low-frequency banding is
+**mesher banding**, and its cause is exact: the greedy mesher merges faces
+whose `MaskCell` compares equal, a merged quad shows **one** atlas tile across
+its whole extent, and `MaskCell`'s equality compared material, corner AO and
+sky — **but not the tile**. Merges ran across variant boundaries, each merged
+region was painted with its *origin* cell's variant, and the boundaries landed
+where the material changed (a window, a door) or where a chunk ended — the
+variant system silently switched off on every contiguous face. Measured on the
+church: a 14% dark band (z 76–80, 119 vs 139 flanks) coincided with one merged
+quad of the darkest adobe variant (132.4) over four blocks against the flank's
+(157.1); the variant ratio 0.843 matches the measured 0.856 within two points,
+and every light channel on the wall was uniform (sun 0.75, amb 1.00, shadow 0,
+turned 0) — the band was the tile, not the light. **The fix is one line of
+key**: the tile joins the merge equality, so merges happen *within* a variant
+but never *across* one, and every block shows its own hash variant — the
+per-block texturing the spec already claimed and the concept asks for
+("sharp, block-by-block brightness steps"). Branch `feat/facade-banding` from
+`main` at D94. The only D-number taken is **D95** — checked against
+`origin/main` (ends D94) and every in-flight branch (`character-prototype`,
+`western-layer-expansion`, `phase-1-food`, `facade-joinery`, `cast-treatment`,
+`sky-gradient` all end at or below D94).
+
+- **How it was verified.** The mesher was diagnosed directly, not inferred
+from pixels: `facade_probe` (kept as an `#[ignore]`d tool) meshes the real
+town chunks and dumps each facade quad's merge extent, atlas tile and vertex
+light channels — which is what attributed the band to the tile and exonerated
+the light. The fix is verified by measurement, not by eye: the church face's
+per-block luminance now tracks its hash-variant luminance at correlation
+**0.979** (from **−0.018** pre-fix, when the band spanned merge regions), the
+hotel's second storey at **0.693** (noisier — plank tiles carry their own board
+grain), and the old 14% merge-region step is gone (dark band 119 → 125, level
+with its flanks). The cost is measured: quad counts rose 1.6–8× on the chunks
+sampled (town 748→1745, 465→739, 299→559; country 92→227, 119→947, 43→195)
+while mesh time rose **8.6%** (3.93→4.27 ms/chunk, native release) — the
+Dominant cost is the per-cell sun ray-march, not the quad emit, and D33's
+two-chunks-a-frame budget already prices it. `cargo test --workspace` green
+(**474**, including the new
+gate `a_flat_chunk_keeps_its_variants_across_the_merge`); clippy `-D
+warnings` and fmt clean; the wasm client rebuilt and the church, hotel, street
+and canyon views re-shot clean (`--clean` hides the DOM overlays, which had
+faked a "dark region with a sharp seam" on the church earlier). The proof
+cameras (8170+, 8190+, 8210+, 8230+) were this unit's; Kyle's showcase servers
+(8130, 8371) were left alone.
+
+- **What is NOT verified.** A human playtest (Kyle's). **The fix is global —
+every surface in the game now shows per-block variants — but only the church
+and hotel facades and one street/canyon view were measured**; the whole town
+and the country have not been vision-audited on the new mesher. **The eight
+`town.sh` proof frames and `foundation-mesa.png` were rendered with the old
+mesher** and are now stale; CI re-runs the proofs on the PR, but the committed
+proof pictures in `docs/proofs/` predate this fix. The per-block variant
+variation is subtle at proof-camera distance (5.6% on the church after haze
+compression) — the vision reads at full frame did **not** reliably see it, and
+the close-up crop is what confirms the terrain reads as weathered rock, not
+broken texture.
+
+- **Deliberately not done.** **Narrowing the variant spread** — the concept
+wants sharp per-block steps; the spread is the weathering, and the fix makes
+it show, not mute it. **Per-vertex tiles inside one merged quad** — a quad is
+a rectangle; N variants across it means splitting it, which is the fix. **Touching
+the light channels** — they were measured uniform on the banded wall; the band
+was the tile, and D92/D93/D94's lighting work is untouched. **Chasing the
+hotel's "flat panels" read** — that is the plank grain at distance plus porch
+occlusion of the view, not a mesher defect; it is a close-range texture question,
+not this unit's.
+
+- **Art state carried forward.** `asset-gen check`: 136 checks, 0 failures —
+the atlas is untouched; this is a mesher key, not paint. Rule 5 (everything
+weathered) now holds at the block scale the mesher actually renders: the
+variant patchwork is visible instead of merged away. Rule 4's shadow half
+(D92 hue, D93 split, D94 coverage) and the strata tilt (D79) carry forward
+unchanged. The town's lighting and its facade weathering are both now measured
+end to end against the concept.
+
+- **ONE next task.** The mesher fix is **global** and only two facades were
+measured, so the next unit is the **whole-world visual audit on the new
+mesher**: regenerate the eight `town.sh` proof frames and the foundation/strata
+proofs against this build, vision-audit them (town *and* country — the country
+now shows per-block variants too, which D79 wanted muted, not deleted), and
+confirm the per-block variation reads as weathering everywhere and not as noise
+or as seams at chunk borders. If the audit finds a chunk-border or terrain
+seam the variant split introduced, fix it there; if the town reads clean, pick
+the next concept gap (the reads keep calling the facades "flat" against the
+concept's "deep relief, large projecting storefront elements" — a relief /
+storefront-projection measurement is the candidate). Before writing anything,
+confirm the herdr `westworld` loop is stopped; the showcase servers (8130,
+8371) are Kyle's and stay.
+
 ## 2026-12-08 — The street is widened and the sun-side row is lowered and set
 ## back: the backlit street's shadow coverage is closed in the town's geometry,
 ## and the game's street now measures within a point of the concept's (D94, the
