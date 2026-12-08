@@ -606,7 +606,8 @@ impl Game {
     }
 
     /// The frame to draw. The haze ramp is tied to the streaming radius, so
-    /// it ends where the world ends (D28).
+    /// it ends where the world ends (D28) and starts a sixth of the way back
+    /// (D88), so the midground dissolves while the near country stays crisp.
     pub fn frame(&self, aspect: f32) -> Frame {
         self.frame_at(aspect, [0.0; 3])
     }
@@ -629,7 +630,20 @@ impl Game {
             up,
             forward,
             sun_dir: self.sun.dir,
-            haze_start: edge * 0.5,
+            // D88: the ramp starts a sixth of the way back from the world's
+            // edge, not half. Measured off the town frames: the vision reads
+            // kept the 20-35 block band "crisp and saturated" — the half-way
+            // ramp put only 3-26% of the sky there, and the one-third ramp
+            // still left the far street's dark masses "sharp, high-contrast,
+            // and saturated". A sixth back puts the ramp's midpoint at 28
+            // blocks, which is where reading 09 carries its main
+            // desaturation — "the first major desaturation appears in the
+            // distant street and buildings at the end of the canyon" — so
+            // 24 blocks take over a third of the sky, 32 take nearly two
+            // thirds, and the near country inside 8 blocks stays crisp. The
+            // ramp still finishes exactly where the world ends (D28's
+            // coupling).
+            haze_start: edge / 6.0,
             haze_end: edge,
         }
     }
@@ -667,6 +681,7 @@ pub fn to_column_major(chunk: &Chunk) -> Arc<Vec<BlockId>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::render::haze_amount;
     use westworld_core::block_id;
     use westworld_sim::EYE_HEIGHT;
 
@@ -736,7 +751,53 @@ mod tests {
         let game = Game::new(manifest());
         let frame = game.frame(1.6);
         assert_eq!(frame.haze_end, (WANT_RADIUS + 1) as f32 * 16.0);
-        assert_eq!(frame.haze_start, frame.haze_end * 0.5);
+        // D88: a sixth of the way back, not half — the ramp still derives
+        // from the streaming radius, so the two cannot drift apart.
+        assert_eq!(frame.haze_start, frame.haze_end / 6.0);
+    }
+
+    #[test]
+    fn the_midground_desaturates_where_the_old_ramp_left_it_crisp() {
+        // D88: the vision reads of the town frames kept the 20-35 block band
+        // "crisp and saturated" — the old half-way ramp (24 to 48) put only
+        // 3-26% of the sky across it, and a third-of-the-way ramp still left
+        // the far street's dark masses sharp. A sixth back puts the ramp's
+        // midpoint at 28 blocks — reading 09's main desaturation band — while
+        // the near country stays crisp and the ramp still finishes at the
+        // world's edge.
+        let game = Game::new(manifest());
+        let frame = game.frame(1.6);
+        let (start, end) = (frame.haze_start, frame.haze_end);
+        // The near country is untouched: crisp at the ramp's start and
+        // anywhere inside it.
+        assert_eq!(haze_amount(0.0, start, end), 0.0);
+        assert_eq!(haze_amount(start, start, end), 0.0);
+        // The measured crisp band: 24 blocks take over a third of the sky
+        // and 32 take nearly two thirds. Under the old half-way ramp (24 to
+        // 48) these were 0.0 and 0.26 — the read's "crisp".
+        let near_mid = haze_amount(24.0, start, end);
+        assert!(
+            near_mid >= 0.3,
+            "the near midground is still crisp: {near_mid} at 24 blocks"
+        );
+        let mid = haze_amount(32.0, start, end);
+        assert!(
+            mid >= 0.6,
+            "the midground is still crisp: {mid} at 32 blocks"
+        );
+        // The ramp's midpoint sits at 28 blocks — reading 09's main
+        // desaturation band — and it is exactly half sky there.
+        let half = haze_amount((start + end) / 2.0, start, end);
+        assert!((half - 0.5).abs() < 1e-6);
+        // And the far country still dissolves completely by the edge.
+        assert_eq!(haze_amount(end, start, end), 1.0);
+        // The old ramp's value at the same midground point, for the record:
+        // the new one more than doubles the carry where the read saw crisp.
+        let old_mid = haze_amount(32.0, end * 0.5, end);
+        assert!(
+            mid > old_mid * 2.0,
+            "the midground carry barely moved: {mid} vs {old_mid}"
+        );
     }
 
     #[test]

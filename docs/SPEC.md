@@ -480,14 +480,17 @@ or by a test, so it cannot silently rot:
   difference in one frame), and the regression test that guards it lives in
   the suite.
 - **The far country washes toward the sky.** The haze is a smoothstep
-  over the distance — from halfway back to the edge of the streamed
-  world, 24 to 48 blocks — computed in the vertex shader and mixed
-  toward the palette's teal in the fragment shader. Proved by negative
-  control: with the haze switched off, **13,608 pixels of one frame
-  change** (max channel delta 204), all of them in the far country;
-  the near ground is untouched. The ramp's maths has five native tests,
-  including one that fails if the haze ever stops covering the world's
-  edge.
+  over the distance — from a sixth of the way back from the edge of the
+  streamed world to the edge itself (D88; 8 to 48 blocks at the current
+  radius) — computed in the vertex shader and mixed toward the sky at the
+  fragment's own angle from the sun and its elevation (D67). Proved by
+  negative control: with the haze switched off, **13,608 pixels of one
+  frame change** (max channel delta 204), all of them in the far country;
+  the near ground is untouched (measured on D28's original lamp). The
+  ramp's maths has five native tests, including one that fails if the
+  haze ever stops covering the world's edge, and one (D88) that fails if
+  the 20-35 block band the vision reads called crisp is ever left crisp
+  again.
 - **The player has a body, and the body stops.** The player is a Rapier
   capsule in `westworld-sim` — the crate that compiles to both native and
   wasm, so the client's prediction and the server's simulation are the
@@ -1327,6 +1330,73 @@ This spec is ready to be built when:
 ## 12. Decisions log
 
 Each decision is atomic: when, what, why, and what was rejected.
+
+**D88 — 2026-12-08 — The haze ramp starts a sixth of the way back from the
+world's edge, not half: the midground desaturates where the old ramp left it
+crisp, and the street and the approach read as dusty golden-hour, not crisp
+Minecraft (rule 4, the atmosphere half).**
+
+The graphics focus named atmosphere as the next gap, and the measurements
+said where it lived. The gradient sky (D67) and the violet shadows (D66) were
+in, and the far end of the street already dissolved — but the vision reads of
+`town-approach.png` and of the `--no-town` control kept calling the **20-35
+block band** "relatively saturated and crisp", "little true aerial-perspective
+falloff", "the atmospheric idea largely fails in the middle and background".
+The cause was the ramp's placement, not its target: D28's smoothstep ran from
+halfway back (24 blocks) to the world's edge (48), so the band the reads
+called crisp carried only **0-26%** of the sky. D28 had already said the
+haze "softens the far edge rather than hiding it", and D67 had already
+rejected moving the distances — but D67 fixed the *colour* the haze dissolves
+into, and with the colour fixed, the placement was the remaining half.
+
+The first attempt — a third of the way back (16 to 48) — doubled the carry
+across the band and the pixel diff confirmed it (29,562 pixels changed in the
+approach frame, the changed pixels' mean saturation down 0.037), but the read
+still failed the frame: "the dark purple building masses remain sharp,
+high-contrast, and saturated". Not enough. The ramp that landed starts a
+**sixth** of the way back: 8 to 48 blocks, its midpoint at 28 blocks — which
+is where reading 09 carries its main desaturation ("the first major
+desaturation appears in the distant street and buildings at the end of the
+canyon", beginning "roughly behind the nearest row of shopfronts"). The
+carry across the measured crisp band: 24 blocks take 0.35 of the sky (was
+0.0), 32 take 0.65 (was 0.26), the ramp still finishes at exactly the world's
+edge, and the near country inside 8 blocks stays crisp (15 blocks take 8%).
+The ramp still derives from the streaming radius (D28's coupling), so the two
+cannot drift apart, and a test fails if the midground band is ever left crisp
+again.
+
+Measured after: the town-street frame reads, to the vision, as "a dusty
+golden-hour western street with convincing atmospheric depth, rather than a
+crisp Minecraft scene" — the far end dissolves into warm gold, the
+middle-distance buildings progressively desaturate, the foreground stays
+crisp; the approach frame reads as "a dusty golden-hour western vista with
+atmospheric depth — not a crisp clear-day Minecraft-like scene", with 262,595
+pixels changed against the old lamp and the changed pixels' mean saturation
+down 0.077; the `--no-town` control's far horizon "fades noticeably toward
+the sky's yellow-orange" with "no obvious hard edge", reading as "a hot,
+dusty desert atmosphere"; the foundation mesa reads as "a dusty western vista
+overall". The sky, the shadows and the palette are untouched — this moved
+only where the wash begins.
+
+Rejected: **extending the streaming radius in this unit** — the foundation
+horizon still shows a hard world-edge line, but it is pre-existing (the
+old-before frame shows it too, and the new ramp softens it only slightly),
+and D28 already said hiding it "is a question about how much world to
+stream"; that is a heavier, separately-measured unit (chunk count, meshing
+budget, frame rate) and it is named as the next graphics gap, not smuggled
+in here. **A different haze curve** (a faster-than-smoothstep wash) — the
+smoothstep is mirrored in both backends' shaders and D28 chose the fade
+model; the problem was the ramp's placement, not its shape, and a new curve
+would be a new mirror to keep in step. **Per-fragment edge softening** — the
+pipeline has no post-process, and D28 chose a wash, not a blur; the reads'
+"edge softening" ask is served by the stronger carry, not by blurring.
+
+The honest limits: the approach frame still keeps "hard edges to a degree" in
+the middle distance — some of it is correct (the foreground must stay crisp,
+and reading 09's own foreground is rich) and some of it is the pre-existing
+striping artifact, which belongs to the lighting unit. The foundation's hard
+horizon line is the streaming-radius gap. The 13,608-pixel negative control
+was measured on D28's original lamp and was not re-run.
 
 **D87 — 2026-12-08 — The town weathers from the world's seed, and the
 weathering is geometry: worn ruts, patched roofs, one fallen sign, a sagging
