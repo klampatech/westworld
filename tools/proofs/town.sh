@@ -20,16 +20,18 @@ port=8160
 # name  x  z  yaw  pitch   (x,z "-" = the world's own spawn point)
 #
 # yaw 0 looks south (-z) and yaw pi looks north (+z). The street runs north
-# from z=12 to z=90, with the water tower closing it at z=91.
+# from z=12 to z=90, with the water tower closing it at z=91. The cameras
+# stand on the street's midline (x=36, D94), looking down it the way reading
+# 09's viewpoint looks down its own.
 #
 # There is no camera from far outside the town: the client keeps a square of
 # chunks of radius 3 around the camera (D28, D89), so from far outside the
 # town the picture is of haze. That is the streaming radius's business, not
 # the town's.
 shots=(
-  "approach 34 6 3.14159265 0.05"
-  "street 34 50 3.14159265 0.0"
-  "northend 34 88 0.0 0.0"
+  "approach 36 6 3.14159265 0.05"
+  "street 36 50 3.14159265 0.0"
+  "northend 36 88 0.0 0.0"
   "spawn - - -1.986 0.05"
 )
 

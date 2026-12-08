@@ -48,27 +48,46 @@ pub const PAD_Z1: i32 = 100;
 /// How many blocks outside the pad the ground takes to ease into it.
 pub const PAD_MARGIN: i32 = 6;
 
-/// The street: five blocks of road dust running north.
+/// The street: eight blocks of road dust running north (D94). Reading 09's
+/// own street is *mostly sunlit*, with long shadows raking across it rather
+/// than filling it — and under the one low sun (rule 4, 30 degrees out of the
+/// west) a building throws a shadow 1.476 blocks east for every block it
+/// stands above the road. A five-block street between two full rows is a
+/// trench: the west row's shadow covers all of it and the street reads dark
+/// plum from end to end. The street is therefore wide enough that the
+/// sun-side row's shadow lands *on* it and stops there — the kerb-to-kerb
+/// width the sun's reach asks for — and the tall false fronts stand on the
+/// far side, where their shadows fall away from the road and their street
+/// faces wear the sun.
 pub const STREET_X0: i32 = 32;
-pub const STREET_X1: i32 = 36;
+pub const STREET_X1: i32 = 39;
 pub const STREET_Z0: i32 = 12;
 pub const STREET_Z1: i32 = 90;
 
 /// The boardwalks, one on each side of the street.
-pub const WALK_W0: i32 = 30;
+pub const WALK_W0: i32 = 28;
 pub const WALK_W1: i32 = 31;
-pub const WALK_E0: i32 = 37;
-pub const WALK_E1: i32 = 38;
+pub const WALK_E0: i32 = 40;
+pub const WALK_E1: i32 = 41;
 pub const WALK_Z0: i32 = 16;
 pub const WALK_Z1: i32 = 86;
 
 /// The x of the street-facing wall of each row. **This is the front line**:
 /// every building on the west side has its front wall in the column
 /// `WEST_FRONT`, and every building on the east side in `EAST_FRONT`.
-pub const WEST_FRONT: i32 = 29;
-pub const EAST_FRONT: i32 = 39;
-/// How deep a building is, in blocks.
-pub const DEPTH: i32 = 8;
+///
+/// The west row stands a little back from the kerb (D94). The one low sun
+/// throws a shadow 1.476 blocks east for every block a roof stands above the
+/// road, so a row hard against the kerb lays its shadow across the whole
+/// road and the street reads as a plum trench. Set back, the same shadow
+/// lands on the wide west boardwalk — the concept's "shadow along the
+/// building bases" — and only rakes the road's west edge, leaving the road
+/// sunlit the way reading 09's is.
+pub const WEST_FRONT: i32 = 27;
+pub const EAST_FRONT: i32 = 42;
+/// How deep a building is, in blocks. Seven, so both rows fit the pad with
+/// the street between them at its full width (D94).
+pub const DEPTH: i32 = 7;
 
 /// The ⅛-block grammar (rule 3): the thinnest joinery member the town's
 /// facades wear — window frames, door frames.
@@ -383,17 +402,25 @@ fn building_specs() -> Vec<Building> {
     };
 
     vec![
-        // The west row. Its fronts face east, into the shade.
+        // The west row: the **sun side** (D94). Its fronts face east, away
+        // from the one low sun, so they read the warm dark — and every roof
+        // on this side is a false front low enough that its shadow rakes
+        // across the street and stops on it, the way reading 09's street is
+        // mostly sunlit with long shadows crossing it. No porch roofs here:
+        // a porch is a slab at head height three blocks into the street, and
+        // it is the porch, not the parapet, that would fill the road with
+        // plum. The tall false fronts stand on the east row, where their
+        // shadows fall away from the street and their fronts wear the sun.
         make(Spec {
             name: "saloon",
             side: Side::West,
             z0: 18,
             z1: 29,
-            storeys: 2,
+            storeys: 1,
             wall: plank,
             base: stone,
             parapet: 2,
-            porch: true,
+            porch: false,
             sign: true,
             door_z: 24,
             door_width: 1,
@@ -407,8 +434,8 @@ fn building_specs() -> Vec<Building> {
             storeys: 1,
             wall: adobe,
             base: adobe,
-            parapet: 3,
-            porch: true,
+            parapet: 1,
+            porch: false,
             sign: true,
             door_z: 38,
             door_width: 1,
@@ -419,15 +446,15 @@ fn building_specs() -> Vec<Building> {
             side: Side::West,
             z0: 46,
             z1: 57,
-            storeys: 2,
+            storeys: 1,
             wall: bleached,
             base: bleached,
-            parapet: 0,
+            parapet: 1,
             porch: false,
             sign: true,
             door_z: 51,
             door_width: 3,
-            door_height: 4,
+            door_height: 3,
         }),
         make(Spec {
             name: "sheriff",
@@ -438,13 +465,16 @@ fn building_specs() -> Vec<Building> {
             wall: adobe,
             base: stone,
             parapet: 1,
-            porch: true,
+            porch: false,
             sign: true,
             door_z: 64,
             door_width: 1,
             door_height: 2,
         }),
-        // The east row. Its fronts face west, into the sun.
+        // The east row: the **far side** (D94). Its fronts face west, into
+        // the sun, so they are the lit wall across the street; their shadows
+        // fall east, away from the road. This is where the tall false fronts
+        // stand.
         make(Spec {
             name: "bank",
             side: Side::East,
@@ -958,7 +988,9 @@ impl Builder {
         let plank = block_id("plank");
         let tin = block_id("tin");
         let wood = block_id("bleached_wood");
-        let (x0, x1) = (STREET_X0, STREET_X1 - 1);
+        // The tank keeps its own four-block width whatever the street is
+        // (D94): the tower closes the north end, it does not span it.
+        let (x0, x1) = (STREET_X0, STREET_X0 + 3);
         let (z0, z1) = (STREET_Z1 + 1, STREET_Z1 + 4);
         let ground = (TOWN_GROUND + 1) as f32;
         let leg_top = TOWN_GROUND + 9;
@@ -1045,14 +1077,16 @@ impl Builder {
         let wood = block_id("bleached_wood");
         let y = (TOWN_GROUND + 1) as f32;
 
-        // Barrels and crates on the boardwalks, by the doors.
+        // Barrels and crates on the boardwalks, by the doors. The east row's
+        // boardwalk moved with the front line (D94), and its barrels moved
+        // with it.
         for (x, z) in [
             (30.4f32, 20.4f32),
             (30.5, 21.3),
             (30.4, 40.6),
-            (37.6, 26.4),
-            (37.5, 41.6),
-            (37.6, 60.4),
+            (40.6, 26.4),
+            (40.5, 41.6),
+            (40.6, 60.4),
         ] {
             self.span(
                 [x - 0.35, y, z - 0.35],
@@ -1070,7 +1104,7 @@ impl Builder {
                 tin,
             );
         }
-        for (x, z) in [(31.4f32, 34.5f32), (37.6, 49.5), (30.5, 62.6)] {
+        for (x, z) in [(31.4f32, 34.5f32), (40.6, 49.5), (30.5, 62.6)] {
             self.span([x - 0.4, y, z - 0.4], [x + 0.4, y + 0.8, z + 0.4], plank);
             self.span(
                 [x - 0.4, y + 0.8, z - 0.4],
@@ -1104,8 +1138,9 @@ impl Builder {
             self.wheel(wx + sx, y + 0.5, wz0 + sz);
         }
 
-        // A corral behind the sheriff's: posts and two rails.
-        let (cx0, cx1, cz0, cz1) = (21.5f32, 28.5f32, 72.5f32, 82.5f32);
+        // A corral behind the sheriff's: posts and two rails. It stands clear
+        // of the west boardwalk, which moved out with the front line (D94).
+        let (cx0, cx1, cz0, cz1) = (20.5f32, 27.5f32, 72.5f32, 82.5f32);
         let mut posts: Vec<(f32, f32)> = Vec::new();
         for i in 0..4 {
             let t = i as f32 / 4.0;
@@ -1256,6 +1291,91 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn the_sun_side_row_rakes_the_street_and_does_not_fill_it() {
+        // D94: reading 09's street is mostly sunlit, with long shadows
+        // raking across it. The one low sun (rule 4, 30 degrees out of the
+        // west) throws a shadow 1.476 blocks east for every block a roof
+        // stands above the road — so the sun-side row's false fronts are
+        // the lever: each one's shadow must fall *on* the street and stop
+        // there, short of the far boardwalk, or the street reads as a
+        // plum trench. The tall false fronts stand on the far side, where
+        // their shadows fall away from the road.
+        //
+        // 1.476 is the sun's own geometry: `Sun::default`'s direction
+        // [-0.62, 0.42, 0.36] normalised is [-0.746, 0.505, 0.433], so a ray
+        // runs 0.746/0.505 ≈ 1.476 blocks east for every block it climbs —
+        // the same constant the mesher and the preview carry. A roof's silhouette is
+        // its topmost block's *top face*, and the road's surface is the top
+        // of `TOWN_GROUND`; the shadow is cut by the front wall's street-side
+        // face, one block east of `WEST_FRONT`.
+        const REACH_PER_BLOCK: f32 = 1.476;
+        let plan = town();
+        // The topmost solid block of a building: the parapet when it rises
+        // above the roof, else the roof itself (a parapet of 0 or 1 sits at
+        // roof level and adds no height).
+        let top_block = |b: &Building| {
+            if b.parapet >= 2 {
+                b.roof_y + b.parapet - 1
+            } else {
+                b.roof_y
+            }
+        };
+        for b in &plan.buildings {
+            let height_above_road = top_block(b) - TOWN_GROUND;
+            match b.side {
+                Side::West => {
+                    // The shadow edge, measured east from the front wall's
+                    // street-side face.
+                    let edge = (WEST_FRONT + 1) as f32 + REACH_PER_BLOCK * height_above_road as f32;
+                    // It must land on the street and stop short of the far
+                    // boardwalk: the street is the concept's sunlit surface,
+                    // and a shadow that reaches the far walk has filled it.
+                    assert!(
+                        edge < WALK_E0 as f32,
+                        "{}'s shadow reaches {:.1}, past the far boardwalk at {} — \
+                         the street is a trench, not a raked surface",
+                        b.name,
+                        edge,
+                        WALK_E0
+                    );
+                    // And the rake, not the fill: the shadow must not cover
+                    // more than three quarters of the street's width, or the
+                    // street still reads dark-plum from end to end.
+                    let street = (STREET_X1 - STREET_X0 + 1) as f32;
+                    let covered = (edge - STREET_X0 as f32).max(0.0);
+                    assert!(
+                        covered <= 0.75 * street,
+                        "{}'s shadow covers {:.1} of the street's {} blocks",
+                        b.name,
+                        covered,
+                        street
+                    );
+                }
+                Side::East => {
+                    // The far side may be tall: its shadow falls east, away
+                    // from the road, and its front wears the sun.
+                    let _ = height_above_road;
+                }
+            }
+        }
+        // And the scale hierarchy points the right way (rule 3): the town's
+        // tall mass stands on the far side, so the silhouette over the
+        // street is the lit row, not the shadowing one.
+        let tallest = |side: Side| {
+            plan.buildings
+                .iter()
+                .filter(|b| b.side == side)
+                .map(top_block)
+                .max()
+                .unwrap()
+        };
+        assert!(
+            tallest(Side::East) > tallest(Side::West),
+            "the tall false fronts belong on the far side of the sun"
+        );
     }
 
     #[test]
