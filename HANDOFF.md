@@ -3,6 +3,88 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+## 2026-12-08 — The porch casts: storefront relief closes on the sunlit row —
+## the porch slab is blocks now (it touches its wall, stops at the kerb, and
+## throws the concept's broad plum band across the lower wall and windows),
+## the posts stand clear of the hitching rails, and the sign stands off the
+## false front on brackets. The street's shadow ratio is unchanged (13.6%
+## vs concept 13.6%). D96, on PR #28
+
+- **What landed.** The ONE next task the D95 entry named — the relief /
+  storefront-projection gap — and nothing else. Measured first: reading 10's
+  porch roof "casts a broad horizontal shadow across the lower wall and
+  windows", and the game's porch roofs were `DetailBox`es — the mesher's
+  shadow reads the block store alone, so a box casts nothing and the band was
+  missing (vision audit: the hotel facade read shallow and flat). Three
+  further defects measured in the same pass: the slab spanned x∈[39,41]
+  against a wall face at x=42 — a one-block slot of open sky ran the length
+  of every porch, and the old gate test had baked the off-by-one in; the
+  posts at x=39.5 intersected the hitching rail bars at x=39.6 (bank, hotel);
+  the sign board projected 0.14 — nearly flush. The slab is now **blocks**
+  (two cells, wall face to kerb, a block of overhang each end, tin); the
+  posts moved to x=40.5 under the slab's kerb edge; the sign deepened to ¼
+  on two shallow corbel brackets. On the east row the slab falls entirely
+  east of the road's edge, so D94's street coverage is untouched and the
+  shadow lands on the wall below — the mesher's corner shadow *is* the
+  concept's band. The world test was rewritten for block geometry (slab
+  touches its wall, stops at the kerb, spans its own building; posts under
+  the slab and clear of every rail), a sign test is new, and a client mesh
+  gate (`porch_shadow.rs`) reads the light channels on the hotel's face:
+  **102 shadowed corners in the band, 0 above it, 30 lit fascia corners**.
+  D96 claimed in the decisions log (D95 is the last one on main; the
+  in-flight branches stop at D90/D85/D81).
+
+- **How it was verified.** Commands run: `cargo test --workspace` —
+  **476 passed, 0 failed, 2 ignored** (the two probes); `cargo clippy
+  --workspace --all-targets -- -D warnings` clean; `cargo fmt --check`
+  clean; release server and wasm client rebuilt (`tools/build-wasm.sh`, zero
+  warnings); `bash tools/proofs/town.sh` re-shot on the new build (all eight
+  frames, ports 8160–8167); facade closeups re-shot against fresh servers
+  (hotel front, hotel north bay, undertaker front, saloon front — the
+  undertaker's sign is the one the seeded weathering takes down, and it lies
+  on its boardwalk, rule 5); `measure_street.py` on the new town-street and
+  concept 09 with street-sized boxes: **shadow ratio 13.6% game vs 13.6%
+  concept** (D94's 14.8% vs 13.9% holds); `asset-gen check` 136/0 (atlas
+  untouched); vision audits on hotel-front (all six concept properties
+  present: plum band, roof meeting wall, posts clear, sign on brackets,
+  violet shadows, sunlit parapet), town-approach, town-northend,
+  undertaker-front, saloon-front. The npc proof initially failed —
+  **environmental, not code**: two leaked proof servers squatted on ports
+  8180/8181 (started before this session, verified by cwd and command line),
+  so the proof's fresh server could not bind and the proof answered against
+  a stale one that had a townsman; the two PIDs were killed and npc and
+  horse then pass. Kyle's showcase servers (8130/8371) and the character
+  worktree's server were not touched; the other leaked servers (8099, 8370,
+  8451) were left alone — they block nothing.
+
+- **What is NOT verified.** A human playtest (Kyle's). The porch band is
+  proven on the hotel's chunk at one hour of one seed; the bank and
+  telegraph office porches are the same geometry and pass the world gate, but were not
+  separately mesh-probed. The west row's storefront is **still flat** — that
+  is the next gap, not this one. The thin vertical seam on the north-end
+  facade is pre-existing (present in the pre-change image too, consistent
+  with D95's per-block variant steps reading as weathering) and was not
+  chased — it is not this unit's gap. The closeups from earlier units
+  (saloon-close, fallen-sign, corral, ruts) are pictures of an earlier build;
+  the current facade evidence is hotel-front, hotel-northbay, undertaker-front
+  and saloon-front.
+
+- **The ONE next task.** The **west row's storefront layer**: the warm-dark
+  row's facades are still flat planes at the storefront level (the saloon
+  closeup confirms — "no clear horizontal ledge"). The collision is measured
+  and known: a full-width ¼-block shelf at y∈[67,67.25] intersects the window
+  head frames (x∈[28,28.125], y∈[67,67.125], at the windows' z) and would
+  meet the parapet-1 sign's underside (y 67.25) face-to-face — the D40 trap.
+  The fix must choose a reveal: a shelf that skips the windows' z (segmented
+  between them), or the porch's own trick — the shelf's edge *is* the window's
+  head, with the head frame removed where the shelf crosses (the code already
+  does exactly this under porch slabs). Measure with `measure_facade.py` —
+  note it refuses any yaw but -π/2 (calibrated for the sunlit row's east-
+  facing wall); the west row's front faces east, so a shot of it needs the
+  camera facing west (yaw +π/2) and the script's single-lighting refusal
+  must be extended or the shot measured another way. Do not add a porch to
+  the west row (D94's rejection stands); do not move the sun (D92/D93).
+
 ## 2026-12-08 — The whole-world audit on D95's mesher is clean: no chunk-border
 ## seam in town or country, measured at the mesh level; the one "artifact" the
 ## vision found from above was a roof (the diagnostic camera stood inside the
