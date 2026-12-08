@@ -17,7 +17,7 @@ use js_sys::{ArrayBuffer, Uint8Array};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::JsValue;
 use wasm_bindgen_futures::JsFuture;
-use web_sys::{AudioBuffer, AudioBufferSourceNode, AudioContext, GainNode, StereoPannerNode};
+use web_sys::{AudioBuffer, AudioBufferSourceNode, AudioContext, GainNode};
 
 use crate::net::{fetch_bytes, fetch_text};
 

@@ -1399,6 +1399,26 @@ is gone (the dark band reads 125, level with its flanks). Gated by
 diagnostic that found it, `facade_probe`, is kept as an `#[ignore]`d tool
 that dumps a facade's merge structure and vertex light channels. The whole
 workspace is green (**474 tests**), clippy `-D warnings` and fmt clean.
+
+The fix is global — every surface now shows per-block variants — so it was
+audited on the whole world, not just the two facades it was measured on. The
+eight `town.sh` proof frames and `foundation-mesa.png` were regenerated
+against this mesher and vision-audited (town *and* country): no chunk-border
+seam, no artifact, the variation reads as weathering at player distance. The
+border itself was then probed at the mesh level (`seam_probe`, kept as an
+`#[ignore]`d tool beside `facade_probe`): the country chunks around the
+(32, 32) corner were meshed with the store fully padded, and the up-facing
+quads ending and starting at the x=32 border were paired at equal height —
+the worst `sun` jump across the border is **0.0000**, and the `shadow`
+channel is binary (0 or 1, D93's split) across all 271 quads in the window.
+A top-down country view that *read* as "mismatched rectangular regions" was
+traced to its cause and exonerated: the diagnostic camera stood at (24, 30),
+which is inside the west row's building footprint (`WEST_FRONT` 27, `DEPTH`
+7 — x 21..27), and the flat dark rectangles are **roofs seen from above**.
+The one warning the audit did find was a wasm-only unused import
+(`StereoPannerNode` in `audio.rs`, invisible to CI's native clippy because
+the module is `cfg`'d out of native builds); it is removed.
+
 Rejected: keeping the merge across variants (that *is* the banding); narrowing
 the variant spread instead (the concept wants sharp per-block steps — the
 spread is the weathering); per-vertex tiles inside one merged quad (a quad is

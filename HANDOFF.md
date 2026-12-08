@@ -3,6 +3,87 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+## 2026-12-08 — The whole-world audit on D95's mesher is clean: no chunk-border
+## seam in town or country, measured at the mesh level; the one "artifact" the
+## vision found from above was a roof (the diagnostic camera stood inside the
+## west row). The stale proof pictures are regenerated; the audit ships with
+## D95 on PR #27
+
+- **What landed.** The ONE next task the D95 entry named — the whole-world
+  visual audit on the new mesher — and nothing else. All eight `town.sh`
+  frames and `foundation-mesa.png` regenerated against this build and
+  vision-audited, town and country: **no chunk-border seam, no noise read,
+  no artifact** in any player-distance frame; the per-block variation reads
+  as weathering, the shadows read plum, the horizon reads warm gold. The
+  border was then probed at the mesh level rather than left to the eye:
+  `seam_probe` (new `#[ignore]`d tool, `crates/westworld-client/tests/`)
+  meshes the country chunks around the (32, 32) corner with the store fully
+  padded (the sun's reach is 40 blocks, more than two chunks) and pairs the
+  up-facing quads ending and starting at the x=32 border at equal height —
+  **worst `sun` jump across the border 0.0000**, 271 quads in the window,
+  `shadow` binary (0/1, D93's split) throughout. One anomaly chased to its
+  cause: a top-down country view read as "mismatched rectangular regions";
+  the dark regions measured flat, uniform and **warm** (R>G>B, ratio ~0.66
+  neutral — not the plum of a cast shadow, not the page background), and the
+  camera stood at (24, 30) — inside the west row's footprint (`WEST_FRONT`
+  27, `DEPTH` 7 → x 21..27). The rectangles are **roofs seen from above**,
+  exactly as the town should render them. Drove by: the wasm-only unused
+  `StereoPannerNode` import in `audio.rs` (CI's clippy never saw it — the
+  module is `cfg`'d out of native builds) is removed; `audio.rs`,
+  `seam_probe.rs`, the nine regenerated proof pictures, this handoff and the
+  D95 spec entry all ride on `feat/facade-banding` / PR #27.
+
+- **How it was verified.** Commands run: `bash tools/proofs/town.sh` (all
+  eight frames, ports 8160–8167, no failures); `foundation.py` against a
+  fresh `--no-world` server on 8250 (port 8099 was busy with a server I did
+  not touch, and Kyle's showcase servers 8130/8371 were left alone);
+  `cargo test -p westworld-client --test seam_probe -- --ignored`
+  (`BORDER x=32: 1 paired columns, worst sun jump 0.0000`); vision audits
+  (`understand_image`) on town-street, town-approach, town-northend,
+  town-spawn, foundation-mesa, plus two close-range boundary shots and
+  magnified crops of the top-down anomaly; `cargo test --workspace` —
+  **474 passed, 0 failed, 2 ignored** (both probes); `cargo clippy
+  --workspace --all-targets -- -D warnings` clean; `cargo fmt --check` clean;
+  the wasm client rebuilt with **zero warnings** (it had one).
+
+- **What is NOT verified.** A human playtest (Kyle's). The audit covered the
+  committed proof cameras' views — street, approach, north end, spawn, the
+  mesa country, and two close-range boundary shots — not every angle in the
+  world; a camera standing somewhere new could still find something. The
+  foundation frame's strata read "flat" to the vision at proof distance —
+  D79's warp displaces band boundaries by a couple of blocks across a cliff
+  face, which that distance does not resolve; D79 is merged and was measured
+  when it landed, so this was noted, not chased. The eight town frames and
+  the foundation frame are the **committed** proof pictures, now current with
+  the mesher — but they are pictures of one seed at one hour, not a audit of
+  every world.
+
+- **Deliberately not done.** **No code fix** — the audit found no defect to
+  fix; the mesher key, the light field and the town geometry all held. **No
+  new decision number** — an audit is verification, not a decision; the
+  result is appended to D95's entry, which is this branch's own and unmerged
+  (checked: `origin/main` ends D94, every other remote branch is merged or
+  stale, PR #27 is the only open one). **The relief / storefront-projection
+  measurement was NOT started** — that is the next unit, not this one.
+
+- **Art state carried forward.** `asset-gen check`: 136 checks, 0 failures —
+  the atlas was not touched; this unit re-photographed the world, it did not
+  repaint it. Rule 4 holds at every audited view (one warm low sun, plum
+  cast shadows, warm horizon); rule 5 now reads as weathering at player
+  distance in town and country on the new mesher. The reads still call the
+  facades "flat" against the concept's deep relief — that gap is open and is
+  the next unit's.
+
+- **ONE next task.** The town reads clean on the new mesher, so the next unit
+  is the **relief / storefront-projection gap**: measure the facades against
+  reading 10's "deep relief, large projecting storefront elements" — the
+  false fronts are flat planes; the concept's are porch roofs, awnings,
+  balconies and sign brackets that throw real geometry into the street
+  (D94's shadow lesson applies: projecting elements cast, so measure their
+  shadows too) — and close it in the town's geometry. Before writing
+  anything, confirm the herdr `westworld` loop is stopped; the showcase
+  servers (8130, 8371) are Kyle's and stay.
+
 ## 2026-12-08 — The facade "striping" was two different things: the plank
 tile's own grain (wanted, rule 5) and mesher banding (the mesher painting one
 block's atlas variant across its neighbour's). The merge now keeps the variant
