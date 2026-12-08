@@ -18,10 +18,14 @@
 //!   a thing you can stand on or walk into is a block.
 //! - **Detail boxes** (D36), for anything thinner than a block: porch posts
 //!   and roofs, hitching rails, telegraph poles and wire, signs, barrels,
-//!   crates, the wagon and its wheels, fences, the water tower's legs. A box
-//!   is an axis-aligned cuboid with a material that is a *block id*, so it
-//!   shows the same texture as a block of that material through one code
-//!   path (D18).
+//!   crates, the wagon and its wheels, fences, the water tower's legs — and
+//!   the facades' joinery: window and door frames in ⅛-block members, a
+//!   ¼-block cornice and corbel course on every false front (rule 3, the
+//!   ¼/⅛ grammar: the street-facing surfaces wear sub-block carpentry so
+//!   the town does not read as one uniform metre grid). A box is an
+//!   axis-aligned cuboid with a material that is a *block id*, so it shows
+//!   the same texture as a block of that material through one code path
+//!   (D18).
 //!
 //! The town is part of the **generator**, not the edit log (D35): the
 //! country comes back with the town on it, and only what a player changed
@@ -63,6 +67,12 @@ pub const WEST_FRONT: i32 = 29;
 pub const EAST_FRONT: i32 = 39;
 /// How deep a building is, in blocks.
 pub const DEPTH: i32 = 8;
+
+/// The ⅛-block grammar (rule 3): the thinnest joinery member the town's
+/// facades wear — window frames, door frames.
+pub const EIGHTH: f32 = 0.125;
+/// The ¼-block grammar: cornices and corbels, the heavy trim.
+pub const QUARTER: f32 = 0.25;
 
 /// The x of the telegraph poles: on the west boardwalk, a block clear of the
 /// front line so a crossarm does not grow out of a wall.
@@ -172,6 +182,33 @@ impl Building {
             TOWN_GROUND + 1,
             self.door_z,
         )
+    }
+    /// The x of the wall's street-facing surface — the plane the trim boards
+    /// stand on. For a west row that is the east face of the front block;
+    /// for an east row, its west face.
+    pub fn face_x(&self) -> f32 {
+        self.front_x() as f32 + if self.side.outward() > 0 { 1.0 } else { 0.0 }
+    }
+    /// The (sill, z) of every window in the front wall — the openings the
+    /// street sees. The builder sets the glass from this list and the tests
+    /// hold the joinery to it, so a frame can never drift from the window
+    /// it surrounds.
+    pub fn front_windows(&self) -> Vec<(i32, i32)> {
+        let ground = TOWN_GROUND + 1;
+        let mut out = Vec::new();
+        for storey in 0..self.storeys {
+            let sill = ground + storey * 4 + 1;
+            for z in (self.z0 + 2..=self.z1 - 2).step_by(2) {
+                if storey == 0 && (z - self.door_z).abs() <= self.door_width / 2 + 1 {
+                    continue;
+                }
+                if storey == 1 && (z - self.door_z).abs() <= self.door_width / 2 {
+                    continue;
+                }
+                out.push((sill, z));
+            }
+        }
+        out
     }
 }
 
@@ -599,25 +636,29 @@ impl Builder {
         }
 
         // Windows: on the front, either side of the door, and one on each
-        // side wall per storey.
+        // side wall per storey. The front windows are the ones the street
+        // sees, so they are the ones that wear ⅛-block frames; the side
+        // windows face the next building or the country and stay plain.
+        for (sill, z) in b.front_windows() {
+            self.set(front, sill, z, glass);
+            self.set(front, sill + 1, z, glass);
+            let storey = (sill - ground - 1) / 4;
+            // Under a porch roof the slab's own edge is the window's head:
+            // a lintel there would be buried in the roof and fight its
+            // underside for the depth test, so it is left off.
+            let head = !(b.porch && storey == 0);
+            self.window_frame(b, sill, z, head);
+        }
         for storey in 0..b.storeys {
             let sill = ground + storey * 4 + 1;
-            for z in (b.z0 + 2..=b.z1 - 2).step_by(2) {
-                if storey == 0 && (z - b.door_z).abs() <= b.door_width / 2 + 1 {
-                    continue;
-                }
-                if storey == 1 && (z - b.door_z).abs() <= b.door_width / 2 {
-                    continue;
-                }
-                self.set(front, sill, z, glass);
-                self.set(front, sill + 1, z, glass);
-            }
             let mid = (x0 + x1) / 2;
             for side_z in [b.z0, b.z1] {
                 self.set(mid, sill, side_z, glass);
                 self.set(mid, sill + 1, side_z, glass);
             }
         }
+        self.door_frame(b);
+        self.cornice(b);
 
         // A lamp beside the door, so the front reads as a front at dusk.
         let lamp = block_id("lamp");
@@ -676,20 +717,106 @@ impl Builder {
     fn sign(&mut self, b: &Building) {
         let board = block_id("bleached_wood");
         let out = b.side.outward() as f32;
-        let front = b.front_x() as f32;
+        // High on the false front, but never so high that the board reaches
+        // the corbel course under the cornice: the sign keeps a gap beneath
+        // it, so no two faces ever meet coplanar.
         let y = if b.parapet > 0 {
-            b.roof_y as f32 + b.parapet as f32 * 0.5
+            (b.roof_y as f32 + b.parapet as f32 * 0.5)
+                .min(b.roof_y as f32 + b.parapet as f32 - 1.25)
         } else {
             b.wall_top as f32 - 0.6
         };
         let half = (b.width() as f32 * 0.5 - 1.0).min(3.0);
         let mid = b.door_z as f32 + 0.5;
-        let x = front + if out > 0.0 { 1.0 } else { 0.0 };
+        let x = b.face_x();
         self.span(
             [x, y - 0.5, mid - half],
             [x + out * 0.14, y + 0.5, mid + half],
             board,
         );
+    }
+
+    /// One front window's ⅛-block frame: two jambs, a sill, and a head —
+    /// the head left off under a porch roof, where the slab's edge is the
+    /// window's head. Dark stone, because the concept facades frame their
+    /// glass in the darkest board on the lot.
+    fn window_frame(&mut self, b: &Building, sill: i32, z: i32, head: bool) {
+        let frame = block_id("dark_stone");
+        let out = b.side.outward() as f32;
+        let cx = b.face_x() + out * EIGHTH * 0.5;
+        let t = EIGHTH * 0.5;
+        let y0 = sill as f32;
+        let y1 = sill as f32 + 2.0;
+        // The jambs, one either side of the glass, spanning it whole.
+        for jz in [z as f32 - EIGHTH, z as f32 + 1.0] {
+            self.span([cx - t, y0, jz], [cx + t, y1, jz + EIGHTH], frame);
+        }
+        // The sill board, a hair wider than the glass so its shadow reads.
+        self.span(
+            [cx - t, y0 - EIGHTH, z as f32 - EIGHTH],
+            [cx + t, y0, z as f32 + 1.0 + EIGHTH],
+            frame,
+        );
+        if head {
+            self.span(
+                [cx - t, y1, z as f32 - EIGHTH],
+                [cx + t, y1 + EIGHTH, z as f32 + 1.0 + EIGHTH],
+                frame,
+            );
+        }
+    }
+
+    /// The door's ⅛-block frame: two jambs and a head around the opening,
+    /// so the doorway reads as a cut in joinery rather than a hole punched
+    /// in a wall.
+    fn door_frame(&mut self, b: &Building) {
+        let frame = block_id("dark_stone");
+        let out = b.side.outward() as f32;
+        let cx = b.face_x() + out * EIGHTH * 0.5;
+        let t = EIGHTH * 0.5;
+        let ground = (TOWN_GROUND + 1) as f32;
+        let top = ground + b.door_height as f32;
+        let half = b.door_width / 2;
+        let (za, zb) = ((b.door_z - half) as f32, (b.door_z + half + 1) as f32);
+        for jz in [za - EIGHTH, zb] {
+            self.span([cx - t, ground, jz], [cx + t, top, jz + EIGHTH], frame);
+        }
+        self.span(
+            [cx - t, top, za - EIGHTH],
+            [cx + t, top + EIGHTH, zb + EIGHTH],
+            frame,
+        );
+    }
+
+    /// The false front's ¼-block trim: a cornice band along the top of the
+    /// front and a row of corbel blocks under it. This is the layer the
+    /// concept facades have and a plain parapet does not — it is what
+    /// stops the silhouette reading as a rectangle.
+    fn cornice(&mut self, b: &Building) {
+        let trim = block_id("bleached_wood");
+        let out = b.side.outward() as f32;
+        let face = b.face_x();
+        let xo = face + out * QUARTER;
+        let (x0, x1) = (face.min(xo), face.max(xo));
+        let top = (b.roof_y + b.parapet) as f32;
+        // The band: the top ¼ of the false front, standing ¼ proud.
+        self.span(
+            [x0, top - QUARTER, b.z0 as f32],
+            [x1, top, b.z1 as f32 + 1.0],
+            trim,
+        );
+        // The corbels: ¼-blocks hanging from the band, overlapping it by
+        // twice a twentieth of a block so no two faces are ever coplanar —
+        // the D40 trap, at ¼ scale.
+        let n = ((b.width() as f32 / 2.0).ceil() as usize).max(3);
+        for i in 0..n {
+            let zf = b.z0 as f32 + 0.5 + (b.width() as f32 - 1.0) * i as f32 / (n - 1) as f32;
+            self.span(
+                [x0, top - 0.45, zf - QUARTER * 0.5],
+                [x1, top - 0.2, zf + QUARTER * 0.5],
+                trim,
+            );
+        }
     }
 
     /// The church's steeple: a tower over the front, a tin cap, a cross.
@@ -1461,6 +1588,214 @@ mod tests {
             floating.len(),
             solid.len(),
             &floating[..floating.len().min(5)]
+        );
+    }
+
+    /// Is this box dark-stone joinery standing proud of the building's face,
+    /// by at most ⅛ of a block? The ⅛ rule is the point: frame members are
+    /// thin, and a frame that is a block thick is a wall with a hole in it.
+    fn is_eighth_joinery(b: &Building, bx: &DetailBox) -> bool {
+        const EPS: f32 = 1e-3;
+        let face = b.face_x();
+        let out = b.side.outward() as f32;
+        let (lo, hi) = if out > 0.0 {
+            (face, face + EIGHTH)
+        } else {
+            (face - EIGHTH, face)
+        };
+        bx.material == block_id("dark_stone")
+            && (bx.size[0] - EIGHTH).abs() < 0.01 // proud by ⅛, not more
+            && bx.centre[0] - bx.size[0] * 0.5 >= lo - EPS
+            && bx.centre[0] + bx.size[0] * 0.5 <= hi + EPS
+    }
+
+    #[test]
+    fn every_front_window_wears_a_frame() {
+        // Rule 3 at street level: the openings the street sees are framed in
+        // ⅛-block joinery, not left as holes. A frame is two jambs, a sill
+        // and a head — the head left off under a porch roof, where the
+        // slab's own edge is the window's head.
+        let plan = town();
+        const EPS: f32 = 1e-3;
+        let mut framed = 0;
+        for b in &plan.buildings {
+            for (sill, z) in b.front_windows() {
+                let storey = (sill - TOWN_GROUND - 2) / 4;
+                let head = !(b.porch && storey == 0);
+                let members: Vec<&DetailBox> = plan
+                    .boxes
+                    .iter()
+                    .filter(|bx| {
+                        is_eighth_joinery(b, bx)
+                            && bx.centre[2] - bx.size[2] * 0.5 >= z as f32 - EIGHTH - EPS
+                            && bx.centre[2] + bx.size[2] * 0.5 <= z as f32 + 1.0 + EIGHTH + EPS
+                            && bx.centre[1] - bx.size[1] * 0.5 >= sill as f32 - EIGHTH - EPS
+                            && bx.centre[1] + bx.size[1] * 0.5 <= sill as f32 + 2.0 + EIGHTH + EPS
+                    })
+                    .collect();
+                assert!(
+                    !members.is_empty(),
+                    "{}'s window at z={sill}/{z} has no frame",
+                    b.name
+                );
+                // Two jambs: one either side of the glass, spanning it whole.
+                let jambs = members
+                    .iter()
+                    .filter(|bx| {
+                        bx.size[1] >= 2.0 - EPS
+                            && (bx.centre[2] + bx.size[2] * 0.5 <= z as f32 + EPS
+                                || bx.centre[2] - bx.size[2] * 0.5 >= z as f32 + 1.0 - EPS)
+                    })
+                    .count();
+                assert_eq!(jambs, 2, "{}'s window has {jambs} jambs", b.name);
+                // A sill under the glass.
+                assert!(
+                    members
+                        .iter()
+                        .any(|bx| bx.centre[1] + bx.size[1] * 0.5 <= sill as f32 + EPS),
+                    "{}'s window has no sill",
+                    b.name
+                );
+                // A head over the glass, unless the porch roof is it.
+                if head {
+                    assert!(
+                        members.iter().any(|bx| {
+                            bx.centre[1] - bx.size[1] * 0.5 >= sill as f32 + 2.0 - EPS
+                        }),
+                        "{}'s window has no head",
+                        b.name
+                    );
+                }
+                framed += 1;
+            }
+        }
+        assert!(framed >= 20, "only {framed} framed windows in the town");
+    }
+
+    #[test]
+    fn the_door_wears_a_frame() {
+        // The doorway reads as a cut in joinery: two ⅛-block jambs flanking
+        // the opening and a head over it, in the same dark stone as the
+        // window frames.
+        let plan = town();
+        const EPS: f32 = 1e-3;
+        for b in &plan.buildings {
+            let ground = (TOWN_GROUND + 1) as f32;
+            let top = ground + b.door_height as f32;
+            let half = b.door_width / 2;
+            let za = (b.door_z - half) as f32;
+            let zb = (b.door_z + half + 1) as f32;
+            let members: Vec<&DetailBox> = plan
+                .boxes
+                .iter()
+                .filter(|bx| {
+                    is_eighth_joinery(b, bx)
+                        && bx.centre[2] - bx.size[2] * 0.5 >= za - EIGHTH - EPS
+                        && bx.centre[2] + bx.size[2] * 0.5 <= zb + EIGHTH + EPS
+                        && bx.centre[1] - bx.size[1] * 0.5 >= ground - EPS
+                        && bx.centre[1] + bx.size[1] * 0.5 <= top + EIGHTH + EPS
+                })
+                .collect();
+            let jambs = members
+                .iter()
+                .filter(|bx| {
+                    bx.size[1] >= b.door_height as f32 - EPS
+                        && ((bx.centre[2] + bx.size[2] * 0.5 <= za + EPS)
+                            || (bx.centre[2] - bx.size[2] * 0.5 >= zb - EPS))
+                })
+                .count();
+            assert_eq!(jambs, 2, "{}'s door has {jambs} jambs", b.name);
+            assert!(
+                members
+                    .iter()
+                    .any(|bx| bx.centre[1] - bx.size[1] * 0.5 >= top - EPS),
+                "{}'s door has no head",
+                b.name
+            );
+        }
+    }
+
+    #[test]
+    fn the_false_front_wears_a_cornice_and_corbels() {
+        // Rule 3 again: the parapet's silhouette is not a rectangle. A
+        // ¼-block cornice runs along the top of every false front and a row
+        // of ¼-block corbels hangs under it — and the corbels overlap the
+        // band rather than meeting it face-to-face, because coplanar faces
+        // are the D40 trap.
+        let plan = town();
+        const EPS: f32 = 1e-3;
+        let trim = block_id("bleached_wood");
+        for b in &plan.buildings {
+            let face = b.face_x();
+            let out = b.side.outward() as f32;
+            let (lo, hi) = if out > 0.0 {
+                (face, face + QUARTER)
+            } else {
+                (face - QUARTER, face)
+            };
+            let top = (b.roof_y + b.parapet) as f32;
+            let proud = |bx: &DetailBox| {
+                bx.material == trim
+                    && (bx.size[0] - QUARTER).abs() < 0.01
+                    && bx.centre[0] - bx.size[0] * 0.5 >= lo - EPS
+                    && bx.centre[0] + bx.size[0] * 0.5 <= hi + EPS
+            };
+            // The band: the top ¼ of the false front, the width of it.
+            let band = plan
+                .boxes
+                .iter()
+                .filter(|bx| proud(bx))
+                .find(|bx| {
+                    (bx.size[1] - QUARTER).abs() < 0.01
+                        && (bx.centre[1] - bx.size[1] * 0.5 - (top - QUARTER)).abs() < EPS
+                        && (bx.centre[2] - bx.size[2] * 0.5 - b.z0 as f32).abs() < EPS
+                        && (bx.centre[2] + bx.size[2] * 0.5 - (b.z1 as f32 + 1.0)).abs() < EPS
+                })
+                .unwrap_or_else(|| panic!("{} has no cornice", b.name));
+            let _ = band;
+            // The corbels: ¼-cubes hanging from the band, their tops inside
+            // it — never meeting its underside face-to-face.
+            let corbels: Vec<&DetailBox> = plan
+                .boxes
+                .iter()
+                .filter(|bx| {
+                    proud(bx)
+                        && (bx.size[1] - QUARTER).abs() < 0.01
+                        && (bx.size[2] - QUARTER).abs() < 0.01
+                        && bx.centre[2] >= b.z0 as f32
+                        && bx.centre[2] <= b.z1 as f32 + 1.0
+                        && bx.centre[1] + bx.size[1] * 0.5 <= top - QUARTER + 0.06
+                        && bx.centre[1] + bx.size[1] * 0.5 >= top - QUARTER - 0.06
+                })
+                .collect();
+            assert!(
+                corbels.len() >= 3,
+                "{} has {} corbels",
+                b.name,
+                corbels.len()
+            );
+            for c in &corbels {
+                let ctop = c.centre[1] + c.size[1] * 0.5;
+                assert!(
+                    ctop > top - QUARTER + 0.01,
+                    "{}'s corbel meets the cornice face-to-face — a coplanar pair",
+                    b.name
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_towns_detail_stays_detail() {
+        // Rule 3's grammar is sub-block, and the mesher draws every box as
+        // six quads: a town that grew past a few hundred boxes would be
+        // trading the frame rate for the joinery. The bound is headroom
+        // over the current 362, not a target to hit.
+        let plan = town();
+        assert!(
+            plan.boxes.len() < 500,
+            "the town carries {} detail boxes",
+            plan.boxes.len()
         );
     }
 }

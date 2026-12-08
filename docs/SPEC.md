@@ -1328,6 +1328,81 @@ This spec is ready to be built when:
 
 Each decision is atomic: when, what, why, and what was rejected.
 
+(Numbering note: D81–D85 are claimed by the in-flight `feat/character-
+prototype` branch and are left open here for it.)
+
+**D86 — 2026-12-07 — The street-facing facades wear ⅛- and ¼-block
+joinery: framed windows, framed doors, and a cornice-and-corbel course on
+every false front (rule 3).**
+
+The graphics focus's gap list named architecture and scale hierarchy as the
+next unit, and the measured gap was not the town's furniture — the water
+tower, telegraph poles, barrels, crates, wagon and porch posts already
+stood — it was the facades themselves. Vision reads of the town's own proof
+frames described the windows as "sparse dark rectangles rather than detailed
+joinery" and the false fronts as "rudimentary, with little ornamentation,
+signage, trim", on a uniform one-metre grid. Reading 09's shopfronts have
+heavy window frames, stepped cornices and corbelled parapets, and the facade
+target (reading 10) is built from layered trim: cornice bands, corbel
+blocks, window surrounds with sills, dark frames around dark glass. A block
+face with a hole punched in it is the Minecraft read; rule 3 says the fix is
+sub-block carpentry.
+
+The town now wears that carpentry, all of it detail boxes (D36), none of it
+collision (the ground is the collision, D34 — trim is thinner than a block):
+
+- **Window frames**: every one of the 25 street-facing windows wears
+  ⅛-block (0.125) dark-stone jambs either side, a sill board below, and a
+  head above — except under a porch roof, where the slab's own edge is the
+  window's head and a lintel would be buried in the roof, fighting its
+  underside for the depth test (the D40 trap, at ⅛ scale). The side windows
+  stay plain: they face the next building or the country, and the
+  street-facing read is the measured gap.
+- **Door frames**: every doorway wears the same ⅛-block jambs and head, so
+  a door reads as a cut in joinery rather than a hole.
+- **Cornice and corbels**: every false front wears a ¼-block (0.25)
+  bleached-wood cornice band along its top and a row of ¼-block corbels
+  under it — 46 of them across the nine buildings. The corbels overlap the
+  band by twice a twentieth of a block so no two faces are ever coplanar:
+  the D40 trap, at ¼ scale, closed by construction.
+- **The sign keeps its place**: the sign board's height is now capped below
+  the corbel course, so no sign face ever meets a trim face face-to-face.
+
+Detail boxes went from **190 to 362**; blocks are unchanged at **4254** —
+the joinery is detail, not structure. Four new tests hold it: every framed
+window has exactly two jambs, a sill, and (where it owes one) a head, all
+⅛-block proud of the face; every door wears its frame; every false front
+wears a band and at least three corbels with their tops inside the band;
+and the town's detail stays under five hundred boxes, because the mesher
+draws every box as six quads and the frame rate pays for runaway joinery.
+
+What was rejected: framing the side windows (queued as a follow-up; they
+are not what the street sees); a new dark-wood material in the atlas
+(guardrail 1 — the atlas is byte-reproducible and CI-diffed, and dark stone
+is the darkest board on the lot, which is what the concept facades frame
+their glass with); raising the porch roof to clear a lintel (the porch test
+pins the roof at `TOWN_GROUND + 4`, and that height is the top of the first
+storey's wall — a design constant, not a number to nudge); sign brackets
+(the sign already projects; this unit is trim, not signage).
+
+Verified: **459** workspace tests green (4 new), clippy `-D warnings` clean,
+fmt clean, `asset-gen check` **136/0** (no texture change — this is
+world-gen), town proof re-shot: eight cameras, every one `"error": 0`. The
+close-range reads (`docs/proofs/closeup-undertaker-front.png`,
+`closeup-hotel-front.png`, `closeup-hotel-northbay.png`,
+`closeup-saloon-close.png`) confirm the frames, cornice, corbels and door
+frames read as attached joinery on the sunlit east row, with no coplanar
+stripes and no floating trim. The striping along building outlines that a
+vision read noticed is present in the pre-change frames too — a pre-existing
+artifact, not this unit's; and the "dark slab" a far read saw beside a
+porch building is the porch overhang itself, which the same read described
+in the pre-change frames and which a close-range shot of the exact spot
+clears. What is **not** verified: a human playtest pass; and the west row's
+trim in full sun — the sun is fixed in the west (D25), so the west row's
+fronts are always in their violet shade, where the trim reads as silhouette
+and shadow. That is the look the rulebook asks for, but it is read, not
+measured.
+
 **D80 — 2026-12-07 — The juniper follows the water: green grows beside the
 wash and nowhere on the open plain (W1).**
 

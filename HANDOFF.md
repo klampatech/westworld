@@ -3,6 +3,88 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+## 2026-12-07 — The facades wear their joinery: framed windows, framed
+## doors, and a cornice-and-corbel course on every false front (D86, rule 3)
+
+- **What landed.** The graphics gap list's next unit — architecture and
+  scale hierarchy — measured, not assumed. The town's furniture already
+  stood (water tower, telegraph poles, barrels, crates, wagon, porch posts);
+  the gap the vision reads of the proof frames kept naming was the facades:
+  "sparse dark rectangles rather than detailed joinery", "rudimentary,
+  with little ornamentation, signage, trim", on a uniform one-metre grid.
+  So the nine buildings now wear ⅛- and ¼-block carpentry, all of it detail
+  boxes (D36), none of it collision: every one of the 25 street-facing
+  windows has ⅛-block dark-stone jambs, a sill and a head (the head left
+  off under a porch roof, where the slab's edge *is* the head and a lintel
+  would be buried in it — the D40 trap at ⅛ scale); every doorway wears the
+  same jambs and head; every false front wears a ¼-block bleached cornice
+  band and a row of ¼-block corbels (46 across the nine), the corbels
+  overlapping the band by 0.05 so no two faces are ever coplanar; and the
+  sign board's height is capped below the corbel course. Detail boxes
+  190 → 362; blocks unchanged at 4254. Branch `feat/facade-joinery`, from
+  `main` with the western-layer-expansion docs (PR #15, D70–D78) merged in.
+
+- **How it was verified.** `cargo test --workspace` **459 passed, 0 failed**
+  (4 new: `every_front_window_wears_a_frame`, `the_door_wears_a_frame`,
+  `the_false_front_wears_a_cornice_and_corbels`, `the_towns_detail_stays_detail`);
+  clippy `-D warnings` clean; fmt clean; `asset-gen check` **136 checks,
+  0 failures** (unchanged — this is world-gen, not texture). `town.sh`
+  re-shot: **eight cameras, every one `"error": 0`**, both the town and the
+  `--no-town` control (the control re-reads "none — natural terrain only",
+  old and new alike). Close-range reads of the fresh frames
+  (`docs/proofs/closeup-undertaker-front.png` — the no-porch control, the
+  cleanest view — plus `closeup-hotel-front.png`,
+  `closeup-hotel-northbay.png`, `closeup-saloon-close.png`) confirm the
+  frames, cornice, corbels and door frames read as attached joinery, with no
+  coplanar stripes and no floating trim.
+
+- **What the reads still show, and what is NOT this unit.** Two things a
+  vision read flagged, both investigated: (1) bright/dark striping along
+  building outlines — present in the **pre-change** frames too
+  (`/tmp/town-street-old.png` re-read), so a pre-existing artifact, not
+  introduced here; (2) a "dark slab" beside a porch building at distance —
+  the porch overhang itself: the same read described "a large dark
+  structural edge or porch overhang" in the pre-change frames, and a
+  close-range shot of the exact spot (`closeup-hotel-northbay.png`) clears
+  it — posts and framing read coherent, nothing broken or floating. Neither
+  is fixed here; both are candidates for the lighting/weathering units.
+  **Not verified:** a human playtest pass (Kyle's); the west row's trim in
+  full sun — the sun is fixed in the west (D25), so the west row's fronts
+  are always in violet shade, where the joinery reads as silhouette and
+  shadow. That is the look, but it is read, not measured.
+
+- **Art state carried forward.** `asset-gen check`: 136 checks, 0 failures.
+  The render still breaks **rule 5 (weathering)** — every surface is still
+  pristine: no sag, no fade, no rust-bleed, no worn paths; and **rule 4**
+  is only half-closed — the sun and violet shadows are in, the striping
+  artifact above is not, and the far end of the street's gold haze is the
+  atmosphere unit's, not this one's. Rule 3 is materially closer: the
+  facades now carry sub-block grammar, though the town is still one block
+  scale overall (the ¼/⅛ detail is trim on 1m walls, not a third voxel
+  size). Rule 1 and rule 2 hold (0.00% green on untended ground; the atlas
+  is hand-painted, byte-reproducible).
+
+- **Deliberately not done.** Side-window frames (they face the next
+  building or the country — queued, not skipped by accident); a dark-wood
+  atlas material (guardrail 1: the atlas is byte-reproducible and CI-diffed;
+  dark stone is the darkest board on the lot); raising the porch roof (the
+  porch test pins it at `TOWN_GROUND + 4`, the top of the first storey's
+  wall — a design constant); sign brackets (this unit is trim, not
+  signage). No D-number taken beyond D86: D81–D85 are the other session's
+  (`feat/character-prototype`), and the log carries a numbering note leaving
+  them open.
+
+- **ONE next task.** The next graphics gap: **weathering (rule 5)** — every
+  surface aged: boards sag, paint fades, metal rust-bleeds, the ground worn
+  into paths by hooves and boots — weathering as **geometry** wherever it
+  can be (a sign that has fallen, a roof that has been patched), stamped
+  from the world's seed so the same world weathers the same way every time
+  the server starts. It is the last of the five texture rules still fully
+  open, and it is what turns "clean joinery" into "a town that has lived".
+  Before writing anything, confirm the herdr `westworld` loop is stopped —
+  two agents in one working tree have destroyed each other's work here; the
+  showcase servers (8130, 8371) are Kyle's and stay.
+
 ## 2026-12-07 — The craft proof walks no more: it asks the server where to
 ## stand, and the wash-side juniper is finally seen (D80, W1)
 
