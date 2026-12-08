@@ -1328,9 +1328,6 @@ This spec is ready to be built when:
 
 Each decision is atomic: when, what, why, and what was rejected.
 
-(Numbering note: D81–D85 are claimed by the in-flight `feat/character-
-prototype` branch and are left open here for it.)
-
 **D86 — 2026-12-07 — The street-facing facades wear ⅛- and ¼-block
 joinery: framed windows, framed doors, and a cornice-and-corbel course on
 every false front (rule 3).**
@@ -1719,6 +1716,184 @@ painting by hand at volume (the volume is the problem, not the craft); a mock
 as the implementation (a PNG cannot be tested, diffed or resized, and the
 game is 3D in a browser at any resolution); letting a mock's colours bypass
 the palette (the rulebook is the point).
+
+**D81 — 2026-12-07 — The character treatment is three rendered candidates,
+measured; the render decides, and the choice between them is a human's.**
+
+Concept render 07 asked explicitly for "NOT a square-headed Minecraft
+character" and got one anyway — the model does not obey a negative about the
+thing it does best. So the treatment cannot be argued about; it has to be
+**rendered**. Three candidates, one scene, one camera, one sun: **(A)** a
+voxelised minifig (cubes only, Minecraft's own 1:4 head-to-silhouette),
+**(B)** a non-voxel rigged figure (human 1:7.5, smooth surfaces, a skinned
+glTF), **(C)** a stylised low-poly figure (natural 1:6.7, faceted,
+simplified). The number that decides is the **head-to-silhouette ratio**,
+read off the render's own geometry rather than off an impression: **A
+0.227, B 0.123, C 0.138**. The spread is the point — a tenth of a ratio is
+the distance between a person and a toy.
+
+The pipeline matters as much as the picture. `tools/props/character-prototype.py`
+builds all three **from source** and renders them headless and reproducibly
+anywhere Blender runs — which is the script the asset pipeline's first real
+script is supposed to be (D76), and it proves **D21's requirement 2** rather
+than asserting it: the script remeshes the rigged figure to blocks (176
+verts, 364 tris at a 0.06 m voxel) and exports that as glTF, so a non-voxel
+treatment is demonstrably consumable by the voxel pipeline.
+
+What this settles: the minifig is **out**, on evidence — its own ratio is
+0.227 and the concept render already proved the model will not hand back a
+non-minifig when asked. What it does **not** settle: which of B and C the
+country wants. That is a human's call, and the three renders are the
+instrument of it.
+
+**Settled on 2026-12-07: C, with B's rig — see D85.** And this entry's
+claim that B is "a non-voxel rigged figure … a skinned glTF" was **wrong
+about the rig**: the armature existed and the glTF exported it, but every
+vertex sat in one vertex group called `"rig"`, and Blender maps groups to
+bones **by name** — so nothing was ever skinned to anything. The pose test
+in D85 is what found it, and it would have found it for B too.
+
+The lesson the first pass taught, recorded in the script so it is not
+relearned: **the render is the instrument, so the render has to be right.**
+Three things were wrong. Blender's cone puts `radius1` at the **bottom**, so
+every limb was tapered backwards (thick at the knee, thin at the hip) and
+read as a sausage. Abutting body parts left two coincident rings that
+z-fought into a dark seam down the chest. And `matrix_world` is stale until a
+depsgraph update — which had made the first measurement itself wrong (0.229
+reported for a figure whose ratio is 0.227 by construction). **A decision
+read off a stale number is not a decision.**
+
+**D82 — 2026-12-07 — The type system: the sign painter, the letterpress, and
+the workman's readout.**
+
+The client draws **no text on the canvas** — every glyph in the game is DOM
+(`#title`, `#inventory`, `#note`, `#hotbar`, `#craftbar`, `#status`,
+`#debug`) — so a typeface is a webfont and nothing else. That makes the type
+decision cheap to make and cheap to change, which is worth knowing before
+committing to it.
+
+Three faces, three jobs, and the job is what picks the face:
+
+- **Rye** (OFL) — the **sign painter's** face: the title screen and painted
+  signage. A wood-type western display. It **ships now**, as a 22 KB
+  Latin-only subset woff2 inlined as a data URI: the server serves assets by
+  *explicit route* (`/atlas.png`, `/models/horse.json`, …), so a font file
+  would mean a new route and a new handler for one file, and one file is not
+  worth a route.
+- **IM Fell English** and **IM Fell English SC** (OFL) — the **letterpress**:
+  the postings on the board, deeds, newspapers, wanted posters. A
+  seventeenth-century English type revival, which is what an 1870s broadside
+  actually is. It ships **with the surfaces that use it** (Phase 1c's board),
+  not before — a font with no home is dead weight, and the title screen is
+  the only surface with a home today.
+- **The HUD stays monospace.** A readout is not a document. The hotbar, the
+  status line and the debug panel are a workman's tool and they keep the
+  workman's face.
+
+Rejected: Minecraft's own font (not ours, and not OFL); one face for
+everything (the sign painter and the letterpress are different trades, and
+no single face is both a painted sign and a printed notice); a CDN font (the
+game runs offline, and a runtime third-party fetch is a dependency the
+country does not owe anyone). The specimen is
+`concept-art/characters/type-specimen.png` — a **render**, per D78's rule:
+the specimen is the reference and the shipped screen is built from the spec.
+
+**D83 — 2026-12-07 — The client joins last: it is on the server's books a
+frame before it first speaks.**
+
+The server forgets a client that has said nothing for five seconds (D43). The
+client used to **join first** and then load its five models and decode every
+sound before its first frame — a silence of exactly the wrong length. On a
+loaded machine that silence outlasts the server's memory of the client: the
+server prunes it, the session goes with it, and the first request the client
+makes afterwards comes back **400** — *"a client that never joined cannot
+move a player"*, which is true, and is the whole bug. The browser counts that
+4xx as a console error, and the audio proof's "no console errors" check turns
+CI red.
+
+The fix is one sentence of ordering: **the join is the last thing the boot
+does**, so the client registers with the server a frame before it first speaks
+and the five seconds of silence never happen. It is also the honest answer to
+"what does a client that is still booting look like to the server?" — nothing
+yet, which is exactly right.
+
+Measured, not argued: with one model delayed by 6.5 s, the old client answers
+`/survival`, `/edits` and `/input` with 400; the new client answers none —
+and none with a 12.8 s boot either. The client's first frame no longer races
+its own registration.
+
+What surfaced it: the inlined Rye subset (D82) made the page 30 KB bigger and
+pushed CI's boot past the five seconds. **It did not cause the bug; it walked
+into it.** The race was there for any client that ever boots slowly, and it
+would have found the next person who added a byte to the page.
+
+**D84 — 2026-12-07 — A refusal the proof asked for is a measurement, not a
+defect: every proof counts the same console errors.**
+
+The browser logs every 4xx the page receives as a console error, so a proof
+that *asks* for a refusal — the mount that is retried until the body reaches
+the rails, the drink that must be refused away from water — collects console
+errors by design. Three proofs already said so: `climate.py`, `hunt.py` and
+`survival.py` all read *"the proof asks for refusals: the browser logs every
+400 the server sends as a console error, and those are the measurements, not
+defects. Anything else is."* Two did not: **`audio.py` and `horse.py`**,
+which counted the 400s as faults — and so failed whenever a refusal
+happened, which is whenever the proof had to try more than once.
+
+That is not a proof that is too strict. It is a proof that contradicted the
+repo's own convention, three times written down, and it made CI red for
+reasons that had nothing to do with the work under test. Both now exempt the
+400 and count everything else, which is the convention the repo had already
+settled.
+
+Measured, not assumed: the audio proof was run eight times, four against the
+client before D83 and four against it after, and it failed **three of the
+old four and one of the new four** — the same flake either side of the
+change. The console error it collected was a single line the browser writes
+for a 400, with no URL in it; the proof's own console handler now names the
+refusals it asked for and counts the rest.
+
+**D85 — 2026-12-07 — The cast is C: faceted, low-poly, and rigged like B.**
+
+Kyle's call, on the evidence D81 put in front of him: **C**, the stylised
+low-poly figure — with **B's rig on it**. C won on the world it has to stand
+in: in a voxel country a smooth-skinned human reads as a foreign object
+pasted in, while facets read as a choice. B's rig came with it because a
+cast that cannot be animated is a cast of statues, and the townsman's daily
+schedule is already a thing the server owns.
+
+So the treatment is: **faceted, head/height 0.138 (1:7.2), 1328 triangles,
+skinned.** One armature — the same bones, the same skinned glTF — and the
+proof that it is a rig rather than the bones of a rig is a **pose test**:
+the bones are turned and the mesh is measured on the **evaluated** (deformed)
+vertices. The left arm travels **0.131 m** and the figure **0.148 m**, and
+the rendered pose shows the arm out and bent and the knee breaking forward
+with nothing torn at any joint. A rig that exists but does not move the mesh
+fails the proof; it does not pass it.
+
+**And the pose test found four bugs, none of which a screenshot would have
+caught.** Every vertex sat in one vertex group called `"rig"` — Blender maps
+groups to bones **by name**, so nothing was ever skinned. The skinning judged
+each vertex by its **object-local** coordinate against **world-space** bones,
+so the whole body was weighted to the bone at the origin. One bone per vertex
+pins a joint to one side of it, and the elbow tore open when the arm bent.
+And the test itself measured the **right** arm while posing the **left** bone.
+**D81's claim that B was "a skinned glTF" was wrong**, and this is what found
+it: the armature was exported, the bones were there, and the mesh had never
+moved.
+
+Two more facts the render settled. The figure still **remeshes to blocks** —
+164 verts, 340 tris at a 0.06 m voxel — because the armature is dropped
+before the remesh: the voxel figure is a static mesh by definition. And the
+numbers are **reproducible across Blender versions**: 4.3.2 on the build box
+and 5.3.0 on the MacBook's authoring machine give the same ratios, the same
+triangle counts and the same travel to the millimetre.
+
+What this settles: the treatment for the whole cast — the townsman, the
+riders, the drifters — and the proportion rule the rest of the country
+follows. What it does **not** settle: the face. These figures have no
+faces, and the cast's faces are a later question; the rig makes them
+answerable.
 
 **D69 — 2026-12-07 — A sunlit face is filled with the dust's warmth, not
 carried toward the shade: the cast shadow has its own channel, and the

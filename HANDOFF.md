@@ -70,9 +70,10 @@ where the build actually is.
   dark stone is the darkest board on the lot); raising the porch roof (the
   porch test pins it at `TOWN_GROUND + 4`, the top of the first storey's
   wall — a design constant); sign brackets (this unit is trim, not
-  signage). No D-number taken beyond D86: D81–D85 are the other session's
-  (`feat/character-prototype`), and the log carries a numbering note leaving
-  them open.
+  signage). The only number taken here is **D86**; D81–D85 (the character
+  treatment) merged from `feat/character-prototype` in the same batch as this
+  facade work, and D70–D78 (the western-layer scope) merged from
+  `feat/western-layer-expansion`, so the next free decision number is **D87**.
 
 - **ONE next task.** The next graphics gap: **weathering (rule 5)** — every
   surface aged: boards sag, paint fades, metal rust-bleeds, the ground worn
@@ -85,6 +86,196 @@ where the build actually is.
   two agents in one working tree have destroyed each other's work here; the
   showcase servers (8130, 8371) are Kyle's and stay.
 
+## 2026-12-07 — The cast is C, and the rig is a rig at last (D85)
+
+- **What landed.** Kyle chose **C** — the faceted low-poly figure — with
+  **B's rig on it**. So `tools/props/character-prototype.py` now builds C,
+  skins it to the same armature, exports `character-C-lowpoly.glb` (skinned)
+  and `character-C-lowpoly-blocks.glb` (remeshed to cubes), and **poses**
+  it: `character-C-lowpoly-posed.png` is the rig, actually turned.
+
+- **The pose test is the point.** A rig that exists is not a rig. The test
+  turns the bones and measures the **evaluated** (deformed) mesh: the left
+  arm travels **0.131 m** and the figure **0.148 m**. It found **four**
+  bugs a screenshot never would have:
+  1. every vertex sat in one group called `"rig"` — Blender maps groups to
+     bones **by name**, so nothing was skinned at all;
+  2. the skinning judged each vertex by its **object-local** coordinate
+     against **world-space** bones, which weighted the whole body to the
+     bone at the origin;
+  3. one bone per vertex tore the elbow open when the arm bent (now
+     blended across the two nearest bones);
+  4. the test itself measured the **right** arm while posing the **left**
+     bone.
+
+  **D81's claim that B was "a skinned glTF" was wrong.** The armature
+  exported, the bones were there, and the mesh had never moved.
+
+- **Two boxes, the same numbers.** Blender **4.3.2 on the build box** and
+  **5.3.0 on Kyle's MacBook** produce identical ratios, triangle counts and
+  travel to the millimetre — so the harness can iterate on m5 while the
+  shipped asset is authored on the MacBook. **The MacBook's output is what
+  is committed.**
+
+- **A setup trap worth knowing.** Blender on Debian runs its scripts under
+  the `python3` on `PATH`, and the glTF exporter needs numpy — without it
+  the run dies **at the export, after the render has already been spent**.
+  Fix: `sudo apt-get install -y python3-numpy`. It is in the art runbook
+  now, with the four rig traps.
+
+## 2026-12-07 — Two proofs were counting the refusals they asked for as
+## faults, and the client was booting itself into a 400 (D83–D84)
+
+- **What landed.** Two fixes, both measured rather than argued.
+  **D83**: the client now **joins last** — the join is the last thing the
+  boot does, so the client is on the server's books a frame before it first
+  speaks. Before, it joined first and then went silent through the atlas
+  decode, five models and every sound: longer than the server's five-second
+  memory of a client (D43), so the server pruned it and every request
+  afterwards came back 400.
+  **D84**: `tools/proofs/audio.py` and `tools/proofs/horse.py` now count
+  console errors the way `climate.py`, `hunt.py` and `survival.py` already
+  did — **a refusal the proof asked for is a measurement, not a defect**.
+
+- **How it was verified.** The boot race was reproduced on purpose: with one
+  model delayed by 6.5 s, the old client answers `/survival`, `/edits` and
+  `/input` with 400; the new client answers none, and none with a 12.8 s
+  boot either. The proof flake was A/B'd eight times — four runs against the
+  old client and four against the new — and the audio proof failed **three
+  of the old four and one of the new four**. Same flake either side of the
+  change: it was the proof, not the client.
+
+- **Three proofs are load-flaky on a busy machine, and it is not this
+  branch's doing.** Measured, by running each four times against the client
+  before D83 and four times against the client after: **`craft.py`**
+  ("the walk found no hardpan within 96 blocks of the spawn") and
+  **`survival.py`** ("the sprint gate let the bar rise") each fail **on
+  either client**, in different rounds. The craft walk is the chunk
+  streamer racing a teleport on a loaded box — the proof's own docstring
+  says so — and the sprint gate is the same kind of race. **The build
+  agent should know this before chasing either one**: a red proof on a busy
+  machine is not necessarily a regression. The fix belongs to the proofs
+  (wait for the thing, do not assume it) or to the client's streamer.
+
+- **What it settles, and what it does not.** It settles that the client must
+  register with the server immediately before it first speaks, and that a
+  proof's console-error budget is about *unexpected* errors. It does **not**
+  settle the other half of the same problem: a client whose **tab is
+  hidden** stops polling, and five seconds later the server forgets it too.
+  That is a server-side question — D43's five-second memory — and it belongs
+  to whoever owns D43, which is the build agent, not this branch.
+
+## 2026-12-07 — The client joins last, so a client that is still booting is not
+## forgotten by the server (D83)
+
+- **What landed.** One sentence of ordering in
+  `crates/westworld-client/src/app.rs`: **the join is now the last thing the
+  boot does.** The server forgets a client that has said nothing for five
+  seconds (D43); the client used to join **first** and then load its five
+  models and decode every sound before its first frame, so on a loaded
+  machine it went silent for longer than the server's memory of it. The
+  server pruned it, the session went with it, and every request afterwards
+  came back **400** — *"a client that never joined cannot move a player"*,
+  which is true, and is the whole bug. The browser counts that 4xx as a
+  console error, and the audio proof's "no console errors" check turns CI
+  red.
+
+- **How it was verified.** Reproduced, not guessed. With one model delayed
+  by 6.5 s, the old client answers `/survival`, `/edits` and `/input` with
+  400; the new client answers none — and none with a 12.8 s boot either. The
+  trace that found it is in the scratch (`/tmp/trace.py`,
+  `/tmp/repro_forgotten.py`), not shipped, because the proof that belongs in
+  the repo is the CI proof that now runs this code.
+
+- **What surfaced it, and what did not.** The inlined Rye subset (D82) made
+  the page 30 KB bigger and pushed CI's boot past those five seconds. **It
+  did not cause the bug; it walked into it.** The race was there for any
+  client that ever boots slowly, and it would have found the next person who
+  added a byte to the page.
+
+- **This branch now contains a `.rs` file.** The D81–D82 entry below says the
+  diff contains no `.rs` file and that "the build, the test suite and clippy
+  cannot be affected by it". That was true of that diff and is **not** true
+  of this one: this diff changes the client's boot order, so the Rust tests
+  and the whole proof suite **are** the test run for it.
+
+- **What it settles, and what it does not.** It settles that the client must
+  register with the server **immediately before it first speaks**. It does
+  **not** settle the other half of the same problem: a client whose **tab is
+  hidden** stops polling, and five seconds later the server forgets it too.
+  That is a server-side question — D43's five-second memory — and it belongs
+  to whoever owns D43, which is the build agent, not this branch.
+
+## 2026-12-07 — The character treatment, measured and rendered; and a type
+## system with a sign painter, a letterpress and a workman's readout (D81–D82)
+
+- **What landed.** Two decisions (**D81**, **D82** — the next free D-number
+  is now **D83**) and the first real script of the 3D asset pipeline.
+  **`tools/props/character-prototype.py`** builds three character candidates
+  **from source** and renders them headless and reproducibly:
+  **A** a voxelised minifig (cubes only), **B** a non-voxel rigged figure
+  (skinned glTF), **C** a stylised low-poly figure. It also **proves D21's
+  requirement 2** rather than asserting it — the rigged figure is remeshed
+  to **blocks** (176 verts, 364 tris at a 0.06 m voxel) and exported as
+  glTF, so a non-voxel treatment is demonstrably consumable by the voxel
+  pipeline. Four renders are in `concept-art/characters/`: the three
+  candidates, a side-by-side comparison sheet, and the type specimen. On the
+  type side, `assets/web/index.html` now embeds **Rye** (the sign painter's
+  face) as a 22 KB Latin-only subset woff2 inlined as a data URI, and sets
+  it on the title screen and the section headings.
+
+- **How it was verified.** The three figures were rendered on the MacBook
+  with Blender 5.3.0 in `--background --factory-startup` mode and **looked
+  at**, not just produced: three passes were needed before the renders were
+  fit to judge. The measurements the decision rests on are **printed by the
+  script** from the geometry it just built — head-to-silhouette ratio **A
+  0.227, B 0.123, C 0.138** — and they are reproducible by re-running the
+  script, which is the point of a script rather than a screenshot. Three
+  defects were found by looking and fixed in the script, each recorded there
+  so it is not relearned: **Blender's cone puts `radius1` at the BOTTOM**,
+  so every limb was tapered backwards and read as a sausage; abutting body
+  parts left coincident rings that z-fought into a dark seam down the chest;
+  and **`matrix_world` is stale until a depsgraph update**, which had made
+  the first measurement itself wrong. `cargo fmt --all -- --check` is
+  **clean**; the diff contains **no `.rs` file** — one Python script, one
+  HTML file, the renders and the documentation — so the build, the test
+  suite and clippy cannot be affected by it, and this branch's CI run is
+  the test run.
+
+- **What it settles, and what it does not.** The **minifig is out**, on
+  evidence: its ratio is 0.227 and concept render 07 already proved the
+  image model will not hand back a non-minifig when asked. Which of **B** and
+  **C** the country wants is **not** settled here — that is Kyle's call, and
+  the three renders are the instrument of it. `_AWAITING_KYLE_`: which
+  treatment (B or C) becomes the shipped character, and therefore which of
+  the two pipelines the rest of the cast follows.
+
+- **What is still open.** The **score** is not done: the MiniMax Music API
+  was retired for non-paying accounts (HTTP 410, "no longer available to
+  new users", 2026-08-20), so the open-source route is being used instead
+  — `facebook/musicgen-small` on m5's CPU, in
+  `~/.hermes/scripts/westworld-score.sh`. The install chain is the hard
+  part: `audiocraft` pins `torchaudio<2.1.2`, which predates Python 3.13
+  wheels, so the pin is a resolver complaint rather than a runtime one and
+  the missing pieces are installed individually. **PR #15** (the D70–D78
+  scope expansion) is still green and still waiting on the W2 merge order;
+  this branch stacks on it.
+
+- **A note on the numbering, and on the merge order.** These two decisions
+  were first written as **D79** and **D80**, and are now **D81** and
+  **D82**. The build agent merged its own **D79** (the tilted strata) into
+  `main` while this branch was open, and its concurrent green-water work
+  claims **D80** — two agents writing one decision log at once, so the
+  numbers had to move. The rule that made this cheap: a decision's number
+  belongs to the **merged** log, and the branch that renumbers is the
+  branch that is still open. Both branches were also rebased onto the new
+  `main` and their doc conflicts resolved by hand — the agent's decisions
+  and mine both stand. **Merge order: #15 first, then #16**, and #16's base
+  retargets to `main` when #15 lands. One pre-existing defect noticed on
+  the way: **`main` has two decisions numbered D44** (the "neither side
+  simulates a body it cannot stand on" decision, and "the client's first
+  slice") — a duplicate that predates this branch and is left alone here
+  rather than renumbered under a live agent.
 ## 2026-12-07 — The craft proof walks no more: it asks the server where to
 ## stand, and the wash-side juniper is finally seen (D80, W1)
 

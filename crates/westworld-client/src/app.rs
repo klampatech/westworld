@@ -199,7 +199,39 @@ async fn boot(canvas: HtmlCanvasElement, _canvas_id: &str) -> Result<(), JsValue
     // make of it, and the server decides (D60).
     let crafts = fetch_text("/crafts").await?;
 
-    // Join: the server says who this client is and where it stands.
+    // The join happens LAST, below: after the models and the sounds are in
+    // hand, not before them (D83). A client the server has seen but that
+    // has then gone quiet for five seconds is forgotten (D43), and the
+    // silence between an early join and the first frame is exactly that
+    // long — five models and every sound take longer to load and decode
+    // than the server's memory of a client.
+
+    let renderer =
+        WebGl2Renderer::new(&canvas, &pixels, info.width as usize, info.height as usize)?;
+
+    // The generated character models (D18, D24). The client poses and draws
+    // them; it decides nothing about what a horse looks like.
+    let horse_model: Model = serde_json::from_str(&fetch_text("/models/horse.json").await?)
+        .map_err(|e| JsValue::from_str(&format!("the horse model is not JSON: {e}")))?;
+    let rider_model: Model = serde_json::from_str(&fetch_text("/models/rider.json").await?)
+        .map_err(|e| JsValue::from_str(&format!("the rider model is not JSON: {e}")))?;
+    let townsman_model: Model =
+        serde_json::from_str(&fetch_text("/models/townsman.json").await?)
+            .map_err(|e| JsValue::from_str(&format!("the townsman model is not JSON: {e}")))?;
+    let player_model: Model = serde_json::from_str(&fetch_text("/models/player.json").await?)
+        .map_err(|e| JsValue::from_str(&format!("the player model is not JSON: {e}")))?;
+    let animal_model: Model = serde_json::from_str(&fetch_text("/models/animal.json").await?)
+        .map_err(|e| JsValue::from_str(&format!("the animal model is not JSON: {e}")))?;
+
+    // The sounds. They are fetched and decoded before the first frame, so a
+    // game that starts silently because a file 404'd says so instead.
+    let audio = Audio::new()?;
+    audio.load().await?;
+    let audio = Rc::new(audio);
+
+    // Join: the server says who this client is and where it stands. This is
+    // the last thing the boot does, so the client is on the server's books
+    // a frame before it first speaks (D83).
     let joined = post_json("/join", "{}").await?;
     let joined = match joined {
         Ok(bytes) => bytes,
@@ -225,29 +257,6 @@ async fn boot(canvas: HtmlCanvasElement, _canvas_id: &str) -> Result<(), JsValue
         position[1].as_f64().unwrap_or(0.0) as f32,
         position[2].as_f64().unwrap_or(0.0) as f32,
     ];
-
-    let renderer =
-        WebGl2Renderer::new(&canvas, &pixels, info.width as usize, info.height as usize)?;
-
-    // The generated character models (D18, D24). The client poses and draws
-    // them; it decides nothing about what a horse looks like.
-    let horse_model: Model = serde_json::from_str(&fetch_text("/models/horse.json").await?)
-        .map_err(|e| JsValue::from_str(&format!("the horse model is not JSON: {e}")))?;
-    let rider_model: Model = serde_json::from_str(&fetch_text("/models/rider.json").await?)
-        .map_err(|e| JsValue::from_str(&format!("the rider model is not JSON: {e}")))?;
-    let townsman_model: Model =
-        serde_json::from_str(&fetch_text("/models/townsman.json").await?)
-            .map_err(|e| JsValue::from_str(&format!("the townsman model is not JSON: {e}")))?;
-    let player_model: Model = serde_json::from_str(&fetch_text("/models/player.json").await?)
-        .map_err(|e| JsValue::from_str(&format!("the player model is not JSON: {e}")))?;
-    let animal_model: Model = serde_json::from_str(&fetch_text("/models/animal.json").await?)
-        .map_err(|e| JsValue::from_str(&format!("the animal model is not JSON: {e}")))?;
-
-    // The sounds. They are fetched and decoded before the first frame, so a
-    // game that starts silently because a file 404'd says so instead.
-    let audio = Audio::new()?;
-    audio.load().await?;
-    let audio = Rc::new(audio);
 
     let mut game = Game::new(manifest);
     game.set_models(horse_model, rider_model);
