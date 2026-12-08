@@ -3,6 +3,93 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+## 2026-12-08 — The shadow plum is the concept's own measurement: the palette's
+## shade moves from the bluer `#4a3357` approximation to reading 09's measured
+## `#4f324f`, and the backlit street stops reading cool (D92, the lighting
+## unit's hue half)
+
+- **What landed.** The gap the graphics focus's top item named — lighting and
+  shadows, measured first, not eyeballed. Reading 09's own palette report
+  measures its shadow population at **`#4f324f`** (79/50/79, red level with
+  blue, a 16.46% share) and D66's direct measurement `#4B314E` (75/49/78)
+  agrees; the client palette's shade **`#4a3357`** (74/51/87) carries blue
+  **13 units above red** — bluer than any measurement of the concept's
+  shadows, and D66's log had called the two "almost exactly" the same. At
+  the dark levels a shadow lives at, that difference is the whole hue: the
+  shader's shadow branch on a warm surface reads blue above red at every sky
+  level with the old shade, and the backlit town street's median pixel
+  measured **67/43/62 — cool** against the concept's 100% warm read. The fix
+  is one palette entry: `Palette::at`'s shade becomes `#4f324f`. Both backends
+  take it from the palette (WebGL2 via the `u_shade` uniform, software via
+  `shade()`), so neither can drift, and `tools/asset-gen`'s preview carries
+  the same constant. The atlas is untouched — the hex was never in the
+  texture palette. Two tests pin it: the approved-palette test moves to the
+  new hex, and
+  `the_shadow_plum_is_the_concepts_own_not_a_bluer_approximation` measures
+  red against blue on the shade and on a shadowed warm surface. Branch
+  `feat/shadow-plum` from `main` at D91. The only D-number taken is **D92** —
+  checked against `origin/main` (ends D91) and every remote branch; the next
+  free number is **D93**.
+
+- **How it was verified.** `cargo test --workspace` **470 passed, 0 failed**
+  (469 before, +1 for the new pin); clippy `-D warnings` clean; `cargo fmt
+  --check` clean; `asset-gen check` **136 checks, 0 failures**; `asset-gen
+  models` regenerated with every model byte-identical (this is the render
+  channel, not the paint). The wasm was rebuilt (`tools/build-wasm.sh`) and
+  `town.sh` re-shot on it: the street's warm-pixel share (red above blue)
+  went **62% → 100%** and its median pixel flipped from cool (r−b −5) to
+  warm (+7). The north-end view now matches reading 09's hue distribution
+  almost exactly — **warm 86% against the concept's 83%, plum 1% against
+  11%, dark 19% against 29%**. `daynight.sh` green (midnight 82/69/49 under
+  noon 159/138/98, no failures) and `climate.sh` green. The terrain preview
+  regenerated with the same plum and reads as before: long violet shadows,
+  warm country, no black. The pixel numbers are Pillow measurements of the
+  committed PNGs, not a summary of the vision read.
+
+- **What is NOT verified.** A human playtest (Kyle's). **The backlit street
+  still reads dusky** — the vision read of the re-shot frame still says
+  "dusk-purple town, not a bright warm desert town," and the pixels say why:
+  **63% of the frame is dark and 47% dark-plum, against the concept's 29%
+  and 6%.** The shadow *hue* is the concept's now; its *coverage* is not.
+  The mesher carries **turned-away faces** to the same plum as **cast
+  shadows**, and reading 09 does not — it keeps shaded *faces* warm-dark
+  ("deep reddish-brown and dark chocolate") and reserves the plum for cast
+  shadows on the ground. That split is unmeasured and unbuilt; it is the
+  next lighting unit's number. The **facade striping artifact** is still
+  there (the vision read confirms it on the sunlit left facade) — pre-
+  existing, the lighting unit's, and not this unit's. The other proofs were
+  not re-run locally (the load flake D88/D89 named); CI runs all sixteen on
+  the PR.
+
+- **Deliberately not done.** **Raising the shadow's brightness or ambient
+  floor** — the concept's own shadow floor is dark (reading 09's p5 measures
+  54/15/20, its darkest tenth 47/17/18); the gap was hue, and brightening
+  the shadow moves away from the concept. **Splitting the carry between cast
+  shadows and turned-away faces** — its own unit, its own measurement; the
+  mesher's channels would first have to say which state a corner is in.
+  **Moving the sun or its reach** — rule 4 asks for one low sun and long
+  shadows; the street's coverage is a consequence of the geometry under that
+  sun. **Touching the atlas, the texture palette, or the UI's panel colours**
+  — this is the scene's light; the runbook's UI mock palette is a separate
+  contract.
+
+- **Art state carried forward.** `asset-gen check`: 136 checks, 0 failures.
+  Rule 4's atmosphere half is closed (D88, D89); its shadow half is now the
+  concept's measured plum (D92) but still over-covers the backlit street —
+  the cast/turned split is open, and the facade striping artifact is open.
+  Rules 1 and 2 hold. Rules 3 and 5 hold from D86/D87. The cast: standing
+  figures (D90) and rider (D91) wear the treatment; the face stays open.
+
+- **ONE next task.** The **shadow split** — the lighting unit's coverage half:
+  reading 09 keeps two shadow populations (shaded faces warm-dark, cast
+  shadows on the ground plum), and the mesher carries both to the same plum.
+  Measure what the mesher's per-corner channels already distinguish, split
+  the carry so a turned-away face darkens warm and a cast shadow carries to
+  the plum, and re-measure the backlit street's dark-plum share against the
+  concept's 6%. The facade striping artifact follows in the same unit if the
+  split lands cleanly. Before writing anything, confirm the herdr `westworld`
+  loop is stopped; the showcase servers (8130, 8371) are Kyle's and stay.
+
 ## 2026-12-08 — The rider wears the cast's treatment: the seated figure is
 ## rebuilt out of C, and the proof finally has a picture of a rider (D91,
 ## the cast's second unit)

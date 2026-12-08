@@ -556,7 +556,8 @@ or by a test, so it cannot silently rot:
   would have made the streamed world a cliff down every border.
 - **The rendering matches the approved palette, and it was measured.** The
   sky in the browser reads **exactly `#6fa8a7`**, the palette's teal; the
-  shade pulls toward the palette's violet `#4a3357`; the sunlit rock
+  shade pulls toward the palette's violet (D92 moved it to the concept's own
+  measured plum `#4f324f`, blue level with red); the sunlit rock
   measures within 58 RGB units of the palette's canyon red `#b5502b` —
   inside the same tolerance the concept renders were accepted at.
 - **The atlas grid has empty cells, and that is a trap.** 21 materials × 4
@@ -1342,6 +1343,73 @@ This spec is ready to be built when:
 ## 12. Decisions log
 
 Each decision is atomic: when, what, why, and what was rejected.
+
+**D92 — 2026-12-08 — The shadow plum is the concept's own measurement, not a
+ bluer approximation: the palette's shade moves from `#4a3357` to `#4f324f`,
+ and the backlit street stops reading cool (the lighting unit, hue half).**
+
+The graphics focus's gap list opens on lighting and shadows, and the first
+ measurement named a hue gap. Reading 09's own palette report
+ (`concept-art/palette-report.json`) measures its shadow population at
+ **`#4f324f`** — 79/50/79, red level with blue, the "violet shadow dist 9.5"
+ `docs/ART-DIRECTION.md` already quotes — at a 16.46% share; D66's direct
+ measurement, `#4B314E` (75/49/78), agrees. The client palette's shade,
+ **`#4a3357`** (74/51/87), carries blue **13 units above red** — bluer than
+ any measurement of the concept's shadows. D66's log called the two "almost
+ exactly" the same; the numbers say otherwise, and at the dark levels a
+ shadow lives at, that difference is the whole hue: the shader's shadow
+ branch on a warm surface (plank siding, canyon red) measures blue above red
+ at **every** sky level with `#4a3357`, and red above blue with `#4f324f`.
+ The picture agreed: the backlit town street's median pixel measured
+ **67/43/62 — cool** — against the concept's 100% warm read, and the vision
+ read of the frame said "dark, purple-tinted, heavily shadowed" where
+ reading 09 says golden hour.
+
+The fix is one palette entry, in the one place the shade lives: the client's
+ render palette. `Palette::at`'s shade becomes `#4f324f`, and the WebGL2
+ backend and the software backend both take it from the palette, so neither
+ can drift; `tools/asset-gen`'s preview carries the same constant. The
+ atlas is untouched — the shade hex was never in the texture palette — and
+ `asset-gen check` stays at 136/0. Two tests pin the decision: the approved-
+ palette test moves to the new hex, and
+ `the_shadow_plum_is_the_concepts_own_not_a_bluer_approximation` measures
+ red against blue on the shade itself (they must be level) and on a shadowed
+ warm surface (red must stay above blue — on the old shade that surface read
+ cool at every sky level).
+
+Rejected: **raising the shadow's brightness or ambient floor** — the concept's
+ own shadow floor is dark (reading 09's p5 measures 54/15/20, its darkest
+ tenth 47/17/18); the gap was hue, and brightening the shadow moves away
+ from the concept, not toward it. **Splitting the carry between cast shadows
+ and turned-away faces in this unit** — the concept keeps two shadow
+ populations (shaded *faces* warm-dark, "deep reddish-brown and dark
+ chocolate"; cast shadows on the ground plum), and the mesher carries both
+ states to the same plum; that split is its own unit with its own
+ measurement, and the backlit street's remaining dark share (47% of the
+ frame dark-plum against the concept's 6%) is the number it owes. **Moving
+ the sun or its reach** — rule 4 asks for one low sun and long shadows;
+ the street's shadow coverage is a consequence of the geometry under that
+ sun, not a defect to tune away. **Touching the texture palette, the atlas,
+ or the UI's panel colours** — this is the scene's light, and the UI mock
+ palette in the runbook is a separate contract.
+
+Measured: `cargo test --workspace` **470 passed, 0 failed** (469 before, +1
+ for the new pin); clippy `-D warnings` clean; `cargo fmt --check` clean;
+ `asset-gen check` **136 checks, 0 failures**; `asset-gen models` regenerated
+ with every model byte-identical (this is the render channel, not the
+ paint). The town proof re-shot on the rebuilt wasm: the street's warm-pixel
+ share (red above blue) went **62% → 100%** and its median pixel flipped
+ from cool (r−b −5) to warm (+7); the north-end view now matches reading
+ 09's hue distribution almost exactly — **warm 86% against the concept's
+ 83%, plum 1% against 11%, dark 19% against 29%**. `daynight.sh` green
+ (midnight 82/69/49 under noon 159/138/98, no failures), `climate.sh`
+ green. The terrain preview regenerated with the same plum and reads as
+ before: long violet shadows, warm country, no black. **What the picture
+ does not yet prove:** the backlit street still reads dusky — the shadow
+ *hue* is the concept's now, but its *coverage* is not (63% of the frame
+ dark against the concept's 29%), because the mesher carries turned-away
+ faces to the same plum as cast shadows and the concept does not. That is
+ the next lighting unit's number, named in the handoff, not claimed here.
 
 **D91 — 2026-12-08 — The rider wears the cast's treatment: the seated figure
  is rebuilt out of C — the townsman's head, shoulders and limb wedges — and

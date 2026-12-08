@@ -28,7 +28,12 @@ pub struct Palette {
     /// The dusty gold of the horizon, `#fac26b` — the colour the far country
     /// dissolves into, measured off the sun side of the 09 synthesis.
     pub horizon: [f32; 3],
-    /// The shade, `#4a3357`.
+    /// The shade, `#4f324f` — the plum reading 09's own shadows measure
+    /// (D92): blue level with red, well above green. The palette's old
+    /// `#4a3357` approximation carried blue 13 units above red, and at the
+    /// dark levels a shadow lives at that difference is the whole hue: the
+    /// backlit street's median pixel measured cool against the concept's
+    /// warm plum.
     pub shade: [f32; 3],
     /// The colour of full sun on a surface.
     pub sun: [f32; 3],
@@ -92,10 +97,16 @@ impl Palette {
                 0xc2 as f32 / 255.0 * horizon_dim,
                 0x6b as f32 / 255.0 * horizon_dim,
             ],
+            // D92: the measured plum, not the bluer approximation. Reading
+            // 09's palette report measures its shadow population #4f324f —
+            // blue level with red — and D66's direct measurement, #4B314E,
+            // agrees. The old #4a3357 carried blue 13 units above red, and
+            // a shadow that cool is what made the backlit street read
+            // violet-grey instead of the concept's warm plum.
             shade: [
-                0x4a as f32 / 255.0 * shade_dim,
-                0x33 as f32 / 255.0 * shade_dim,
-                0x57 as f32 / 255.0 * shade_dim,
+                0x4f as f32 / 255.0 * shade_dim,
+                0x32 as f32 / 255.0 * shade_dim,
+                0x4f as f32 / 255.0 * shade_dim,
             ],
             // A warm, slightly over-bright sun: the multiply in the shader
             // cannot raise a channel, so the sun has to carry the warmth.
@@ -225,10 +236,11 @@ pub fn haze_amount(distance: f32, start: f32, end: f32) -> f32 {
 /// the shade violet (D66). A shadow that is merely a darkened copy of the lit
 /// colour is the Minecraft read the rulebook rejects: on red sandstone,
 /// `tex × violet` is dark brick, and the 09 synthesis's shadows are plum —
-/// #4B314E measured off the render, within a hair of the palette's own shade
-/// #4a3357. Mixing toward the shade is what turns a darkened copy into a
-/// shadow with a colour of its own, and it floors the darkest corner at the
-/// shade itself, so a shadow is never black.
+/// #4B314E measured off the render, and reading 09's own palette report
+/// measures the same plum `#4f324f`, blue level with red (D92): the palette's
+/// shade *is* that colour. Mixing toward the shade is what turns a darkened
+/// copy into a shadow with a colour of its own, and it floors the darkest
+/// corner at the shade itself, so a shadow is never black.
 pub const SHADE_MIX: f32 = 0.6;
 
 /// The colour of one fragment: the texture, lit, carried toward the shade
@@ -382,6 +394,29 @@ mod tests {
             lum(c) < lum(lit),
             "the shadow is brighter than the lit face: {c:?} vs {lit:?}"
         );
+    }
+
+    #[test]
+    fn the_shadow_plum_is_the_concepts_own_not_a_bluer_approximation() {
+        let p = Palette::default();
+        // D92: the carry colour is the plum reading 09's shadows measure —
+        // #4f324f in the concept's own palette report (blue level with red),
+        // #4B314E in D66's direct measurement. The palette's old #4a3357
+        // carried blue 13 units above red, and at the dark levels a shadow
+        // lives at that difference is the whole hue: the backlit street's
+        // median pixel measured cool (blue above red) against the concept's
+        // 100% warm read.
+        assert!(
+            (p.shade[2] - p.shade[0]).abs() < 0.02,
+            "the shade is not the measured plum: {:?}",
+            p.shade
+        );
+        // A shadowed warm surface stays warm: the carry does not flip plank
+        // siding or canyon red cool. On the old #4a3357 this surface measured
+        // blue above red at every sky level.
+        let wood = [0.55f32, 0.42, 0.30];
+        let c = shade(wood, 0.0, 1.0, 0.35, 0.0, 0.0, 0.0, &p);
+        assert!(c[0] >= c[2], "a shadowed warm surface reads cool: {c:?}");
     }
 
     #[test]
@@ -549,9 +584,11 @@ mod tests {
         assert_eq!((p.sky[0] * 255.0).round() as u32, 0x6f);
         assert_eq!((p.sky[1] * 255.0).round() as u32, 0xa8);
         assert_eq!((p.sky[2] * 255.0).round() as u32, 0xa7);
-        assert_eq!((p.shade[0] * 255.0).round() as u32, 0x4a);
-        assert_eq!((p.shade[1] * 255.0).round() as u32, 0x33);
-        assert_eq!((p.shade[2] * 255.0).round() as u32, 0x57);
+        // D92 moved the shade from the #4a3357 approximation to the plum
+        // reading 09's own shadows measure, #4f324f — blue level with red.
+        assert_eq!((p.shade[0] * 255.0).round() as u32, 0x4f);
+        assert_eq!((p.shade[1] * 255.0).round() as u32, 0x32);
+        assert_eq!((p.shade[2] * 255.0).round() as u32, 0x4f);
     }
 
     #[test]

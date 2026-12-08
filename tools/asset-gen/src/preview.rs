@@ -13,11 +13,14 @@ use crate::materials::TILE;
 
 /// The palette's sky teal, `#6fa8a7`.
 pub const SKY: [u8; 3] = [0x6f, 0xa8, 0xa7];
-/// The palette's shade violet, `#4a3357`.
+/// The palette's shade plum, `#4f324f` — the concept's own measured shadow
+/// (D92), blue level with red. The same colour the client's palette carries;
+/// the old `#4a3357` approximation ran blue 13 units above red and read cool
+/// against reading 09's warm plum.
 pub const SHADE: [f64; 3] = [
-    0x4a as f64 / 255.0,
-    0x33 as f64 / 255.0,
-    0x57 as f64 / 255.0,
+    0x4f as f64 / 255.0,
+    0x32 as f64 / 255.0,
+    0x4f as f64 / 255.0,
 ];
 /// How far a shadowed fragment is carried toward the shade (D66). The same
 /// number the client's `SHADE_MIX` carries — a shadow is a colour, not a
