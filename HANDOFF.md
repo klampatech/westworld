@@ -178,6 +178,67 @@ eroded geology" not "painted stripes", bands "remain traceable despite
   entry below); the two showcase servers (8130, 8371) are Kyle's and stay.
 
 
+## 2026-12-07 — The scope the west actually wants: nine decisions, a western
+## layer map, and three pipelines for the art bottleneck (D70–D78)
+
+- **What landed.** A **planning** unit, written from Kyle's direction of
+  2026-12-07. Nine decisions (**D70–D78** — the next free D-number is now
+  **D81**: **D79** is the build agent's tilted-strata work, merged into
+  `main`, and **D80** is its concurrent green-water work), and the spec changed in five places: § 2's Layer 2 table grew
+  from nine systems to thirty-five and the non-goal list's cinematics line
+  was **narrowed** rather than deleted (§ 2's *The reopen of 2026-12-07*);
+  § 5's networking row now names WebTransport's prerequisite; § 8 gained
+  **Phase 1b (the bench)** and **Phase 1c (the board and the wire)** and
+  Phase 2–4 were re-scoped; § 9 gained four risks; and § 12 carries the
+  nine decisions. Two new documents: **`docs/WESTERN-LAYER.md`** (the map —
+  every system, where it came from, which phase, what it needs, what it
+  depends on) and **`docs/UI-DESIGN.md`** (the contract for a UI mock).
+  `docs/ASSET-PIPELINE.md` gained *The three new pipelines*: style-locked
+  reference art, the hero overlay, and headless scripted 3D.
+
+- **How it was verified.** The diff is **documentation only** — `git diff
+  --stat` shows three `.md` files changed and two added, and **no `.rs`
+  file is in it**, so the build, the test suite and clippy cannot be
+  affected by it; this branch's CI run is the test run, and its result is
+  recorded below rather than claimed here. What was checked directly:
+  `cargo fmt --all -- --check` is **clean**; the spec's decision numbers are
+  unique and contiguous (**D70–D78**, no collision with D69 on
+  `feat/w2-cap-rock`); the § 8 phase headers are unique (eight of them, one
+  `Phase 1b`, one `Phase 2 — The western layer`); every `docs/*.md` path
+  named by the spec and by the two new documents **exists**; and the
+  western-layer index has **35 systems** with **9** named human decisions.
+  Read the spec's own acceptance list in § 11 against what changed: this
+  unit satisfies none of it, and does not claim to.
+
+- **What is NOT verified.** Nothing here is code, so nothing here is
+  *behaviour*. No system in this expansion exists; the nine decisions are
+  decisions, not implementations. The **character treatment is still open**
+  (D76) — it needs a three-way prototype render and it does not have one.
+  The nine design decisions only a human can make are listed in
+  `docs/WESTERN-LAYER.md` § 7.3 and none of them has been made. The art
+  numbers are unchanged by this unit: `asset-gen check` was already green at
+  136 checks, and this unit touched no texture.
+
+- **Deliberately not done.** **No code.** The graphics-overhaul FOCUS
+  (Kyle, 2026-12-06) still stands and is untouched by this unit — it is a
+  Phase 0 deliverable and it closes before Phase 1b begins. `AGENTS.md` was
+  *not* updated: it is a protected agent-instruction file, the write needed
+  an approval that did not arrive, and it was left alone rather than
+  forced. Its *Where things live* table does not yet list the two new
+  documents — **that is a one-line follow-up for a human or an approved
+  session.** `docs/SPEC.md` was not renumbered and no existing decision was
+  rewritten: D70–D78 are additive, and the only line that *changed* is the
+  non-goal list's cinematics entry, which D70 records explicitly.
+
+- **ONE next task.** **Unchanged by this unit — the graphics gap list
+  continues.** W2 (the pale cap rock) landed in the entry below; the next
+  gap on the list is **W3 — the strata are tilted**, displaced by a slow
+  warp, so a cliff face shows geology that has been tilted and eroded rather
+  than a painted stripe. The scope expansion is **planning**: nothing in it
+  is agent-actionable until the graphics list closes, and the agent that
+  picks it up cold should read `docs/WESTERN-LAYER.md` § 2.1 (the UI
+  foundation) before it starts Phase 1b.
+
 ## 2026-12-07 — The mesa can finally wear its pale cap: the sunlit face is
 ## filled with dust warmth, not carried to the shade (D69, W2)
 
