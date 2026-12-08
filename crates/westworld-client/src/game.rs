@@ -608,13 +608,25 @@ impl Game {
     /// The frame to draw. The haze ramp is tied to the streaming radius, so
     /// it ends where the world ends (D28) and starts a sixth of the way back
     /// (D88), so the midground dissolves while the near country stays crisp.
+    /// The end is `WANT_RADIUS * CHUNK_W` — the *nearest* the streamed
+    /// world's edge can ever be, because the camera sits inside its own
+    /// chunk (D89). The old `(WANT_RADIUS + 1) * CHUNK_W` assumed the edge
+    /// was a whole chunk past the last wanted one, but the camera can be
+    /// right at that border, and there the edge stood up through two
+    /// thirds of the ramp as a hard line.
     pub fn frame(&self, aspect: f32) -> Frame {
         self.frame_at(aspect, [0.0; 3])
     }
 
     /// The frame to draw, with the camera eased by `ease`.
     pub fn frame_at(&self, aspect: f32, ease: [f32; 3]) -> Frame {
-        let edge = (WANT_RADIUS + 1) as f32 * CHUNK_W as f32;
+        // D89: the nearest the world's edge can ever be. The wanted chunks
+        // span WANT_RADIUS chunks each way from the camera's chunk, and the
+        // camera is somewhere inside its own chunk, so the edge is between
+        // WANT_RADIUS * CHUNK_W and (WANT_RADIUS + 1) * CHUNK_W blocks away
+        // — never closer than the former. The ramp ends at the former, so
+        // the edge is always at full sky.
+        let edge = WANT_RADIUS as f32 * CHUNK_W as f32;
         let eye = self.eye();
         let eye = [eye[0] + ease[0], eye[1] + ease[1], eye[2] + ease[2]];
         // The camera's basis, the same one `look_at` builds the view matrix
@@ -750,10 +762,52 @@ mod tests {
     fn the_haze_ends_where_the_world_ends() {
         let game = Game::new(manifest());
         let frame = game.frame(1.6);
-        assert_eq!(frame.haze_end, (WANT_RADIUS + 1) as f32 * 16.0);
+        // D89: the end is WANT_RADIUS * CHUNK_W — the nearest the streamed
+        // world's edge can ever be — not (WANT_RADIUS + 1) * CHUNK_W. At the
+        // old end the closest possible edge stood up through two thirds of
+        // the ramp as a hard line (the foundation frame's horizon).
+        assert_eq!(frame.haze_end, WANT_RADIUS as f32 * 16.0);
         // D88: a sixth of the way back, not half — the ramp still derives
         // from the streaming radius, so the two cannot drift apart.
         assert_eq!(frame.haze_start, frame.haze_end / 6.0);
+    }
+
+    #[test]
+    fn the_world_always_reaches_at_least_the_hazes_end() {
+        // D89's coupling, stated as geometry: the wanted chunks span
+        // WANT_RADIUS chunks each way from the camera's chunk, and the
+        // camera is inside its own chunk, so the nearest world edge is
+        // never closer than WANT_RADIUS * CHUNK_W — which is exactly where
+        // the ramp finishes. Walk the camera to every position in its chunk
+        // and in every chunk of the wanted square, and the edge stays past
+        // the ramp's end.
+        let lamp = crate::game::Game::new(manifest()).frame(1.6);
+        for cx in -WANT_RADIUS..=WANT_RADIUS {
+            for cz in -WANT_RADIUS..=WANT_RADIUS {
+                // The camera in this chunk, at its four extreme positions.
+                for (ox, oz) in [(0.0, 0.0), (15.999, 0.0), (0.0, 15.999), (15.999, 15.999)] {
+                    let cam = [cx as f32 * 16.0 + ox, 0.0, cz as f32 * 16.0 + oz];
+                    // The wanted chunks are the square of WANT_RADIUS around
+                    // the camera's chunk; the world ends at their far side.
+                    let cc = chunk_of(cam[0], cam[2]);
+                    let near_x = (cc.0 - WANT_RADIUS) as f32 * 16.0;
+                    let far_x = (cc.0 + WANT_RADIUS + 1) as f32 * 16.0;
+                    let near_z = (cc.1 - WANT_RADIUS) as f32 * 16.0;
+                    let far_z = (cc.1 + WANT_RADIUS + 1) as f32 * 16.0;
+                    let edge = (cam[0] - near_x)
+                        .min(far_x - cam[0])
+                        .min(cam[2] - near_z)
+                        .min(far_z - cam[2]);
+                    assert!(
+                        edge >= lamp.haze_end,
+                        "the world ended at {edge} blocks, inside the ramp's end at {}",
+                        lamp.haze_end
+                    );
+                    // And the edge is fully dissolved: the ramp has finished.
+                    assert_eq!(haze_amount(edge, lamp.haze_start, lamp.haze_end), 1.0);
+                }
+            }
+        }
     }
 
     #[test]

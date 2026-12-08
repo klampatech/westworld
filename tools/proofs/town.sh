@@ -23,9 +23,9 @@ port=8160
 # from z=12 to z=90, with the water tower closing it at z=91.
 #
 # There is no camera from far outside the town: the client keeps a square of
-# chunks of radius 2 around the camera (D28), so from thirty blocks away the
-# town is not streamed at all and the picture would be of haze. That is the
-# streaming radius's business, not the town's.
+# chunks of radius 3 around the camera (D28, D89), so from far outside the
+# town the picture is of haze. That is the streaming radius's business, not
+# the town's.
 shots=(
   "approach 34 6 3.14159265 0.05"
   "street 34 50 3.14159265 0.0"

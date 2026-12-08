@@ -20,7 +20,18 @@ use westworld_core::CHUNK_W;
 use crate::world::ChunkStore;
 
 /// How many chunks out from the camera the client wants.
-pub const WANT_RADIUS: i32 = 2;
+///
+/// D89: three, not two. The client *requests* exactly this square, so the
+/// streamed world ends between `WANT_RADIUS * CHUNK_W` and
+/// `(WANT_RADIUS + 1) * CHUNK_W` blocks from the camera — at radius two that
+/// was 32 to 48, and the haze ramp (which ends at `WANT_RADIUS * CHUNK_W`,
+/// the nearest the edge can ever be) could not cover the closest possible
+/// edge: at 32 blocks the ramp put only two thirds of the sky there, and the
+/// foundation frame showed the world ending on a hard, straight line. One
+/// more ring pushes the edge out to 48 to 64 blocks, past the ramp's end in
+/// every direction, so the edge is always fully dissolved. The cost is the
+/// chunk count — 25 wanted becomes 49 — and that is measured, not assumed.
+pub const WANT_RADIUS: i32 = 3;
 /// How many rings beyond that it keeps before dropping.
 pub const KEEP_EXTRA: i32 = 1;
 /// How many chunks may be meshed in one frame.
@@ -388,9 +399,11 @@ mod tests {
     #[test]
     fn chunks_beyond_the_keep_radius_are_dropped() {
         let s = Streamer::new();
-        let held: Vec<(i32, i32)> = vec![(0, 0), (3, 0), (4, 0), (0, -4)];
+        // The keep radius is WANT_RADIUS + KEEP_EXTRA (D89: 3 + 1 = 4), so
+        // chunks exactly at it are kept and one past it are dropped.
+        let held: Vec<(i32, i32)> = vec![(0, 0), (4, 0), (5, 0), (0, -5)];
         let drop = s.to_drop((0, 0), &held);
-        assert_eq!(drop, vec![(4, 0), (0, -4)]);
+        assert_eq!(drop, vec![(5, 0), (0, -5)]);
     }
 
     #[test]

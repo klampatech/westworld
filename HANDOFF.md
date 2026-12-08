@@ -3,6 +3,98 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+## 2026-12-08 — The world's edge is hidden: the streaming radius is three
+## and the haze lamp ends at the nearest the edge can ever be (D89, rule 4's
+## edge half)
+
+- **What landed.** The gap D88 named: the streamed world ended on a hard
+  horizon line because the client only *requests* `WANT_RADIUS=2` chunks —
+  the world ended 32-48 blocks from the camera depending on where it sat in
+  its own chunk — while the lamp ended at `(WANT_RADIUS+1)·16`=48, so at the
+  nearest possible edge the haze carried only ~2/3 of the sky. Two coupled
+  halves: `WANT_RADIUS` 2→3 (`crates/westworld-client/src/stream.rs` — the
+  wanted square is now 7×7, the edge is guaranteed 48-64 blocks out), and
+  the lamp's end re-tied to `WANT_RADIUS·16` — the *nearest* the edge can
+  ever be (`crates/westworld-client/src/game.rs`). With radius three the
+  lamp's numbers are **byte-identical to D88's approved 8→48** (old `(2+1)·16`,
+  new `3·16`); only the coupling is new, and the edge now always sits at
+  full sky. One new native test walks the camera to every chunk of the
+  wanted square and every extreme position inside it; the keep-radius test
+  moved with the radius (keep is now 4); the stale radius-2 comment in
+  `tools/proofs/town.sh` updated. Branch `feat/world-edge` from `main` at
+  D88. The only number taken is **D89** — checked against `origin/main`
+  (ends D88) and every remote branch; the next free number is **D90**.
+
+- **How it was verified.** `cargo test --workspace` **467 passed, 0
+  failed**; clippy `-D warnings` clean; `cargo fmt --check` clean;
+  `asset-gen check` **136 checks, 0 failures** (untouched — renderer, not
+  atlas). The A/B was pinned-hour (hour 12, day-length pinned, same seed —
+  the seed is a server constant, so both builds draw the same country):
+  **spawn frame** — old "a faint, straight horizontal cutoff band", new
+  "essentially gone … the terrain blends into the haze more smoothly",
+  everything else identical; 6,462 pixels changed (0.70%), all above row
+  437. **Worst-case frame** (server `--spawn 15,8`, camera half a block
+  from a chunk boundary, facing the edge — old edge at 32.5 blocks): old
+  "a distinct, straight horizontal cutoff … where the ground abruptly ends
+  against the haze", new "that cutoff is gone; the terrain fades into the
+  distance smoothly, with no obvious sharp edge"; 17,999 pixels changed
+  (1.95%), **15,871 of them in the exact rows (288-359) where the old edge
+  projected**; gradient scan confirms the old rows 357-359 line (171-190 px
+  jumping) is absent in the new. **Town**: all eight `town.sh` pictures
+  re-shot; street reads "the far end dissolves into warm atmospheric haze,
+  not a hard-edged endpoint … no obvious terrain-against-sky horizontal
+  cutoff", approach reads "no obvious hard horizontal world edge … a dusty
+  golden-hour western vista". **daynight.sh** green, means match D88's
+  (noon (159,138,99), midnight (83,69,49)). **Cost measured**: chunks
+  25→49, triangles 15,522→30,786; fps on this loaded box (load avg 12-19,
+  16 cores) 22.4 (before, one run) → 18.7-19.9 (after, three runs) at
+  780×437 — ~13% down, single-run fps here being noisy (the pinned A/B
+  measured 11.8 old vs 13.9 new, inverted), so −13% is the loaded-box
+  upper bound.
+
+- **What is NOT verified.** A human playtest (Kyle's). fps at 1080p on a
+  mid-range GPU (the spec has said so since D23). The **other proofs were
+  not re-run locally** (climate, craft, hunt, survival, audio, horse, npc,
+  players, mouse, well, no-offline, predict, edits) — CI runs all of them
+  on the PR on an unloaded runner. **`loop.sh`'s sprint and gallop stages
+  failed on this loaded box — and failed on the OLD client too** (sprint
+  3.90 / gallop 5.11 old vs 3.81 / 1.81 new): the load flake D88's handoff
+  named, attributed by running the old client under the same load, **not a
+  regression** — but the new client's gallop number is worse under load
+  (1.81 vs 5.11), which is the honest cost signal of doubled geometry on a
+  starved box. The proof-side fix (wait for the thing, do not assume it)
+  is still owed.
+
+- **Deliberately not done.** Ending the lamp at 32 *without* the ring (the
+  literal nearest-edge reading at radius two) — it compresses the ramp to
+  5.3→32, doubling the haze at 24 blocks (0.35→0.78) and regressing D88's
+  measured midground, and dissolves the town's far half to flat sky;
+  measured and rejected in D89's log. A radius of four (81 chunks) — double
+  the cost, no edge benefit the ramp cannot cover. The **facade striping
+  artifact** — pre-existing, belongs to the lighting unit. The streaming
+  radius's fps at GPU resolutions — needs a machine with a GPU. The cast
+  (D85's treatment built out) stays queued after this unit, as D88's
+  handoff named it.
+
+- **Art state carried forward.** `asset-gen check`: 136 checks, 0 failures
+  (untouched). Rule 4's atmosphere half is now closed on both sides: the
+  midground desaturates with distance (D88) and the world's edge is never a
+  hard line (D89). What still breaks rule 4 is the pre-existing **striping
+  artifact** on the facades (the lighting unit's). Rules 1 and 2 hold. Rules
+  3 and 5 hold from D86/D87. The cast (D85's treatment) is still unbuilt.
+
+- **ONE next task.** The **cast** (D85's treatment, built out): the townsman,
+  the riders, the drifters — every figure the country puts on its rails —
+  from `tools/props/character-prototype.py`'s C treatment and B rig
+  (0.138 head ratio, faceted, skinned; `character-C-lowpoly.glb`). The
+  treatment is decided and the instrument is in the repo — build the cast,
+  do not redesign it. The face is a later question. Before writing anything,
+  confirm the herdr `westworld` loop is stopped — two agents in one working
+  tree have destroyed each other's work here; the showcase servers (8130,
+  8371) are Kyle's and stay. If the cast turns out to be too large for one
+  turn, its first unit is the townsman standing at his post in the town,
+  proved by a picture beside reading 07's scale hierarchy.
+
 ## 2026-12-08 — The midground stops reading crisp: the haze ramp starts a
 ## sixth of the way back, not half (D88, rule 4's atmosphere half)
 
