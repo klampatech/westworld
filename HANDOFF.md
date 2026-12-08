@@ -3,6 +3,47 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+## 2026-12-07 — The client joins last, so a client that is still booting is not
+## forgotten by the server (D83)
+
+- **What landed.** One sentence of ordering in
+  `crates/westworld-client/src/app.rs`: **the join is now the last thing the
+  boot does.** The server forgets a client that has said nothing for five
+  seconds (D43); the client used to join **first** and then load its five
+  models and decode every sound before its first frame, so on a loaded
+  machine it went silent for longer than the server's memory of it. The
+  server pruned it, the session went with it, and every request afterwards
+  came back **400** — *"a client that never joined cannot move a player"*,
+  which is true, and is the whole bug. The browser counts that 4xx as a
+  console error, and the audio proof's "no console errors" check turns CI
+  red.
+
+- **How it was verified.** Reproduced, not guessed. With one model delayed
+  by 6.5 s, the old client answers `/survival`, `/edits` and `/input` with
+  400; the new client answers none — and none with a 12.8 s boot either. The
+  trace that found it is in the scratch (`/tmp/trace.py`,
+  `/tmp/repro_forgotten.py`), not shipped, because the proof that belongs in
+  the repo is the CI proof that now runs this code.
+
+- **What surfaced it, and what did not.** The inlined Rye subset (D82) made
+  the page 30 KB bigger and pushed CI's boot past those five seconds. **It
+  did not cause the bug; it walked into it.** The race was there for any
+  client that ever boots slowly, and it would have found the next person who
+  added a byte to the page.
+
+- **This branch now contains a `.rs` file.** The D81–D82 entry below says the
+  diff contains no `.rs` file and that "the build, the test suite and clippy
+  cannot be affected by it". That was true of that diff and is **not** true
+  of this one: this diff changes the client's boot order, so the Rust tests
+  and the whole proof suite **are** the test run for it.
+
+- **What it settles, and what it does not.** It settles that the client must
+  register with the server **immediately before it first speaks**. It does
+  **not** settle the other half of the same problem: a client whose **tab is
+  hidden** stops polling, and five seconds later the server forgets it too.
+  That is a server-side question — D43's five-second memory — and it belongs
+  to whoever owns D43, which is the build agent, not this branch.
+
 ## 2026-12-07 — The character treatment, measured and rendered; and a type
 ## system with a sign painter, a letterpress and a workman's readout (D81–D82)
 

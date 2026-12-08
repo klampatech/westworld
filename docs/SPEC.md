@@ -1656,6 +1656,35 @@ country does not owe anyone). The specimen is
 `concept-art/characters/type-specimen.png` — a **render**, per D78's rule:
 the specimen is the reference and the shipped screen is built from the spec.
 
+**D83 — 2026-12-07 — The client joins last: it is on the server's books a
+frame before it first speaks.**
+
+The server forgets a client that has said nothing for five seconds (D43). The
+client used to **join first** and then load its five models and decode every
+sound before its first frame — a silence of exactly the wrong length. On a
+loaded machine that silence outlasts the server's memory of the client: the
+server prunes it, the session goes with it, and the first request the client
+makes afterwards comes back **400** — *"a client that never joined cannot
+move a player"*, which is true, and is the whole bug. The browser counts that
+4xx as a console error, and the audio proof's "no console errors" check turns
+CI red.
+
+The fix is one sentence of ordering: **the join is the last thing the boot
+does**, so the client registers with the server a frame before it first speaks
+and the five seconds of silence never happen. It is also the honest answer to
+"what does a client that is still booting look like to the server?" — nothing
+yet, which is exactly right.
+
+Measured, not argued: with one model delayed by 6.5 s, the old client answers
+`/survival`, `/edits` and `/input` with 400; the new client answers none —
+and none with a 12.8 s boot either. The client's first frame no longer races
+its own registration.
+
+What surfaced it: the inlined Rye subset (D82) made the page 30 KB bigger and
+pushed CI's boot past the five seconds. **It did not cause the bug; it walked
+into it.** The race was there for any client that ever boots slowly, and it
+would have found the next person who added a byte to the page.
+
 **D69 — 2026-12-07 — A sunlit face is filled with the dust's warmth, not
 carried toward the shade: the cast shadow has its own channel, and the
 mesa's cap rock can finally render pale.**
