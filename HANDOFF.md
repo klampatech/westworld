@@ -3,6 +3,73 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+## 2026-12-08 — The west row wears its storefront: the ¼-block shelf at the
+## window-head line on every porch-less facade, the porch's own head trick one
+## storey down. The saloon closeup's "no clear horizontal ledge" is gone —
+## measured: 6 plum corners on the shelf top, 162 warm-dark corners on the
+## wall under it. D97, on PR #29
+
+- **What landed.** The ONE next task the D96 entry named — the west row's
+  flat storefront layer — and nothing else. The fix is a **storefront shelf**:
+  a ¼-block `bleached_wood` band at the window-head line (`TOWN_GROUND + 4`),
+  ¼ proud of the false front, on every building **without a porch** (the
+  porch buildings already wear the slab, which is their storefront's
+  horizontal). Where the shelf stands it is the openings' head — the porch's
+  own trick, one storey down: ground-floor window heads come off, the
+  three-block door's head comes off with its jambs overlapping the shelf's
+  underside by a twentieth of a block (D40), and the sign lifts by an eighth
+  so no two faces ever meet coplanar. The shelf is trim, not a slab: it casts
+  nothing, so D94's street coverage is untouched by construction; the read
+  comes from the two shadow populations — the shelf's top face turns plum
+  under the false front, against the warm dark of the wall below (D93).
+  New: the world invariants (shelf on every porch-less facade, no joinery in
+  the shelf's band, sign clear, jambs overlapping) and the client mesh gate
+  `storefront_shelf.rs`.
+
+- **How it was verified.** `cargo test --workspace` — **479 passed, 0 failed,
+  2 ignored**; the mesh gate prints "saloon: 6 plum corners on the shelf top,
+  0 turned on it, 162 warm-dark corners on the street face under it".
+  `cargo clippy --workspace --all-targets -- -D warnings` clean; `cargo fmt
+  --check` clean; `asset-gen check` **136 checks, 0 failures** (atlas
+  untouched — this is geometry). **A trap caught and fixed mid-unit:** the
+  first `town.sh` re-shoot ran on a release server binary older than the
+  geometry change (timestamp check: server 15:59 vs town.rs 16:06) — the
+  server was rebuilt and all eight frames re-shot on the new build. One early
+  closeup attempt (port 8260) had answered against a **leaked pre-existing
+  server** (my own server panicked on the occupied port; the state dump read
+  20:40/night) — the shot was discarded and re-shot against a fresh server on
+  8270 at 11.4h. The west-row closeup re-shot on the fresh server, vision-
+  audited: the ledge line reads, the shadows read violet/plum, one consistent
+  low sun, no floating geometry or interpenetrating trim. `town-street.png`
+  vision-audited: sunlit street, plum cast shadows, ledge lines on both rows,
+  warm haze at the water tower, no flat planes. `measure_street.py` with the
+  same street box (320,280,960,700) on the new town-street and concept 09:
+  **shadow ratio 7.6% game vs 9.2% concept; warm-lit 63.8% vs 56.9%** — the
+  shelf casts nothing by design, so D94's coverage holds.
+
+- **What is NOT verified.** A human playtest (Kyle's). The shelf is proven on
+  the saloon's chunk at one hour of one seed; the other porch-less buildings
+  pass the world gate (same geometry) but were not separately mesh-probed. The
+  thin vertical seam on the north-end facade is pre-existing (D95's per-block
+  variant steps reading as weathering) and still not chased. The untracked
+  `docs/proofs/closeup-hotel-front-shelf.png` left in the tree by the previous
+  session is a **night shot of the wrong subject** (a cabin at dusk, no shelf
+  visible) — it is deliberately **not committed**; the previous session's
+  daytime facade evidence (hotel-front, hotel-northbay, undertaker-front,
+  saloon-front, dated 15:37) is the current facade evidence.
+
+- **The ONE next task.** The next graphics gap down the list: **weathering as
+  geometry** — every surface aged where it can be: boards sag, paint fades,
+  metal rust-bleeds, the ground worn into paths by hooves and boots, stamped
+  from the world's seed so the same world weathers the same way every server
+  start. The town already has one seeded weathering artifact (the undertaker's
+  sign lies on its boardwalk — rule 5); the gap is that weathering is still
+  one sign, not a grammar: no worn path, no sagging board, no patched roof in
+  the town's geometry. Measure with the proof pictures and a vision audit;
+  do not touch the atlas (D97's numbers above are the baseline). The
+  pre-existing north-end seam is the alternative pick if weathering turns out
+  to need the mesher — but take weathering first.
+
 ## 2026-12-08 — The porch casts: storefront relief closes on the sunlit row —
 ## the porch slab is blocks now (it touches its wall, stops at the kerb, and
 ## throws the concept's broad plum band across the lower wall and windows),

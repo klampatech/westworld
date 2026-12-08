@@ -1344,6 +1344,58 @@ This spec is ready to be built when:
 
 Each decision is atomic: when, what, why, and what was rejected.
 
+**D97 — 2026-12-08 — The shadow-side row wears a storefront shelf: the
+¼-block band at the window-head line that reading 09's ledges and reading
+10's awning are, applied to every facade that has no porch — and the porch's
+own head trick, one storey down.**
+
+The gap was the west row's flat storefront (measured, D96 handoff: the
+saloon's closeup read "no clear horizontal ledge" — the warm-dark facades
+were planes at storefront level where reading 09's shadow-side facades wear
+a ledge line above their ground-floor windows). The fix is a **storefront
+shelf**: a ¼-block `bleached_wood` band running the false front's full width
+at the window-head line (`TOWN_GROUND + 4`), ¼ proud of the face, on every
+building **without a porch** (`wears_storefront_shelf()`) — the buildings
+with a porch already wear the porch slab, which *is* their storefront's
+horizontal three blocks into the street. Where the shelf stands it is the
+head of the openings beneath it, the porch's own trick: the ground-floor
+window heads are left off, and a three-block door's head comes off with its
+jambs reaching a twentieth of a block **into** the shelf rather than meeting
+its underside face-to-face (D40). The sign board lifts by an eighth so it
+keeps air beneath it over the shelf's top face — the two never meet
+coplanar. The shelf is trim, not a slab: ¼ proud so it never reaches the
+boardwalk's path, and a box casts nothing, so D94's street coverage is
+untouched by construction; what it gives the facade is the concept's
+horizontal — on the shadow-side row the shelf's top face looks up at the sun
+and is turned into the cast shadow's plum by the false front above it, and
+reads as the ledge line against the warm dark of the wall (D93).
+
+**Rejected.** A porch on the west row (D94's rejection stands — the west row
+is the shadow side and a deep porch would swallow the row's warm dark). A
+slab instead of trim (a slab casts, and D94's measured street coverage would
+move; the shelf's read comes from the two shadow populations, not from
+casting). A full-width shelf crossing the windows' z (the D40 trap the
+handoff measured: it interpenetrates the window head frames and the
+parapet-1 sign's underside) — resolved instead by taking the shelf's
+underside as the openings' head and overlapping the jambs into it.
+
+**Verified.** `cargo test --workspace` 479 passed / 0 failed / 2 ignored,
+including the new world invariants (shelf on every porch-less facade, no
+joinery in the shelf's band, sign clear of the shelf, door jambs overlapping
+it) and the new client mesh gate `storefront_shelf.rs`: on the saloon, 6 plum
+corners on the shelf's top face, 0 turned, 162 warm-dark corners on the
+street face under it. `cargo clippy --workspace --all-targets -- -D warnings`
+clean, `cargo fmt --check` clean, `asset-gen check` 136/0 (atlas untouched).
+`town.sh` re-shot on the rebuilt server **and** wasm client (the first re-shot
+had used a server binary older than the geometry change — found by timestamp,
+rebuilt and re-shot): all eight frames. The west-row closeup re-shot at
+11.4h against a fresh server: the ledge line reads, the shadows read plum, no
+floating geometry. `measure_street.py` on the new town-street and concept 09
+with the same street box (320,280,960,700): shadow ratio 7.6% game vs 9.2%
+concept, warm-lit 63.8% vs 56.9% — the shelf casts nothing, so D94's coverage
+holds; the row's read now comes from the shelf's plum top against the warm
+dark wall, which the mesh gate measures.
+
 **D96 — 2026-12-08 — The porch is a block, not a box: the storefront relief
 of reading 10 — the deep projecting roof that casts the concept's broad shadow
 band — closes in the town's geometry, and the sign stands off the false front
