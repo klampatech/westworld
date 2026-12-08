@@ -38,3 +38,6 @@ test-results/
 
 # The world's edits — the dev server's world file
 .world/
+
+# Python proof-harness bytecode
+__pycache__/

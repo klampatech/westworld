@@ -193,6 +193,125 @@ where the build actually is.
   simulates a body it cannot stand on" decision, and "the client's first
   slice") — a duplicate that predates this branch and is left alone here
   rather than renumbered under a live agent.
+## 2026-12-07 — The craft proof walks no more: it asks the server where to
+## stand, and the wash-side juniper is finally seen (D80, W1)
+
+- **What landed.** The craft proof failed CI after D80, because W1 emptied
+  the world's own spawn of junipers — and the walk attempted to fix it could
+  never work: the server owns the player (D30), so a client-side `teleport`
+  is corrected straight back to the spawn, and the chunks a walk would read
+  are dropped with it (the client holds only a 5×5 chunk square around the
+  camera, keep radius 3). The walk was a phantom — it "worked" for hardpan
+  only because that patch happened to sit within the keep radius — and it is
+  the flaky failure the last two handoffs recorded. The proof now uses the
+  mechanism built for exactly this: `--spawn -3,-57` starts the server's body
+  on a column whose boot chunks hold all three drop families. The radius-40
+  initial scan finds them all; the phantom walks (`find_hardpan`,
+  `find_juniper`) and the `settle` race they needed are gone. The column was
+  chosen by probe against the real `World`: of 288 candidates around the
+  tree, (-3,-57) answers sand 8, hardpan 8, juniper 3 inside the window the
+  client actually holds, with its body-level details checked (water cell air,
+  six air cells, trunk column clear). `__pycache__/` is gitignored.
+
+- **How it was verified.** Both binaries were rebuilt first — the tree's
+  binaries were older than D80, the stale-binary trap this session nearly
+  fell into. `tools/proofs/craft.sh` **exit 0**: spawn `-3,-57`, join at
+  (-2.5, 64, -56.5), scan `desert_sand 8 / juniper_log [-3,64,-49] /
+  hardpan [-18,63,-52]`, all four breaks 200, water placed, graph stage
+  reached, `console_errors []`. `cargo test --workspace` **455 passed, 0
+  failed**; clippy `-D warnings` clean; fmt clean. The three temporary probes
+  are removed; `landform.rs` is byte-identical to its D80 commit. The wash-side
+  view D80 owed: `docs/proofs/w1-wash-juniper.png` (+ the crop
+  `w1-wash-juniper-crop.png`) show the tree the client holds — three logs and
+  sixty-seven needle blocks verified in-page — drawn trunk-and-crown exactly
+  as `place_tree` writes it.
+
+- **What the juniper looks like — and the tension it exposes.** From three
+  angles (south, west, and the sun side north-west) the tree reads
+  **purple-black, not olive**: the sun is fixed low in the west (D25) with a
+  40-block shadow reach, and the whole wash country lies in the highlands'
+  long shadow, so the olive albedo (`0x6f7a56`) never reads. That is a
+  measured tension between W1 (green follows the water) and the fixed low sun
+  (the water's country is where the shadow is) — recorded in D80's landing
+  note as a candidate unit of its own: a fill floor for foliage in shade,
+  junipers on the lit bank tops where the gate allows, or the backlit
+  silhouette accepted as the western look.
+
+- **What is NOT verified, and what was skipped.** A second craft-proof run
+  under load — the proof is deterministic now (no teleports, no fixed sleeps),
+  but one green run is one green run; CI runs it again. The silhouette finding
+  is three fixed viewpoints at the default sun, not a sweep. The regenerated
+  `craft-01-drops.png` / `craft-02-graph.png` show the new spawn. The town and
+  daynight proofs were not re-run: craft was the only proof the W1 gate broke,
+  and their spawns are untouched. `well.py`'s mesa read — which teleports
+  client-side and is corrected back the same way — stays a known-vacuous proof
+  until its own unit. No new D-number: this is the proof side of D80, not a
+  new decision.
+
+- **ONE next task.** Unchanged from D80: **architecture and scale hierarchy**
+  — false-front wooden buildings with ¼- and ⅛-block detail (window frames,
+  roof shingles, porch posts) plus a water tower, telegraph poles, crates,
+  barrels and a wagon for scale; rule 3 (the ¼/⅛ block grammar) decides
+  whether the town reads as a place or as Minecraft. The juniper-silhouette
+  finding is recorded above, not queued: it refines the lighting unit, and the
+  town is the subject of reading 09. Before writing anything, confirm the herdr
+  `westworld` loop is stopped — a second writer shared this tree last session;
+  the two showcase servers (8130, 8371) are Kyle's and stay.
+
+## 2026-12-07 — The juniper follows the water: green grows beside the wash
+## and nowhere on the open plain (D80, W1)
+
+- **What landed.** The graphics-overhaul unit for **W1** (D80). Rulebook W1
+  asks that green grow where the ground is lower than its surroundings — a
+  drainage, a seep, the floor of a wash — and nowhere else. The green *ground*
+  already obeyed: `sage_ground` and `field` sit only on `Drainage` and `Field`
+  columns, and `green_is_rare_and_follows_the_water` pins their share under a
+  sixteenth of the surface. The junipers — the only tree green, and the "muted
+  olive" of reading 09 — did not. `tree_in_cell` let a juniper take root on
+  any `Plain` or `Drainage` column with a carve under 1.2, so a probe down a
+  560×560-block region found **735 junipers, 670 of them on open `Plain` and
+  610 more than six blocks from any wash**. Green scattered across the desert
+  is a meadow in disguise: it reads as nothing, and it erases the one cue
+  reading 09 leans on — that the only green is where the water is. The fix
+  gates `tree_in_cell` on wash proximity: `wash_depth` is sampled at the cell
+  and at a ring of eight points about six blocks out, and a juniper grows only
+  if one of them is on the wash (at least 0.05). It still grows through no
+  boardwalk, no standing water (carve over 1.2), no mesa top, no field. The
+  count fell from **735 to 121**, and every one now stands on or beside a wash.
+
+- **How it was verified.** `cargo fmt --check` clean; `cargo test --workspace`
+  **455 passed, 0 failed**; `cargo clippy --workspace --all-targets -- -D
+  warnings` clean; `cargo build --release` clean (42s). `asset-gen check`:
+  **136 checks, 0 failures** — unchanged, because this is world-gen, not
+  texture. The new `junipers_follow_the_water` passes (every juniper has
+  `wash_depth > 0` within eight blocks; there is at least one), and
+  `trees_reach_across_a_chunk_border_without_a_seam` — which had sampled near
+  the origin only because junipers used to scatter there — now finds a juniper
+  through the landform and checks the border its crown reaches across; it
+  passes.
+
+- **What is NOT verified.** The visual effect. The terrain preview
+  (`render-terrain`) draws no trees, so the W1 effect is not visible in
+  `terrain.png`. The town proofs show no junipers and were not re-run: the town
+  stands on a wash-free pad, and a vision read of the current `town-approach.png`
+  confirms **no green anywhere** in the town view — consistent with W1 (no
+  water, no green). Note, though, that reading 09 shows green clustered along
+  the wash/street beside the buildings, so whether the town should be sited
+  *beside a wash* so green can grow is a town-placement question this unit does
+  not answer. The mesher already places `juniper_log` and `juniper_leaves`, so
+  the junipers reach the player, but no headless proof currently shows a
+  wash-side juniper; a wash-side view, or trees drawn in the preview, is what
+  would show W1's effect, and that is still owed. The human playtest pass is
+  still Kyle's.
+
+- **ONE next task.** The next graphics gap: **architecture and scale
+  hierarchy** — false-front wooden buildings with ¼- and ⅛-block detail
+  (window frames, roof shingles, porch posts) plus a water tower, telegraph
+  poles, crates, barrels and a wagon for scale; rule 3 (the ¼/⅛ block grammar)
+  is what decides whether the town reads as a place or as Minecraft. Before
+  writing anything, confirm the herdr `westworld` loop is stopped — a second
+  writer shared this tree last session; the two showcase servers (8130, 8371)
+  are Kyle's and stay.
 
 ## 2026-12-07 — The strata are no longer a layer cake: the cliff faces are
 ## tilted-and-eroded geology, and the preview tells the truth about them
