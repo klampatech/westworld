@@ -471,26 +471,34 @@ or by a test, so it cannot silently rot:
   `--no-town` control that has none.
 - **The world is bigger than one chunk, and the seam is invisible.** The
   server generates any chunk on demand and caches it; the client keeps a
-  square of chunks around the camera (5×5 wanted, one ring more kept) and
-  drops the ones left behind. Measured in the browser: **34 chunks live at
-  once**, **51 fps** at 780×437 under *software* rendering (SwiftShader),
-  chunks arriving ahead of the camera and being dropped behind it. The
+  square of chunks around the camera (7×7 wanted, one ring more kept —
+  D89) and drops the ones left behind. Measured in the browser: **49
+  chunks wanted, all meshed**, **30,786 triangles**, chunks arriving ahead
+  of the camera and being dropped behind it, and — since D89 — the world's
+  edge itself hidden: the haze ramp ends at the nearest the edge can ever
+  be, so the streamed world never ends on a hard line. The
+  proof that the seam is real: meshing each chunk in isolation puts a
+  visible line of wrong light along every chunk border (7,894 pixels of
+  difference in one frame), and the regression test that guards it lives in
+  the suite.
   proof that the seam is real: meshing each chunk in isolation puts a
   visible line of wrong light along every chunk border (7,894 pixels of
   difference in one frame), and the regression test that guards it lives in
   the suite.
 - **The far country washes toward the sky.** The haze is a smoothstep
-  over the distance — from a sixth of the way back from the edge of the
-  streamed world to the edge itself (D88; 8 to 48 blocks at the current
-  radius) — computed in the vertex shader and mixed toward the sky at the
-  fragment's own angle from the sun and its elevation (D67). Proved by
+  over the distance — from a sixth of the way back from the nearest edge
+  the streamed world can ever have to that edge itself (D88, D89; 8 to 48
+  blocks at the current radius) — computed in the vertex shader and mixed
+  toward the sky at the fragment's own angle from the sun and its elevation
+  (D67). Proved by
   negative control: with the haze switched off, **13,608 pixels of one
   frame change** (max channel delta 204), all of them in the far country;
   the near ground is untouched (measured on D28's original lamp). The
-  ramp's maths has five native tests, including one that fails if the
-  haze ever stops covering the world's edge, and one (D88) that fails if
-  the 20-35 block band the vision reads called crisp is ever left crisp
-  again.
+  ramp's maths has six native tests, including one that fails if the
+  haze ever stops covering the world's edge (D89 walks the camera to every
+  chunk of the wanted square and fails if the world ever ends inside the
+  ramp's end), and one (D88) that fails if the 20-35 block band the vision
+  reads called crisp is ever left crisp again.
 - **The player has a body, and the body stops.** The player is a Rapier
   capsule in `westworld-sim` — the crate that compiles to both native and
   wasm, so the client's prediction and the server's simulation are the
@@ -807,8 +815,12 @@ A second *player*, session management, chat and social are later. The
       pillar in the chunk to the west casts its shadow into the chunk being
       meshed — and that the same chunk meshed in isolation does not see it
       (the negative control).* *Measured: 34 chunks live
-      at once, 51 fps under software rendering; the horizon is still a
-      hard edge where the world stops, because there is no fog yet.*
+      at once, 51 fps under software rendering. The hard horizon line this
+      note carried is closed: D89 streams one ring further out and ties the
+      haze ramp's end to the nearest the world's edge can ever be — the
+      edge is now always at full sky (measured: the worst-case frame's
+      "distinct, straight horizontal cutoff" is gone, 15,871 changed pixels
+      in the rows where the old edge projected).*
 - [ ] Walk, sprint, jump, collide, and look around with mouse look
       (**D27** — the player is a body and the camera is its eyes: the
       player walks, sprints, jumps, lands, and stops at the foot of a
@@ -1330,6 +1342,82 @@ This spec is ready to be built when:
 ## 12. Decisions log
 
 Each decision is atomic: when, what, why, and what was rejected.
+
+**D89 — 2026-12-08 — The world ends one ring further out than the haze
+ends: the streaming radius is three, and the lamp ends at the nearest edge
+the world can ever have (rule 4, the edge half).**
+
+D88 left one gap open: the streamed world still ended on a hard horizon
+line. The measurement said where it lived. The client *requests* exactly
+the square of `WANT_RADIUS` chunks around the camera's chunk, so the
+streamed world ended between 32 and 48 blocks from the camera — wherever
+the camera happened to sit inside its own chunk — while the haze lamp
+ended at `(WANT_RADIUS + 1) * 16` = 48, assuming the edge was always a
+whole chunk past the last wanted one. At the nearest possible edge the
+ramp carried only about two thirds of the sky, and the committed foundation
+frame read as "a visible, nearly horizontal terrain cutoff … hard and
+straight in places … abrupt and geometric, like rendered geometry ending
+at a world boundary". The worst case was measured directly: a camera half
+a block from a chunk boundary, facing the edge, put the old world's end at
+32.5 blocks — "a distinct, straight horizontal cutoff across the
+lower-middle terrain where the ground abruptly ends against the haze".
+
+The fix is two coupled halves. **The ring:** `WANT_RADIUS` goes from two
+to three, so the wanted square is 7×7 (49 chunks) and the world's edge is
+now between 48 and 64 blocks from the camera — never closer than
+`WANT_RADIUS * 16`. **The coupling:** the lamp's end becomes
+`WANT_RADIUS * 16`, the nearest the edge can ever be, instead of
+`(WANT_RADIUS + 1) * 16`. With radius three the lamp's numbers are
+unchanged — still 8 to 48 blocks, byte-identical to D88's approved lamp —
+but the coupling is now correct: the ramp finishes at or before the nearest
+possible edge, so the edge is always at full sky and never reads as a line.
+A new native test walks the camera to every chunk of the wanted square and
+each extreme position inside it, and fails if the world ever ends inside
+the ramp's end; the keep-radius test moved with the radius (keep is now 4).
+
+Measured after, pinned-hour A/B pairs (hour 12, day length pinned, same
+seed, same camera — the seed is a server constant, so the two builds draw
+the same country): the spawn frame's faint cutoff band is "essentially
+gone … the terrain blends into the haze more smoothly", 6,462 pixels
+changed (0.70%), all of them above row 437, the near country untouched;
+the worst-case frame's "distinct, straight horizontal cutoff" is "gone;
+the terrain fades into the distance smoothly, with no obvious sharp edge",
+17,999 pixels changed (1.95%), 15,871 of them in the exact rows where the
+old 32.5-block edge projected. The town frames keep D88's reads — street:
+"a dusty golden-hour western street … the far end dissolves into warm
+atmospheric haze, not a hard-edged endpoint"; approach: "no obvious hard
+horizontal world edge … a dusty golden-hour western vista". `daynight.sh`
+green with the same means D88 measured (noon (159,138,99), midnight
+(83,69,49)). `asset-gen check`: 136 checks, 0 failures — untouched.
+
+The cost, measured not assumed: chunks 25 → 49, triangles 15,522 → 30,786
+(double). On the loaded build box (load average 12-19 on 16 cores) the
+780×437 software-rendering frame rate went from 22.4 (one run, before) to
+18.7-19.9 (three runs, after) — about 13% down, though single-run fps on
+this box is noisy (the pinned A/B measured 11.8 old vs 13.9 new, inverted),
+so −13% is the loaded-box upper bound and the triangle count is the stable
+fact. The `loop` proof's sprint and gallop stages failed on this loaded box
+— and failed on the **old** client too (sprint 3.90 and gallop 5.11 against
+the new client's 3.81 and 1.81): the load flake D88's handoff named, not a
+regression, and the proof-side fix (wait for the thing, do not assume it)
+stays queued. CI runs the full suite on an unloaded runner.
+
+Rejected: **ending the lamp at 32 without adding the ring** — the literal
+"nearest possible edge" at radius two. It compresses the ramp to 5.3 → 32,
+which more than doubles the haze at 24 blocks (0.35 → 0.78), regressing
+D88's measured midground, and dissolves everything past 32 blocks to flat
+sky — the town's far half with it. The ring is what keeps D88's lamp
+byte-identical while hiding the edge. **A radius of four** — 81 chunks
+wanted, double the cost again, for no edge further out than 48 that the
+ramp cannot already cover. **A skybox or ground skirt to hide the edge** —
+a new render path for what the streaming coupling already solves, and
+D28 chose a wash, not a backdrop.
+
+The honest limits: frame rate at 1080p on a mid-range GPU is still not
+measured (the spec has said so since D23); the facade striping artifact is
+pre-existing and belongs to the lighting unit; and the `loop` proof's
+timing stages are flaky on a loaded box on **both** clients, which is a
+proof problem the next session should fix or exempt, not a graphics one.
 
 **D88 — 2026-12-08 — The haze ramp starts a sixth of the way back from the
 world's edge, not half: the midground desaturates where the old ramp left it
