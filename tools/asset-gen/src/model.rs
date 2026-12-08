@@ -430,9 +430,26 @@ pub fn rider() -> Model {
 /// person looking at the street can tell the two apart at a glance rather
 /// than by counting hats. A western town with one man in it and two identical
 /// men is a town with a costume problem.
+///
+/// **The proportions are the cast's** (D85, built out by D90): head/height
+/// **0.138** (1:7.2), shoulders about **0.49** across, and every limb a
+/// **wedge — thick at the shoulder or hip, thin at the elbow or knee** —
+/// which is what C's render reads as facets where a minifig's uniform boxes
+/// do not. The numbers are lifted from the C candidate in
+/// `tools/props/character-prototype.py` (head 0.27 on a 1.956 figure, thigh
+/// 0.09 at the hip to 0.068 at the knee, shin 0.068 at the knee to 0.05 at
+/// the ankle, upper arm 0.058 at the shoulder to 0.05 at the elbow, forearm
+/// 0.05 at the elbow to 0.04 at the wrist) and carried into the box channel
+/// the client draws: a `taper` above 1.0 widens the part's far (+y) end,
+/// which for a hanging limb is the shoulder or the hip, so the wedge
+/// thickens exactly where C's cones do. The skeleton, the clothes and the
+/// gait rig are the old one's: 19 parts, the legs half a cycle apart, each
+/// arm against the leg on its own side. The test
+/// `the_townsman_wears_the_cast_treatment` measures the ratio and the
+/// facets, so the treatment cannot drift back by accident.
 // The parts are appended one at a time, each with the comment that says what
-// it is and why it is that shape; folding them into a `vec![]` would cost
-// every one of those comments, and the legs and arms append in loops as
+// it is and why it is that shape; folding them into a `vec![]` would
+// cost every one of those comments, and the legs and arms append in loops as
 // well. The list is built once at start-up and is not hot.
 #[allow(clippy::vec_init_then_push)]
 pub fn townsman() -> Model {
@@ -446,55 +463,76 @@ pub fn townsman() -> Model {
     let mut parts = Vec::new();
 
     // 0 — the hips, the root. A standing figure's root is its hips; the legs
-    // hang from here and the boots reach the ground.
-    parts.push(part(
-        "hips",
-        None,
-        trousers,
-        [0.0, 0.88, 0.0],
-        [0.0, 0.09, 0.0],
-        [0.36, 0.18, 0.24],
-    ));
-    // 1 — the torso, in the coat. It bobs a little with the walk.
-    parts.push(swinging(
+    // hang from here and the boots reach the ground. The pelvis is a wedge
+    // the way C's is: narrower at the crotch (0.24) than at the waist
+    // (0.27), so the taper runs the same way as the limbs' — the far (+y,
+    // waist) end the wider one.
+    parts.push(tapered(
         part(
-            "torso",
-            Some(0),
-            coat,
-            [0.0, 0.18, 0.0],
-            [0.0, 0.24, 0.0],
-            [0.42, 0.48, 0.26],
+            "hips",
+            None,
+            trousers,
+            [0.0, 0.98, 0.0],
+            [0.0, 0.09, 0.0],
+            [0.24, 0.18, 0.19],
+        ),
+        1,
+        1.125,
+    ));
+    // 1 — the torso, in the coat. It bobs a little with the walk, and it is
+    // C's chest: narrow at the waist (0.28), broad at the shoulders (0.34),
+    // squashed front-to-back (about 0.75 of the width), so the coat reads as
+    // a chest and not as a crate.
+    parts.push(swinging(
+        tapered(
+            part(
+                "torso",
+                Some(0),
+                coat,
+                [0.0, 0.18, 0.0],
+                [0.0, 0.185, 0.0],
+                [0.28, 0.37, 0.20],
+            ),
+            1,
+            1.21,
         ),
         0.03,
         0.0,
     ));
-    // 2 — the head.
+    // 2 — the head. C's head is 0.27 on a 1.956 figure — the 0.138 ratio
+    // that is the whole point of the treatment: big enough to read at forty
+    // blocks, nowhere near a minifig's 0.25.
     parts.push(part(
         "head",
         Some(1),
         skin,
-        [0.0, 0.48, 0.0],
-        [0.0, 0.11, 0.0],
-        [0.22, 0.22, 0.22],
+        [0.0, 0.37, 0.0],
+        [0.0, 0.135, 0.0],
+        [0.23, 0.27, 0.25],
     ));
-    // 3, 4 — a black hat: a brim and a crown. The rider's hat is brown
-    // leather; this one is black, which is the cheapest way to tell two
-    // people apart at forty blocks.
+    // 3, 4 — a black hat: a brim and a creased crown. The rider's hat is
+    // brown leather; this one is black, which is the cheapest way to tell
+    // two people apart at forty blocks. The crown narrows to the top exactly
+    // as C's does (0.236 at the band to 0.184 at the crown's top).
     parts.push(part(
         "hat_brim",
         Some(2),
         hat,
-        [0.0, 0.22, 0.0],
-        [0.0, 0.02, 0.0],
-        [0.46, 0.04, 0.46],
+        [0.0, 0.27, 0.0],
+        [0.0, 0.015, 0.0],
+        [0.42, 0.03, 0.42],
     ));
-    parts.push(part(
-        "hat_crown",
-        Some(3),
-        hat,
-        [0.0, 0.04, 0.0],
-        [0.0, 0.08, 0.0],
-        [0.24, 0.16, 0.24],
+    parts.push(tapered(
+        part(
+            "hat_crown",
+            Some(3),
+            hat,
+            [0.0, 0.0, 0.0],
+            [0.0, 0.075, 0.0],
+            [0.236, 0.15, 0.236],
+        ),
+        1,
+        0.78,
     ));
     // 5 — the neckerchief, at the collar. It is the one warm colour on the
     // figure and it sits where a neckerchief sits.
@@ -502,45 +540,58 @@ pub fn townsman() -> Model {
         "neckerchief",
         Some(1),
         neckerchief,
-        [0.0, 0.44, 0.0],
+        [0.0, 0.33, 0.0],
         [0.0, 0.0, -0.01],
-        [0.26, 0.07, 0.28],
+        [0.27, 0.07, 0.28],
     ));
-    // 6 — a gun belt. A western town without one is a village.
+    // 6 — a gun belt. A western town without one is a village. It sits at
+    // C's waist height and is a shade wider than the pelvis over it, so the
+    // belt reads as a belt and not as a stripe on the hips.
     parts.push(part(
         "belt",
         Some(0),
         leather,
-        [0.0, 0.12, 0.0],
+        [0.0, 0.07, 0.0],
         [0.0, 0.0, 0.0],
-        [0.39, 0.06, 0.27],
+        [0.29, 0.06, 0.22],
     ));
 
     // The legs. A walk moves the two legs half a cycle apart, which is what
-    // makes it a walk and not a march.
-    for (side, x, phase) in [("left", 0.10, 0.0), ("right", -0.10, 0.5)] {
+    // makes it a walk and not a march. Each limb is C's wedge: the thigh is
+    // 0.18 across at the hip and 0.136 at the knee (C's 0.09 to 0.068), the
+    // shin 0.136 at the knee and 0.10 at the ankle (C's 0.068 to 0.05), so
+    // the leg narrows down the way a leg does and not like a pipe.
+    for (side, x, phase) in [("left", 0.095, 0.0), ("right", -0.095, 0.5)] {
         let thigh = parts.len();
         parts.push(swinging(
-            part(
-                &format!("thigh_{side}"),
-                Some(0),
-                trousers,
-                [x, -0.02, 0.0],
-                [0.0, -0.22, 0.0],
-                [0.16, 0.44, 0.18],
+            tapered(
+                part(
+                    &format!("thigh_{side}"),
+                    Some(0),
+                    trousers,
+                    [x, 0.06, 0.0],
+                    [0.0, -0.22, 0.0],
+                    [0.136, 0.44, 0.15],
+                ),
+                1,
+                1.32,
             ),
             0.50,
             phase,
         ));
         let shin = parts.len();
         parts.push(swinging(
-            part(
-                &format!("shin_{side}"),
-                Some(thigh),
-                trousers,
-                [0.0, -0.44, 0.0],
-                [0.0, -0.19, 0.0],
-                [0.14, 0.38, 0.15],
+            tapered(
+                part(
+                    &format!("shin_{side}"),
+                    Some(thigh),
+                    trousers,
+                    [0.0, -0.44, 0.0],
+                    [0.0, -0.24, 0.0],
+                    [0.10, 0.48, 0.11],
+                ),
+                1,
+                1.36,
             ),
             0.22,
             phase,
@@ -549,38 +600,50 @@ pub fn townsman() -> Model {
             &format!("boot_{side}"),
             Some(shin),
             leather,
-            [0.0, -0.38, 0.0],
-            [0.0, 0.02, -0.05],
+            [0.0, -0.48, 0.0],
+            [0.0, -0.06, -0.05],
             [0.15, 0.12, 0.28],
         ));
     }
 
     // The arms. Each swings **against** the leg on its own side — the left
     // arm with the right leg — which is the difference between a person
-    // walking and a toy soldier.
-    for (side, x, phase) in [("left", 0.26, 0.5), ("right", -0.26, 0.0)] {
+    // walking and a toy soldier. The shoulders are pulled in to C's span
+    // (about 0.49 across the outer edges) and the arms are wedges too: the
+    // upper arm 0.116 at the shoulder to 0.10 at the elbow (C's 0.058 to
+    // 0.05), the forearm 0.10 at the elbow to 0.08 at the wrist (C's 0.05
+    // to 0.04).
+    for (side, x, phase) in [("left", 0.19, 0.5), ("right", -0.19, 0.0)] {
         let upper = parts.len();
         parts.push(swinging(
-            part(
-                &format!("upper_arm_{side}"),
-                Some(1),
-                coat,
-                [x, 0.42, 0.0],
-                [0.0, -0.17, 0.0],
-                [0.12, 0.34, 0.13],
+            tapered(
+                part(
+                    &format!("upper_arm_{side}"),
+                    Some(1),
+                    coat,
+                    [x, 0.36, 0.0],
+                    [0.0, -0.15, 0.0],
+                    [0.10, 0.30, 0.10],
+                ),
+                1,
+                1.16,
             ),
             0.40,
             phase,
         ));
         let forearm = parts.len();
         parts.push(swinging(
-            part(
-                &format!("forearm_{side}"),
-                Some(upper),
-                coat,
-                [0.0, -0.34, 0.0],
-                [0.0, -0.15, 0.0],
-                [0.10, 0.30, 0.11],
+            tapered(
+                part(
+                    &format!("forearm_{side}"),
+                    Some(upper),
+                    coat,
+                    [0.0, -0.30, 0.0],
+                    [0.0, -0.14, 0.0],
+                    [0.08, 0.28, 0.08],
+                ),
+                1,
+                1.25,
             ),
             0.20,
             phase,
@@ -589,7 +652,7 @@ pub fn townsman() -> Model {
             &format!("hand_{side}"),
             Some(forearm),
             skin,
-            [0.0, -0.30, 0.0],
+            [0.0, -0.28, 0.0],
             [0.0, -0.05, 0.0],
             [0.09, 0.10, 0.10],
         ));
@@ -906,6 +969,80 @@ mod tests {
         assert!(
             height > 1.7 && height < 2.1,
             "the townsman is {height} blocks tall with his hat on"
+        );
+    }
+
+    #[test]
+    fn the_townsman_wears_the_cast_treatment() {
+        // D85 settled the cast's treatment and D90 built the standing
+        // figures out of it. The numbers are measured here, because a
+        // treatment that is only written down is a treatment that drifts
+        // back to a minifig by the next edit.
+        let model = townsman();
+        let (low, high) = model.extent();
+        let height = high[1] - low[1];
+        let head = model
+            .parts
+            .iter()
+            .find(|p| p.name == "head")
+            .expect("the townsman has a head");
+        let ratio = head.size[1] / height;
+        assert!(
+            (ratio - 0.138).abs() < 0.005,
+            "the head is {ratio:.3} of the height; the cast treatment is 0.138 (1:7.2)"
+        );
+        // The shoulders are pulled in to the treatment's span: C's figure is
+        // about 0.49 across the outer edges of the shoulders, where the old
+        // box figure was 0.64 — wide-shouldered and small-headed, which is
+        // the minifig read turned inside out.
+        let frames = model.frames(0.0, 0.0);
+        let mut max_x = f32::MIN;
+        let mut min_x = f32::MAX;
+        for (part, frame) in model.parts.iter().zip(&frames) {
+            if !part.name.starts_with("upper_arm_") {
+                continue;
+            }
+            for corner in part.corners() {
+                let p = frame.apply(corner);
+                max_x = max_x.max(p[0]);
+                min_x = min_x.min(p[0]);
+            }
+        }
+        let span = max_x - min_x;
+        assert!(
+            (span - 0.49).abs() < 0.06,
+            "the shoulders are {span:.3} across; the cast treatment is about 0.49"
+        );
+        // Faceted: every limb is a wedge — thick at the shoulder or hip, thin
+        // at the elbow or knee — which is C's read. A taper above 1.0 widens
+        // the part's far (+y) end; for a hanging limb that end is the
+        // shoulder or the hip, so the limb must taper *up*, not down.
+        for name in ["thigh_left", "shin_left", "upper_arm_left", "forearm_left"] {
+            let part = model
+                .parts
+                .iter()
+                .find(|p| p.name == name)
+                .unwrap_or_else(|| panic!("no {name}"));
+            assert!(
+                part.taper > 1.0 && part.taper_axis == 1,
+                "{name} is not a wedge thick at the top: taper {} on axis {}",
+                part.taper,
+                part.taper_axis
+            );
+        }
+        // And the player is the same man: the derived model carries the same
+        // proportions, because it is built from this skeleton.
+        let player = player();
+        let (pl, ph) = player.extent();
+        let phead = player
+            .parts
+            .iter()
+            .find(|p| p.name == "head")
+            .expect("the player has a head");
+        let pratio = phead.size[1] / (ph[1] - pl[1]);
+        assert!(
+            (pratio - 0.138).abs() < 0.005,
+            "the player's head is {pratio:.3} of the height"
         );
     }
 
