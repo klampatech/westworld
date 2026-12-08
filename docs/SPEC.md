@@ -1344,6 +1344,82 @@ This spec is ready to be built when:
 
 Each decision is atomic: when, what, why, and what was rejected.
 
+**D93 — 2026-12-08 — The split: a cast shadow is not a face turned away.
+Reading 09's two shadow populations are now two lights — cast shadows carry
+the plum, shaded faces read the warm dark — and the vertex grows an
+eleventh float, `turned` (the lighting unit, coverage half).**
+
+D92 fixed the shadow's hue and left its coverage owed: the mesher carried
+every corner the sun could not reach — a **cast shadow** (a face the sun
+looks at, the ray to it blocked) *and* a **face turned away** (the face's
+own normal looks away, so no ray is even cast) — to the same plum. Reading
+09 does not. Its dark pixels split into two populations, measured off the
+concept itself: warm-dark at a 36% share, median **(82,31,24)** — deep
+reddish-brown, "the shaded faces of buildings and canyon formations" — and
+plum at a 4–5% share, median (38,19,24), reserved for cast shadows on the
+ground. The backlit street, measured the same way, read **56% dark-plum
+against 9% warm-dark**: every turned-away facade in the frame was carried
+to the same plum as the street's cast shadows, and the picture said so —
+"plum-purple is the dominant ground and shadow colour" against the
+concept's warm-dominant read.
+
+The fix is the split, in the mesher and the shader together. The vertex
+grows an eleventh float, `turned` (0..=1): the chunk mesher, the detail-box
+mesher and the entity mesher all set it where `face_sun <= 0`, and their
+`shadow` channel — D69's plum carry — is now 1 only where the sun looks at
+the face and the ray is blocked. The shader's `shade()` grows the second
+light: a turned-away face reads the **warm dark**, the sun's colour at
+`TURN_SHARE = 0.42`, and takes no violet carry at all. On the approved
+canyon red `#b5502b` that light measures **(81,33,16)** — the concept's own
+dark-warm median, not a darkened copy of it. The warm dark is carried only
+as far as `palette.warmth` (the fill's own curve, `light` squared) returns
+it, so as the hour falls the turned-away face falls back to the shade's own
+colour: night keeps the night's colour (D61) rather than reading warm in a
+sun that is not there. Both backends take every constant from the palette
+or the one `shade()` — WebGL2 via `u_warmth`, software via the same Rust —
+so neither can drift, and `tools/asset-gen`'s preview carries the same
+split. The atlas is untouched; `asset-gen check` stays 136/0 and the atlas
+rebuilt byte-identical.
+
+Rejected: **a thirteenth float, or reusing `sun`/`ambient` to encode the
+third state** — the two states are orthogonal facts about a corner, and
+one float each keeps the interpolation honest: a cast-shadow edge still
+blends warm-to-violet across the `shadow` channel alone, and a turned-away
+face is uniform in `turned` because `face_sun` is per-face. **Brightening
+the warm dark past the concept's median** — (82,31,24) is the concept's own
+measurement; a brighter warm dark moves away from it, the same reasoning
+D92 used for the plum. **Moving the sun, its reach, or the town's layout
+to reduce the street's shadow coverage** — with the split landed the
+`--no-town` control measures **0% dark-plum**, so every plum pixel left on
+the street is a building's legitimate cast shadow; the coverage gap against
+the concept's 4% is the town's geometry under rule 4's sun, and it belongs
+to the architecture unit, not to the light model. **Chasing the facade
+striping artifact in this unit** — it is on sunlit faces, which this unit
+does not touch; the re-shot frame's tight crop now reads as the plank
+texture's own grain (measured: grain lines every 8px of the tile, a 45%
+luminance dip — the weathering the art direction asks for), and the rest
+is diagnosed, not fixed, in the handoff.
+
+Measured: `cargo test --workspace` **473 passed, 0 failed** (470 before,
++3 for the new pins: the warm-dark/cast-shadow split in the shader, the
+night fallback, and the mesher's turned-vs-cast invariant); clippy
+`-D warnings` clean; `cargo fmt --check` clean; `asset-gen check` **136
+checks, 0 failures**; the atlas rebuilt **byte-identical** and every model
+byte-identical (this is the render channel, not the paint). The wasm was
+rebuilt and `town.sh` re-shot on it. The backlit street's dark population,
+measured the same way D92's handoff measured it: **dark-plum 56% → 23%,
+warm-dark 9% → 35%** against the concept's **4–5% and 36%** — the warm dark
+now *is* the concept's share, and the plum that remains is cast shadow only
+(the `--no-town` control: 0%). `daynight.sh` green — midnight **82.8/69.4/
+49.3** under noon **159.2/138.3/98.5**, the pre-split record to the decimal:
+the night did not move. `climate.sh` and `horse.sh` green. The vision read
+of the re-shot street: "mostly reads as warm low sunlight on wood and sandy
+surfaces, with violet-plum concentrated in shadowed ground areas; the
+shaded building faces remain warm-dark brown." **What is not proven:** the
+street's dark-plum coverage (23%) is still above the concept's 4% — those
+are legitimate building shadows, and closing that gap is the town's
+geometry, not the light. The facade striping is diagnosed, not fixed.
+
 **D92 — 2026-12-08 — The shadow plum is the concept's own measurement, not a
  bluer approximation: the palette's shade moves from `#4a3357` to `#4f324f`,
  and the backlit street stops reading cool (the lighting unit, hue half).**
