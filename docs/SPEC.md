@@ -108,17 +108,63 @@ stays generic forever.
 
 ### Layer 2 — the western layer (where the game's identity lives)
 
+Expanded on 2026-12-07 (D70–D78). The map of these systems — what each one
+is, where it came from, what it needs — is `docs/WESTERN-LAYER.md`.
+
+**The frontier**
+
 | System | Contents |
 |---|---|
 | Ranching | Cattle, breeding, grazing, herd value, brand/mark |
-| Horses | Ride, tame, breed, stamina, condition, sale value |
+| Cattle drives | Strays, roundups, the drive to market, the payout |
+| Horses | Ride, tame, breed, stamina, condition, sale value, and a horse that is *yours* across saves |
+| Claims & deeds | A stake in the ground the server owns, a deed the player carries, a town tax on the claim |
+
+**The street**
+
+| System | Contents |
+|---|---|
 | Trade posts | Towns, stores, NPC traders, prices, barter, a working currency |
+| Money & debt | A currency the player earns, a bank that lends against a claim |
+| Stock that moves | The general store's inventory turning with the season and the trade route |
+| The saloon | Poker, drinks, a room to rent, a board in the back, a fight that breaks out |
+
+**The law**
+
+| System | Contents |
+|---|---|
 | Guns | Revolvers and lever-action guns — accuracy, reload time, ammo, wear |
+| The duel | High noon as a **rules overlay**: a line, a draw window, a trigger discipline. Refusable, interruptible, witnessed |
 | Law | Bounties, wanted level, witnesses, lawmen, reputation per town |
+| Reputation | Per town, and a role axis — lawman, outlaw, rancher, drifter |
+
+**The land**
+
+| System | Contents |
+|---|---|
 | Scarcity | Water sources, wells, carry weight, heat and dust exposure |
+| Cold | One body temperature with a heat side and a cold side, so the desert at night is cold too |
+| Fire | A world object that spreads, burns what you built, and can be fought |
+| Weather | Rain that fills a cistern, a storm that stops travel, a dust storm that already exists |
 | Landscape | Mesa/butte/canyon with strata banding, arroyos, alkali flats, juniper |
+| Predators | Cougar, wolf, coyote — the land is alive and not only stocked |
+
+**The word**
+
+| System | Contents |
+|---|---|
+| The board | A bulletin board per town; **postings the server owns** — jobs, bounties, lost herds, prices, notices |
+| The wire | The telegraph carrying postings and state between towns — prices, rumours, the law's attention |
 | Diegetic story | Wanted posters, ledgers, newspapers, telegraph, signage, campfires |
-| Economy | Supply/demand, trade routes, prices that move with supply and season |
+| Social | Strangers on the road, companions, rumours with a half-life |
+| The camera | A camera item and photo subjects — the journal of a photographer |
+| The journal | Bounties, deeds, and the things you did, recorded |
+
+**The self**
+
+| System | Contents |
+|---|---|
+| Professions | Skill tracks the server owns, and the access each one buys — the marshal may open a cell, the cook's pot makes a better meal |
 
 ### The boundary rule
 
@@ -142,9 +188,43 @@ Things that are **out**, permanently, unless Kyle reopens them:
 - Villager trading-hall mechanics, wandering-trader economy
 - Complex villager pathfinding AI beyond role schedules
 - End portals, enchanting, procedural structures beyond town templates
-- Cinematics, cutscenes, dialogue trees, voice acting
+- **Scripted narrative sequences** — cutscenes, dialogue trees, voice
+  acting, and any camera that takes the player out of their body to watch a
+  scene play (**D70** — this line was narrowed, not opened; see below)
 - Console / mobile / handheld platforms at launch
 - Modding API in v1
+
+### The reopen of 2026-12-07 (D70)
+
+Kyle reopened one line of the ceiling on 2026-12-07, and the reopening is
+narrower than it first looks.
+
+The old line — *"Cinematics, cutscenes, dialogue trees, voice acting"* — did
+two jobs at once. It kept the project out of RDR2's cinematic register, which
+is the register § 3 says voxels cannot carry. But it also closed the door on
+**every kind of scripted event**, and that was never what the ceiling was
+for. A train robbery is not a cutscene.
+
+So the line is rewritten: **scripted narrative sequences are out; scripted
+*scenarios* are in.** A scripted scenario is a systems event with a fixed
+shape — a state machine the server owns, a start condition, a set of legal
+player moves, and an outcome the world records. The train runs on a schedule
+you can learn; bandits are on the board; you may rob the train, ride it, or
+take the law's side, and the world records which. The jail break is a
+building with a guard schedule, a way to pay or lie, and a way out.
+
+What stays out is exactly what should stay out: **no camera that takes the
+player out of their body to watch a scene play.** That one clause forbids
+cutscenes, dialogue trees and voice acting, and it also forbids the two
+cameras the expansion *needs* — the bench camera and the duel camera — both
+of which are the player doing a thing, not watching one.
+
+The scope grew; the discipline did not. The discipline is the phase plan in
+§ 8, and the rule is now explicit:
+
+> **If a system is not in a phase, it is not in the game.**
+
+The map of everything the expansion covers is `docs/WESTERN-LAYER.md`.
 
 ### Legal constraint (binding)
 
@@ -220,7 +300,7 @@ legitimate, shippable target.
 | Lighting | **Sky + block light, computed server-side, shipped with chunks** | Light BFS in a browser tab is a classic cost you do not want to pay per client. |
 | World format | **16×16×256 sections**, `u16` block palette, server-authoritative edits delta-streamed | Fixed section height keeps the vertical dimension (canyon walls, mine shafts, mesa cliffs) honest. |
 | Persistence | **Chunk deltas server-side** + IndexedDB client cache | The IndexedDB part-store trick Kyle already runs turns a 493 MiB cold start into a 0-byte warm start. |
-| Networking | **WebTransport** — datagrams for entity state, reliable stream for block edits and chunk deltas | Loss-tolerant state vs. loss-intolerant edits, on one transport. |
+| Networking | **WebTransport** — datagrams for entity state, reliable stream for block edits and chunk deltas | Loss-tolerant state vs. loss-intolerant edits, on one transport. **Prerequisite: a secure context on the dev server** (D77) — WebTransport cannot be opened without TLS, so TLS is the first task of Phase 4. D29 deferred the transport for exactly this reason and made the authority model transport-agnostic so the swap would touch the pipe and not the model. |
 | Physics | **Rapier** (Rust, WASM-compatible) | Confirmed by Kyle, 2026-12-01. One language across server and client, one physics engine, no dependency on another project's character controller. |
 | Toolchain | **Rust 1.95.0**, `rust-toolchain.toml` pinned, `wasm32-unknown-unknown` target | Pinned so CI and every machine agree. |
 
@@ -1067,29 +1147,105 @@ round. Phase 1's units are all landed; the phase's *playtest* acceptance —
 a player survives three in-game days by planning — is a human question and
 stays open.*
 
+### Phase 1b — The bench (the game's signature verb)
+
+**Goal:** a player opens a bench, lays out a shape, and watches it become an
+object. Kyle described this on 2026-12-07 — *the camera pans over a crafting
+table grid, you place the items in there with your hands and SMASH IT with a
+big ol hammer*.
+
+**Scope, in order:**
+
+1. **The UI foundation.** A panel system, a pack screen, a slot grid, a text
+   panel, a modal that takes the mouse without pausing the world. The client
+   has a hotbar and nothing else; every screen in the expansion plugs in
+   here, so it comes first.
+2. **The shaped grid.** Recipes carry a *shape* — a set of positions — not a
+   multiset of counts. The recipe table, the server's craft handler and the
+   refusal message all change, and the server still owns the answer.
+3. **The bench.** The camera, the hands, the hammer, the impact, the result.
+   The presentation of a craft the server already granted.
+
+**Playtest acceptance:** a player lays two planks and a stick in the right
+cells, swings, and gets the thing — and lays them in the wrong cells and is
+told *why* it did not work.
+
+### Phase 1c — The board and the wire
+
+**Goal:** the world has somewhere for things to arrive.
+
+1. **The board.** A bulletin board in every town. Postings are **server-owned
+   records** — a job, a bounty, a lost herd, a price, a notice, a rumour —
+   with an owner, a place, a deadline and a reward. The player reads the
+   board, accepts a posting, and the world changes because the server
+   changed it.
+2. **The wire.** The telegraph carries postings and state between towns.
+   Prices move, rumours travel, the law's attention moves. A rumour travels
+   at the speed of the wire: slower than a horse, faster than a man on foot.
+
+**Why this is a phase of its own:** it is the delivery mechanism for the
+western layer. A train robbery, a bounty hunt, an escort job and a missing
+cow are otherwise four bespoke systems with four UIs and four triggers. On
+the board they are the same thing — a posting — so a new western feature
+costs one new posting kind and no new delivery. Everything after this phase
+is cheaper because this phase exists.
+
+**Playtest acceptance:** a posting appears in one town, and the player finds
+it there.
+
 ### Phase 2 — The western layer
 
-Cattle and ranching, trade posts and a working economy, revolvers and lever
-guns, law and bounties, reputation, diegetic storytelling.
+Cattle and ranching, cattle drives, trade posts and a working economy, money
+and debt, revolvers and lever-action guns, the duel, law and bounties,
+reputation per town and a role axis, professions, claims and deeds, and the
+social layer — the saloon, strangers on the road, companions, rumours, the
+camera, the journal. Cold, fire, weather with teeth and predators complete
+the survival layer's other half. Every one of these arrives **through the
+board**, not as its own cutscene.
 
-**Playtest acceptance:** a player can raise a herd, sell it, get a bounty,
-and have the world respond to their reputation.
+**Playtest acceptance:** a player can raise a herd, drive it to market, sell
+it, take a bounty, take a profession, stake a claim, and have the world
+respond to their reputation.
 
 ### Phase 3 — World breadth
 
 3–6 biomes, 8–12 town templates, richer NPC roles and schedules, ore claims
-and mining.
+and mining, and the **camps** — the Native nations' camps as town templates
+with a layout grammar, the same shape as the Anglo street. A camp is
+neighbours and trading partners first and a fight last, and the nation is
+named specifically.
 
 ### Phase 4 — Multiplayer and persistence hardening
 
-More than two players, session lifecycle, chunk resync under loss, save
-migration, the cold-start path.
+**In order, and the order matters:**
+
+1. **TLS on the dev server.** WebTransport needs a secure context, and the
+   dev server is plain HTTP over Tailscale. A certificate and a hostname, or
+   a loopback terminator. Without this the transport cannot be opened in the
+   dev environment at all, so it is the first task of the phase (D77).
+2. **The transport.** Datagrams for entity state, a reliable stream for
+   edits and chunk deltas. The authority model and the wire format do not
+   change; only the pipe does (D29 deferred this deliberately, and this is
+   the phase that pays it off).
+3. **More than two players**, session lifecycle, chat.
+4. **Chunk resync under loss**, save migration, the cold-start path.
 
 ### Phase 5 — Ship
 
-Content breadth to a shippable sandbox. **"Everything" is not Phase 5** —
-it is a separate multi-year program, and calling it a phase is how projects
+Content breadth to a shippable sandbox. **"Everything" is not Phase 5** — it
+is a separate multi-year program, and calling it a phase is how projects
 die.
+
+### Where the graphics directive sits
+
+Kyle's directive of 2026-12-06 — *stop adding features and make the game
+look like the concept art* — is a **Phase 0 deliverable**: the art direction
+is Phase 0's work (D16), and the gap list it names (W2, W3, W1, the
+architecture and scale hierarchy, weathering, the character treatment) is
+bounded. It closes before Phase 1b begins, because a game that reads as
+Minecraft does not get rescued by a crafting bench. It is a *sequence*, not
+a conflict: the graphics units touch terrain, architecture and sky; Phase 1b
+and 1c touch the UI and the server's content, and the two do not overlap.
 
 ---
 
@@ -1107,6 +1263,10 @@ die.
 | **Agents compress code, not design or art** | The 5th-ranked difficulty (NPC depth) and 6th (art volume) are the ones agents cannot compress | Humans own design and art direction; agents own engineering, tooling, content pipelines, and the screenshot/test harness |
 | **Multiplayer voxel delta ordering** | Edit ordering, chunk resync, memory ceilings — classic and nasty | Server-authoritative edits, reliable stream, delta versioning, a desync detector that is *tested* not just present |
 | **"Base MC game" interpreted as using Minecraft itself** | Legal exposure, and a licence that forbids shipping | §2 Legal constraint is binding and CI-checkable |
+| **Art and design are the bottleneck, not code** | Every system in the 2026-12-07 expansion is design-and-art heavy; agents compress code and cannot compress art, and the design decisions only a human can make are the real schedule risk | The three pipelines in `docs/ASSET-PIPELINE.md` (style-locked reference art, the hero overlay, headless scripted 3D) and the mock contract in `docs/UI-DESIGN.md`. The nine human decisions are named in `docs/WESTERN-LAYER.md` § 7.3 — naming them is how they get made |
+| **The expansion outruns the sequence** | The western layer grew from nine systems to thirty-five in one afternoon; Veloren's trap is not ambition, it is an unsequenced wishlist | Every system is in a phase in § 8 and in the index in `docs/WESTERN-LAYER.md`, and the rule is explicit: **if a system is not in a phase, it is not in the game** |
+| **Multiplayer without a transport** | The game is designed for many players and runs on HTTP; entity state and edits want two channels and HTTP's request/response shape cannot carry a datagram channel | D77 makes TLS the first task of Phase 4 and the transport the second; the authority model is already transport-agnostic (D29), so the swap touches the pipe and not the model |
+| **The board becomes a quest log** | A list in the corner reading as a spreadsheet is the failure mode of every game that grows one | The board is a physical object in the world, its postings are server-owned records, and the wire carries them. There is no quest log and no map marker — if a design ever needs one, it has left the western |
 
 ---
 
@@ -1282,9 +1442,208 @@ band contrast is muted by the dusty air (D67) and the per-block texture
 variants, so the strong strata read is a close-range one — the preview's
 scale is where W3 is unambiguous.
 
-(Numbering note: D70–D78 live on the `feat/western-layer-expansion` branch's
-`docs/WESTERN-LAYER.md` and are not merged here; this log continues at D79
-so the numbers stay unique across branches.)
+(Numbering note: D70–D78 are merged in from `feat/western-layer-expansion`
+alongside this decision, so this log runs D70–D79 and stays unique across
+branches. D80 has gone to the build agent's concurrent work on the green
+water, so the next decision taken is **D81**.)
+
+**D70 — 2026-12-07 — The ceiling narrows: scripted *scenarios* are in, scripted *narrative sequences* are out.**
+Kyle reopened one line of the scope ceiling on 2026-12-07, with a list of
+ambitions that included scripted events — a train robbery, a jail break.
+The old line read *"Cinematics, cutscenes, dialogue trees, voice acting"*, and
+it was doing two jobs at once. Its first job was keeping the project out of
+RDR2's cinematic register, which § 3 says voxels cannot carry. Its second job
+was closing the door on **every kind of scripted event**, and that was never
+what the ceiling was for. A train robbery is not a cutscene.
+So the line is rewritten rather than deleted. **A scripted scenario is a
+systems event with a fixed shape**: a state machine the server owns, a start
+condition, a set of legal player moves, and an outcome the world records. The
+train runs on a schedule the player can learn; bandits are on the board; the
+player may rob the train, ride it, or take the law's side, and the world
+records which. The jail break is a building with a guard schedule, a way to
+pay or lie, and a way out. What stays banned is the thing that actually
+breaks in voxels: **no camera that takes the player out of their body to
+watch a scene play** — no cutscenes, no dialogue trees, no voice acting. That
+single clause also happens to forbid the two cameras the expansion needs, the
+bench camera and the duel camera, and that is correct: both are the *player*
+doing a thing, not watching one. The scope grew; the discipline did not, and
+the discipline is now explicit — **if a system is not in a phase, it is not in
+the game** (§ 8). Rejected: dropping the line entirely (the cinematic
+register is a real failure mode and § 3 is right about it); authoring events
+as sequences (the thing this decision refuses); "no cutscenes" as a blanket
+(it would have banned the bench camera, which is the one piece of the
+expansion players will remember).
+
+**D71 — 2026-12-07 — The western layer gets a delivery spine: the board, and the wire that carries it.**
+Every system Kyle named on 2026-12-07 is content, and content needs
+somewhere to arrive. The answer is not a quest log — it is **the board**: a
+bulletin board in every town, holding **postings the server owns**. A posting
+is a record with an author, a place, a reward, and sometimes a deadline — a
+job, a bounty, a lost herd, a price, a notice, a rumour. The player walks
+up, reads the board, accepts a posting, and the world changes because the
+*server* changed it. And **the wire** — the telegraph that already runs out
+of town, which is one of the things that makes the street read as a street —
+carries postings and state between towns: prices move, rumours travel, the
+law's attention moves, and a rumour travels at the speed of the wire, slower
+than a horse and faster than a man on foot. Why this is the most important
+decision in the expansion: a train robbery, a bounty hunt, an escort job and
+a missing cow are otherwise four bespoke mechanisms, each with its own UI,
+its own trigger and its own state. On the board they are all **the same
+thing** — a posting. So a new western feature costs one new posting kind and
+no new delivery, which is the difference between a content plan that scales
+and one that does not. It is also diegetic, so it fits the ceiling as D70
+narrows it. Rejected: a quest log (a UI that exists to be a UI reads as a
+spreadsheet and belongs to a different genre); hand-placed signs (static text
+with no server state, so nothing ever moves); one bespoke event system per
+feature (N systems instead of one spine); map markers (a marker is a
+compass pointing at a place, and the board's whole value is that the player
+has to *ask*).
+
+**D72 — 2026-12-07 — A profession is a skill track the server owns plus an access it buys, and the roster is content.**
+Kyle named professions on 2026-12-07 and the spec had none at all, which was
+a genuine hole and the right one to fill: professions are what turn survival
+chores into a character. The definition that keeps this a system rather than
+a title is short — **a profession is (1) a skill track the server owns and (2)
+an access, something only that profession may do.** The marshal may open a
+cell; the trader is offered the price a trader gets; the cook's pot makes a
+better meal; the scout sees further; the miner may work the shaft; the
+gunslinger draws faster; the doctor heals where others scar; the bounty
+hunter sees the board's postings first; the blacksmith repairs and forges;
+the cowboy moves a herd better; the railroad hand works the train; the
+conjurer sells snake oil. **The profession does the work; the access is what
+it buys.** That shape is what makes it a system: the roster is content and
+grows without touching the machinery, the way the recipe table grew without
+touching the pack. Professions also solve a scheduling problem — they give
+the *player* a reason to care about the board, the store and the law, which
+is what makes those systems worth building in the first place. Rejected: a
+class with a skill tree and abilities (a fighting-game chassis bolted onto a
+game about riding, digging and shooting); professions as pure flavour with no
+mechanical effect (a label is not a system); a fixed roster in the spec (the
+roster is content; only the track-and-access shape belongs in the spec, and
+it is what lets the roster grow).
+
+**D73 — 2026-12-07 — Land is claimed with a stake and a deed, and a town may tax it.**
+The vision has said since 2026-12-01 that the player *claims land*, and there
+was no system for it — which is the gap between a house placed on the prairie
+and a **homestead**. A claim is a stake in the ground that the server owns; a
+deed is the record, and the deed is *diegetic*, a paper the player carries and
+a thing a town reads; a town may levy a **tax** on the claim, and a town may
+**refuse to sell** land it wants for itself. A claim is what makes a house
+mean something and what gives the law something to argue about, and it is the
+settlement half of the western that neither the vision nor the phases had
+actually specified. Rejected: land as a purchasable plot in a town (that is a
+shop, not a claim); free placement with no claim (the house means nothing and
+the world has no stake in the player); deeds tied to the real world (no).
+
+**D74 — 2026-12-07 — The duel is a rules overlay over the same simulation, and the player may always refuse it.**
+High noon is the best-looking idea in the western and the hardest thing in
+voxels, because what makes RDR2's showdown work is character acting, and
+voxels cannot do character acting. The reframe that makes it possible is that
+**a duel is not a scene, it is a rules overlay**: two bodies, a line, a draw
+window, a trigger discipline, and a camera that frames both. There is no
+acting — which is the only thing voxels cannot do — and there is no scripted
+sequence, which is what D70 forbids. Three rules hold it together and all
+three are design rather than code: **the player may refuse**, because the
+camera never takes them out of their body without their consent; **the player
+may be interrupted**, because a duel is not a state the world stops for; and
+**the duel is witnessed**, because it writes into the law system and a duel
+in a town is a different crime from a duel on a road. *Dead Eye* — the
+slow-time mode RDR2 uses for duels and hunting — rides on the same
+simulation and is a rendering trick, which makes it cheap and the most
+recognisable feel the western can borrow. Rejected: the duel as a cinematic
+(the exact thing D70 bans, and in voxels it would read as a minifig
+pantomime); a timing-minigame duel (a rhythm game wearing a cowboy hat, and
+it plays as a UI rather than as a world); forced duels (the player must
+always be able to walk away, or the game is bullying them).
+
+**D75 — 2026-12-07 — The survival layer gets its other half: one body temperature with two sides, fire, and weather with teeth.**
+The spec had heat and dust and no cold, and that is not a smaller world than
+the west — it is a *wrong* one, because a desert at night is cold, and that is
+the entire point of a desert. So **one** body-temperature scalar carries a
+heat side and a cold side, and the same curve serves both; shade, wind,
+wetness and the hour move it. Two separate meters drift, and a player who
+learns to watch one of them learns to ignore the other. With cold comes
+**fire** as a world object: it spreads, it burns what the player built, and it
+can be fought with water and earth — a fire that cannot burn is a torch. And
+**weather gets teeth**: rain fills a cistern, a storm stops travel, and the
+dust storm that already exists stops being a number and becomes a picture
+that changes what you can do. Rejected: a separate cold meter beside the
+heat meter (two scalars drift); fire as a cosmetic particle system (it is
+either a world object or it is not); weather as a visual-only effect (a
+backdrop that changes nothing is a backdrop).
+
+**D76 — 2026-12-07 — The 3D path is headless scripted Blender, never Blender MCP, and the character treatment is settled by a render rather than by argument.**
+Kyle asked on 2026-12-07 what it takes to have the local model drive 3D. The
+answer is the one `docs/ASSET-PIPELINE.md` already gives, and the reason
+holds: **MCP drives Blender's live UI**, which is genuinely good for
+exploratory, conversational modelling, and is **not reproducible** — and an
+unreproducible asset is an unreviewable one. This pipeline needs assets CI
+can regenerate and diff. So the path is `blender --background --python
+tools/props/build.py`: the model writes the script, the script is the source
+of truth, CI runs it and diffs the glTF, and Blender stays uninstalled until
+the character stage needs it. D21's four requirements stand unchanged — not a
+voxelised minifig; the output consumable by the voxel pipeline (a block grid,
+or a low-poly mesh remeshed to blocks, because the game still runs on cubes);
+reproducible from source; glTF in, glTF out, with the generated atlas as the
+shared texture source. The **outcome** is still open and stays open until a
+**three-way prototype render** exists — voxelised minifig, non-voxel rigged
+figure, stylised low-poly, side by side — because arguments do not settle art
+direction and a render does. Rejected: Blender MCP (not reproducible, and
+nothing in CI can diff a live session); driving Blender for textures (the
+generator already does that, and does it reproducibly); image-to-3D model
+APIs as the shipped-asset path (they are stochastic and not block-aligned, so
+they feed concept and the shipped mesh comes from the script).
+
+**D77 — 2026-12-07 — Multiplayer is confirmed, so WebTransport becomes a named prerequisite and TLS is its first task.**
+Kyle confirmed on 2026-12-07 that this game will absolutely be multiplayer.
+The stack locked **WebTransport** on 2026-12-01 and D29 deferred it for a
+sound reason: WebTransport needs a **secure context**, the dev server is
+plain HTTP over Tailscale, and the milestone that actually mattered then was
+the *authority model*, which D29 made transport-agnostic — the messages, the
+ownership and the reconciliation are the same on either pipe, so the later
+swap touches the transport and not the model. That deferral is now over.
+WebTransport becomes a **named prerequisite with its unblocking work written
+down**: a certificate and a hostname on the dev server, or a loopback TLS
+terminator, so the client can open a session in the dev environment at all.
+That is the **first task of Phase 4**, and the transport is the second. The
+order matters — the transport is the expensive thing and the thing that
+unblocks the rest. Rejected: keeping HTTP (the game's traffic is entity state
+and edits, which is exactly WebTransport's two channels; HTTP's request and
+response shape cannot carry a datagram channel without bolting one on);
+"TLS is infrastructure, do it later" (it is the thing that unblocks the
+transport, so it is the first task, not the last).
+
+**D78 — 2026-12-07 — The bottleneck is art and design, and it gets three pipelines; the generated base stays byte-reproducible.**
+Kyle named the real constraint on 2026-12-07: the bottleneck is **not code**,
+it is art and design — which § 9 has said all along, since agents compress
+code and do not compress art. Three answers, none of which bends the
+rulebook. **(1) Style-locked reference art.** The MiniMax image models take a
+first image and a `--subject-ref` and produce more in the same style, which
+is a consistent art direction *at volume* — exactly what a rulebook cannot
+produce and a human artist cannot produce at this project's speed. That
+output is **evidence**, and it lands in `concept-art/` beside Grover's nine
+renders; it may also become a palette entry or a material reference, the way
+concept 09's hexes became the approved palette. It does **not** become the
+shipped atlas, because the atlas is byte-reproducible and CI-diffable and a
+generated image is neither. **(2) The hero overlay.** Where a generated image
+*is* wanted in the game, it is committed as a hero overlay composited over
+the generated base by `asset-gen`, and **the existing rule checks run on the
+composite** — the saturation cap, the green rule, the structure floor and the
+palette all apply to an overlay exactly as they apply to a painted tile. The
+base stays byte-reproducible and diffed; the overlay is committed, composited
+and measured, but not regenerated. The guarantee becomes precise instead of
+broken, and both halves stay reviewable. **(3) UI mocks.** A design mock is a
+**reference**, exactly like the concept render: its layout is the deliverable,
+its pixels are not, and the shipped screen is built from a UI spec — boxes
+with coordinates, colours, type sizes and spacing — because a PNG cannot be
+tested, diffed or resized, and the chrome's colours come from the palette
+and are measured by the same checks as the atlas. The contract for that is
+`docs/UI-DESIGN.md`. Rejected: shipping generated images as the atlas (not
+reproducible; the model changes and the bytes drift; CI cannot diff it);
+painting by hand at volume (the volume is the problem, not the craft); a mock
+as the implementation (a PNG cannot be tested, diffed or resized, and the
+game is 3D in a browser at any resolution); letting a mock's colours bypass
+the palette (the rulebook is the point).
 
 **D69 — 2026-12-07 — A sunlit face is filled with the dust's warmth, not
 carried toward the shade: the cast shadow has its own channel, and the
