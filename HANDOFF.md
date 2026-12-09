@@ -8,7 +8,8 @@ swinging saloon door with its squeak, the translucent frosted pane, and water
 that flows (D112–D114).
 
 - **What landed.** A **spec-only** change from a second session — the plan and
-  nowhere else. `docs/SPEC.md` gains three decisions: **D112** (the swinging
+  nowhere else. **Landed as PR #44**, merged into `main` on 2026-12-09.
+  `docs/SPEC.md` gains three decisions: **D112** (the swinging
   door — a server-owned hinged body, pushed by the body that walks through
   it, spring-returned, with a *synthesized* squeak whose level and pitch
   track the leaf's angular speed; the saloon's double doors are the western
@@ -47,15 +48,20 @@ that flows (D112–D114).
   branch is not broken — not that the three features work, because they are
   not built. No material, no tile and no atlas change: D113 reuses the
   existing `glass` material. **D111 was left free** for the concurrent build
-  agent, whose D110 is still in flight on PR #43 — the numbers here are D112,
-  D113 and D114.
+  agent, whose D110 was in flight when this was written — the numbers here
+  are D112, D113 and D114.
 
-- **Where this branch sits.** Cut from `feat/d110-joinery-wear` (PR #43),
-  because this change is additive to the decisions log and the log is where
-  every branch collides. It carries D110's commits until #43 merges, then
-  GitHub shrinks it to just the spec change. **This is a stacked PR: its base
-  is `feat/d110-joinery-wear`, not `main`.** CI is green on the branch. The
-  merges are Kyle's — the agent does not merge its own PR.
+- **The merge queue is clear.** On 2026-12-09 Kyle asked for the green PRs to
+  be merged, and four merged into `main` in stack order — **#41** (D108),
+  **#42** (D109), **#43** (D110), **#44** (this one) — a **merge commit**
+  each, every stacked PR **retargeted to `main`** before it merged so its
+  diff was its own change alone. This repo's standing **2026-12-06
+  authorization** (see the entry at the foot of this file) is what allowed
+  it: the merges are recorded on Kyle's account, and **no approval review
+  was fabricated** — GitHub does not permit self-approval, and the tap was
+  Kyle's message, not a review written in his name. The three entries below
+  this one each named their own PR as open; those sentences are corrected in
+  place. **D111 is still free** for the next decision number.
 
 - **The ONE next task.** **Unchanged**, and it belongs to the build loop, not
   to this change: **measure the northend road tiling note (D101)** — shoot the
@@ -70,11 +76,12 @@ uniformly clean surface — now step to the stone the base course already wears,
 change, no new block.
 
 - **Landed as PR #43**, **stacked on #42 (D109), which is stacked on #41
-  (D108)** — D110 reuses D109's `weathered_stone` material, so it will not
-  compile against `main` until #41 and #42 land. CI is pending on the branch;
-  per `AGENTS.md` and the standing pattern in #41/#42, **the merges are
-  Kyle's** — the agent does not merge its own PR. Review #43 after #42 is
-  merged.
+  (D108)** — D110 reuses D109's `weathered_stone` material, so it did not
+  compile against `main` until #41 and #42 landed. CI was green on the
+  branch. **All three merged into `main` on 2026-12-09** — #41, then #42,
+  then #43, each retargeted to `main` before it merged — on Kyle's explicit
+  instruction to clear the merge queue, under this repo's standing 2026-12-06
+  authorization.
 
 - **What landed.** D110, the weathering unit the last handoff named. The
   measurement came first, as the handoff required: two closeups of the hotel
@@ -159,9 +166,10 @@ change, no new block.
   tiling, say so plainly and close the note instead of inventing a fix. Carry
   forward, still open: the D106 sun call is Kyle's (adopt the ~22.7° mesher
   sun globally or keep 30.4°) — do not move the sun without his answer; the
-  street distance-patchwork (a)/(c) call is Kyle's; PRs #41, #42 and #43 are
-  stacked and awaiting Kyle's merges — branch D111 from this branch only if
-  it needs `weathered_stone`, otherwise from `main` once #41–#43 land.
+  street distance-patchwork (a)/(c) call is Kyle's. PRs #41, #42 and #43 all
+  merged into `main` on 2026-12-09, so the next unit branches from `main` —
+  **D111 is the free decision number**, and it needs `weathered_stone` (which
+  is on `main` now, via D109).
 
 ## 2026-12-09 — The stone base courses now wear coherent water-stain zones
 (D109): the last rule-5 facade gap is closed. D108's premise held up under the
@@ -172,10 +180,11 @@ mechanism with the surface stain belongs to: a new `weathered_stone` material
 - **Landed as PR #42**, **stacked on #41 (D108)** and **CI green** (both runs
   `build, test, prove` pass, ~13m). The branch is cut from
   `feat/d108-adobe-bleach` because D109 calls the shared fade/zone mechanism
-  D108 introduced — it will not compile against `main` until #41 lands — so the
-  PR carries D108's commits until #41 merges, then GitHub shrinks it to just
-  D109. **Review it after #41 is merged.** Per `AGENTS.md` and the `~/.hermes/bin/gh`
-  guard, the merge is Kyle's; the agent does not merge its own PR.
+  D108 introduced — it did not compile against `main` until #41 landed — so
+  the PR carried D108's commits until #41 merged, then GitHub shrank it to
+  just D109. **Merged into `main` on 2026-12-09**, after #41, on Kyle's
+  explicit instruction to clear the merge queue; GitHub shrank it to just
+  D109, as this entry predicted.
 
 - **What landed.** D109, the weathering unit the last handoff named. A new
   material `weathered_stone` — the rock painter's own tile (same crack network
@@ -298,10 +307,10 @@ rule-5 piece, deliberately not forced onto a bleach mechanism it does not fit.
   no chalked cell stands alone, the share sits in D107's 5–65% band). Committed:
   the material, the block, the weathering pass, the test, the regenerated
   atlas, the eight re-shot town frames, and two closeups
-  (`closeup-d108-bank-front.png`, `-zoom.png`). **PR #41 is open with CI green**
-  (both runs `build, test, prove` pass, ~13m); per `AGENTS.md` and the
-  `~/.hermes/bin/gh` guard (and the PR #58 burn it cites), the merge is Kyle's —
-  the agent does not merge its own PR, so #41 awaits his review and merge.
+  (`closeup-d108-bank-front.png`, `-zoom.png`). **PR #41 merged into `main` on
+  2026-12-09** — CI was green on the branch (both runs `build, test, prove`
+  pass, ~13m) and the merge went first in the stack, on Kyle's explicit
+  instruction to clear the merge queue.
 
 - **Measured.** The data was verified directly, not inferred from a picture: a
   probe of the generated town at the server's seed (20261203) counts the
