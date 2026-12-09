@@ -1341,6 +1341,70 @@ This spec is ready to be built when:
 
 Each decision is atomic: when, what, why, and what was rejected.
 
+**D103 — 2026-12-08 — The west row steps back from the kerb (27→24) and its
+saloon comes down to the row's parapet level, so every shadow on the sun side
+lands on one edge — 25 + 1.476 × 5 = 32.4 — across the boardwalk and the
+forecourt, touching only the road's west kerb. The road reads sunlit with
+thin pole bands, the way reading 09's does: the street box's shadow ratio
+falls 32.2% → 13.2% and the full frame's plum (4.9%) is the concept's (4.8%).**
+
+D102 named the residual and this is its structural half: the wedge, not the
+bands. The west row's one-storey roofs stood 5 blocks above the road with
+their front line at 27, so their shadow edge was 28 + 1.476 × 5 = 35.4 — a
+wedge across road cells 32–35, a quarter of the road in plum, stacked on the
+poles' full-width bands (32.2% against the concept's 9.2%). The lever the
+handoff named is the row's height above the road and its distance from it,
+and both moved: `WEST_FRONT` 27→24 (the pad's west edge 20→17 moves with the
+row so it still stands on its own ground), and the saloon's parapet 2→1, so
+every west roof is the same 5 blocks above the road and every shadow lands on
+the same edge. The shadow that used to rake the road now crosses the
+boardwalk and the hardpan forecourt the town lays between the front line and
+the kerb — reading 09's "shadow along the building bases" — and touches the
+road's west kerb and nothing else. D94's test keeps its shape and tightens
+its number: the shadow may cover a quarter of the street's width, not three
+quarters — the kerb-touch, not the wedge. Two tests the setback exposed were
+fixed, not bent: the interior-light test had been reading the "street" point
+out of the saloon's chunk, which landed on the saloon's own back wall once
+the row moved back (it passed before only by landing on open country); the
+storefront-shelf test's measurement planes move with the facade, 28→25.
+
+**Measured.** `cargo test --workspace` 485 passed, 0 failed, 2 ignored;
+`cargo clippy --workspace --all-targets -D warnings` clean; `cargo fmt
+--check` clean; `asset-gen check` 136 checks, 0 failures (atlas untouched).
+`town.sh` re-shot against a freshly built server and wasm (the first shoot of
+the session ran against the stale D101 wasm's numbers — rebuilt before
+trusting any of them). Street frame, D98's box (320,280,960,700): plum
+**9.6%** (was 19.1%), warm-lit 63.5%, shadow ratio **13.2%** (was 32.2%);
+the concept on the same box is plum 5.8%, ratio 9.2%. Full frame: plum
+**4.9%** against the concept's 4.8%. Approach 11.3% → 8.2%; northend 3.6%
+unchanged; spawn 0.0%; the no-town controls are still empty sunlit plains
+(≤ 0.2%). The vision read of the new street frame: "a sunlit road with thin
+violet telegraph-pole/wire bands… It no longer feels like a dark trench," and
+of the approach frame: a coherent frontier street, warm light, violet
+shadows, no floating geometry.
+
+**The residual, named and measured.** The box ratio is still 4 points over
+the concept's 9.2%, and the remaining plum is no longer the rake's: the
+region breakdown puts it in the telegraph poles' bands (the concept's own
+signature — but whether our bands are as thin as its 1/20-to-1/10 bands is
+unmeasured), the wagon standing inside the z=62 pole's band, and the east
+row's eave and shelf undersides. That decomposition is the next unit's
+measurement; thinning the poles or re-parking the wagon to land the number
+is a town-geometry decision, not this unit's.
+
+**Rejected.** Lowering the fronts without the setback: the one-storey roof
+is already at the storeys grammar's floor (4-block storey, roof at +5), and
+at front 27 the edge is 35.4 — four road cells of wedge however the parapet
+is trimmed; only the distance from the kerb reaches the kerb-touch. Moving
+the boardwalk west with the row (28→25) instead of laying a forecourt: the
+walk must stay against the road, and the gutter it would open between walk
+and road is a worse read than a worn hardpan forecourt. Keeping the saloon's
+parapet at 2: its one extra block pushes its shadow edge to 33.9, the one
+west roof whose shadow breaks the uniform kerb-touch. Thinning the poles to
+land 9.2%: D102 rejected it and the measurement stands — the bands are the
+concept's signature, and the residual is a band-width-and-placement question,
+not a count question.
+
 **D102 — 2026-12-08 — The mesher's shadow ray sees detail boxes: a
 telegraph pole, a wagon, its cargo, the tower's legs, a sign or a cornice
 now casts into the world for the first time — rasterised onto the padded

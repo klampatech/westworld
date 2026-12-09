@@ -3,6 +3,93 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+## 2026-12-08 — The west row steps back from the kerb (27→24, pad edge
+## 20→17) and the saloon comes down to the row's parapet level, so every
+## sun-side shadow lands on one edge — 32.4 — across the boardwalk and the
+## new hardpan forecourt, touching only the road's west kerb. The street
+## box's shadow ratio falls 32.2% → 13.2%; the full frame's plum (4.9%)
+## is the concept's (4.8%); the road reads sunlit with thin pole bands (D103).
+
+- **What landed.** D102's residual had one named structural cause: the west
+  row's rake laid a wedge across road cells 32–35 (a quarter of the road in
+  plum) on top of the poles' full-width bands. `WEST_FRONT` moves 27→24 and
+  `PAD_X0` 20→17 with it; the saloon's parapet 2→1 puts every west roof at
+  the same 5 blocks above the road, so every shadow's edge lands at
+  25 + 1.476 × 5 = 32.4 — the kerb-touch, not the wedge. The town now lays
+  its own **hardpan forecourt** (x 25..27, the walk's z span) between the
+  front line and the kerb, so every doorstep is a step off the boardwalk
+  onto worn town ground and the doorstep BFS stays connected. D94's test
+  keeps its shape and tightens its number: coverage ≤ 0.25 of the street's
+  width (was 0.75) — "the kerb-touch, not the wedge." Two tests the setback
+  exposed were fixed, not bent: the interior-light test read the "street"
+  point out of the saloon's chunk (it landed on the saloon's own back wall;
+  it passed before only by landing on open country west of the old row) —
+  it now samples the street from the street's own chunk; the storefront-shelf
+  test's planes move with the facade, 28→25. The comment on `WEST_FRONT`,
+  the west-row spec block and the pole line carry the new geometry.
+
+- **Measured.** `cargo test --workspace` **485 passed, 0 failed, 2 ignored**
+  (same total as D102; two failures found mid-unit — the doorstep BFS and
+  the interior light — both fixed above, none left); `cargo clippy
+  --workspace --all-targets -D warnings` clean; `cargo fmt --check` clean;
+  `asset-gen check` **136 checks, 0 failures** (atlas untouched). Server and
+  wasm both rebuilt before shooting (`town.sh` ran against fresh binaries;
+  the session's first shoot was measured against the current client, and
+  the baseline it printed — plum 19.1%, ratio 32.2% — matched D102's numbers
+  exactly, so the loop's starting point was real). After the change,
+  `town.sh` re-shot all eight frames, green. Street frame, D98's box
+  (320,280,960,700): plum **9.6%** (was 19.1%), warm-lit 63.5%, shadow ratio
+  **13.2%** (was 32.2%); the concept on the same box: plum 5.8%, ratio
+  **9.2%**. Full frame: plum **4.9%** vs the concept's **4.8%**. Approach
+  11.3% → **8.2%**; northend **3.6%** (unchanged); spawn **0.0%**; the
+  no-town controls still empty sunlit plains (≤ 0.2%). Vision read of the
+  new street frame: "a sunlit road with thin violet telegraph-pole/wire
+  bands … It no longer feels like a dark trench", with the shadow band along
+  the right-hand building bases reading as the concept's; approach frame:
+  coherent frontier street, warm light, violet shadows, no floating
+  geometry.
+
+- **What is NOT verified.** A human playtest (Kyle's) — the pan, the join,
+  the frame rate at the town's density. The residual 4 points of box ratio
+  (13.2% vs 9.2%) are **not yet decomposed**: the region breakdown says the
+  remaining plum sits in the poles' bands (possibly wider than the concept's
+  1/20-to-1/10 bands — unmeasured), the wagon standing inside the z=62
+  pole's band, and the east row's eave/shelf undersides. Which of those is
+  the next unit's first measurement.
+
+- **What was deliberately not done.** Thinning the telegraph poles or
+  re-parking the wagon to land the 9.2% — D102 rejected pole-thinning and
+  the measurement stands; the bands are the concept's signature, and the
+  residual is a band-width-and-placement question that deserves its own
+  decision loop (one task per turn). Moving the boardwalk west with the row
+  instead of laying the forecourt — the walk must stay against the road, and
+  the gutter it would open is worse. Leaving the saloon's parapet at 2 — its
+  one extra block pushed its shadow edge to 33.9, breaking the uniform
+  kerb-touch.
+
+- **Art state.** `asset-gen check` 136/0. Rule 4's coverage: the street now
+  reads as reading 09's — sunlit road, thin violet pole bands, shadow along
+  the building bases — and the committed `town-street.png` is the target
+  look, not a mechanism's raw effect. The remaining rule-4 question is the
+  band *width* against the concept's, not the presence of shadow. Rules 1,
+  2 (atlas level), 3, 5 and W1–W3 hold. The northend road's "repeated /
+  stretched stone textures" note from D101 is still open, not yet measured.
+
+- **The ONE next task.** Rule 4's residual half: **decompose the street box's
+  remaining 13.2% plum against the concept's 9.2%, and close the band-width
+  gap.** First measurement: ray-trace the road cells (or pixel-region the
+  frame) to split the remaining plum into pole bands / wagon-in-band / east
+  eaves; crop-read reading 09's bands for their true width in road-widths;
+  then decide — inside this unit's loop, not before — whether the poles' 0.3
+  boxes cast wider bands than the mesher's grid needs (a band 1/20 to 1/10 of
+  the road width is the concept's number), whether the z=62 pole's band needs
+  to miss the wagon (D101 parked it on the east rut, tongue to the camera —
+  moving it is a D101 revisit), or whether the east row's undersides are the
+  concept's own. Do not thin the poles to land the number (D102's rejection
+  stands). Re-shoot `town.sh` (rebuild the wasm client first) and re-run
+  `measure_street.py` on D98's box; the target is the ratio landing near
+  9.2% **with the road reading sunlit in the frame**.
+
 ## 2026-12-08 — The mesher's shadow ray sees detail boxes for the first time:
 a telegraph pole, a wagon, its cargo, the tower's legs, a sign or a cornice
 casts into the world (D102) — but the street's shadow coverage overshoots the

@@ -20,9 +20,10 @@ fn the_shelf_reads_the_plum_line_against_the_warm_dark_wall() {
     let atlas: AtlasManifest = serde_json::from_str(json).unwrap();
     let mut world = World::new(westworld_core::DEFAULT_SEED);
 
-    // The saloon stands at x 21..27, z 18..29 (west row, front x=27), in
-    // chunk (1, 1). The mesher pads by the sun's reach (40 blocks), so the
-    // store holds every chunk that padding can read.
+    // The saloon stands at x 18..24, z 18..29 (west row, front x=24 —
+    // D103 set the row back from the kerb), in chunk (1, 1). The mesher
+    // pads by the sun's reach (40 blocks), so the store holds every chunk
+    // that padding can read.
     let mut store = ChunkStore::new();
     for cx in 0..=3 {
         for cz in 0..=3 {
@@ -50,11 +51,11 @@ fn the_shelf_reads_the_plum_line_against_the_warm_dark_wall() {
         let zs: Vec<f32> = verts.iter().map(|d| d[2]).collect();
 
         // The shelf's top face: the y = 67.25 plane, standing ¼ proud of
-        // the face at x = 28, over the saloon's own z span.
+        // the face at x = 25, over the saloon's own z span.
         let on_shelf_top = ys.iter().all(|&y| (y - 67.25).abs() < 1e-3)
             && xs
                 .iter()
-                .all(|&x| (28.0 - 1e-3..=28.25 + 1e-3).contains(&x))
+                .all(|&x| (25.0 - 1e-3..=25.25 + 1e-3).contains(&x))
             && zs.iter().all(|&z| (18.0 - 1e-3..=30.0 + 1e-3).contains(&z));
         if on_shelf_top {
             for d in verts.iter() {
@@ -67,9 +68,9 @@ fn the_shelf_reads_the_plum_line_against_the_warm_dark_wall() {
             }
         }
 
-        // The saloon's street face: the x = 28 plane, below the shelf,
+        // The saloon's street face: the x = 25 plane, below the shelf,
         // over the saloon's own z span.
-        let on_street_face = xs.iter().all(|&x| (x - 28.0).abs() < 1e-3)
+        let on_street_face = xs.iter().all(|&x| (x - 25.0).abs() < 1e-3)
             && ys
                 .iter()
                 .all(|&y| (64.0 - 1e-3..=67.25 + 1e-3).contains(&y))

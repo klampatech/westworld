@@ -41,8 +41,10 @@ use crate::weathering;
 /// `TOWN_GROUND + 1`.
 pub const TOWN_GROUND: i32 = 63;
 
-/// The pad: the levelled rectangle the town stands on, inclusive.
-pub const PAD_X0: i32 = 20;
+/// The pad: the levelled rectangle the town stands on, inclusive. Its west
+/// edge moved with the west row's front line (D103: 20→17), so the set-back
+/// row still stands on its own ground instead of hanging off the pad.
+pub const PAD_X0: i32 = 17;
 pub const PAD_X1: i32 = 48;
 pub const PAD_Z0: i32 = 0;
 pub const PAD_Z1: i32 = 100;
@@ -77,14 +79,19 @@ pub const WALK_Z1: i32 = 86;
 /// every building on the west side has its front wall in the column
 /// `WEST_FRONT`, and every building on the east side in `EAST_FRONT`.
 ///
-/// The west row stands a little back from the kerb (D94). The one low sun
-/// throws a shadow 1.476 blocks east for every block a roof stands above the
-/// road, so a row hard against the kerb lays its shadow across the whole
-/// road and the street reads as a plum trench. Set back, the same shadow
-/// lands on the wide west boardwalk — the concept's "shadow along the
-/// building bases" — and only rakes the road's west edge, leaving the road
-/// sunlit the way reading 09's is.
-pub const WEST_FRONT: i32 = 27;
+/// The west row stands well back from the kerb: D94 set it back 29→27, and
+/// D102's measurement is what decided the rest (D103: 27→24). The one low
+/// sun throws a shadow 1.476 blocks east for every block a roof stands above
+/// the road, and at 27 the row's one-storey roofs — 5 blocks above the road,
+/// shadow edge 28 + 1.476 × 5 = 35.4 — still laid a wedge across road cells
+/// 32–35: a quarter of the road in plum, stacked on top of the telegraph
+/// poles' bands (D102 measured 25% of the road's cells raked). At 24 the
+/// same roofs' shadow edge lands at 25 + 1.476 × 5 = 32.4: the shadow
+/// crosses the boardwalk and the forecourt behind it — the concept's
+/// "shadow along the building bases" — and only touches the road's west
+/// kerb, leaving the road sunlit with the poles' thin bands the way reading
+/// 09's street is.
+pub const WEST_FRONT: i32 = 24;
 pub const EAST_FRONT: i32 = 42;
 /// How deep a building is, in blocks. Seven, so both rows fit the pad with
 /// the street between them at its full width (D94).
@@ -96,8 +103,8 @@ pub const EIGHTH: f32 = 0.125;
 /// The ¼-block grammar: cornices and corbels, the heavy trim.
 pub const QUARTER: f32 = 0.25;
 
-/// The x of the telegraph poles: on the west boardwalk, a block clear of the
-/// front line so a crossarm does not grow out of a wall.
+/// The x of the telegraph poles: on the west boardwalk, clear of the front
+/// line so a crossarm does not grow out of a wall.
 pub const POLE_X: f32 = 30.5;
 /// The z of every pole, south to north. Two of them stand outside the town
 /// so the line visibly *goes somewhere*.
@@ -413,15 +420,21 @@ fn building_specs() -> Vec<Building> {
     };
 
     vec![
-        // The west row: the **sun side** (D94). Its fronts face east, away
-        // from the one low sun, so they read the warm dark — and every roof
-        // on this side is a false front low enough that its shadow rakes
-        // across the street and stops on it, the way reading 09's street is
-        // mostly sunlit with long shadows crossing it. No porch roofs here:
-        // a porch is a slab at head height three blocks into the street, and
-        // it is the porch, not the parapet, that would fill the road with
-        // plum. The tall false fronts stand on the east row, where their
-        // shadows fall away from the street and their fronts wear the sun.
+        // The west row: the **sun side** (D94, D103). Its fronts face east,
+        // away from the one low sun, so they read the warm dark — and the
+        // row stands back from the kerb (D103: 27→24) with every roof the
+        // same height above the road: one storey, parapet at roof level.
+        // Every shadow therefore lands on the same edge — across the
+        // boardwalk and the forecourt behind it, touching only the road's
+        // west kerb — and the road is reading 09's sunlit road with thin
+        // bands, not a plum trench. The saloon's parapet came down to roof
+        // level (D103) for the same reason: its one extra block pushed its
+        // shadow edge 1.5 blocks further into the road than the rest of the
+        // row. No porch roofs here: a porch is a slab at head height three
+        // blocks into the street, and it is the porch, not the parapet,
+        // that would fill the road with plum. The tall false fronts stand on
+        // the east row, where their shadows fall away from the street and
+        // their fronts wear the sun.
         make(Spec {
             name: "saloon",
             side: Side::West,
@@ -430,7 +443,7 @@ fn building_specs() -> Vec<Building> {
             storeys: 1,
             wall: plank,
             base: stone,
-            parapet: 2,
+            parapet: 1,
             porch: false,
             sign: true,
             door_z: 24,
@@ -655,6 +668,7 @@ impl Builder {
     fn street_and_walks(&mut self) {
         let road = block_id("road_dust");
         let plank = block_id("plank");
+        let hardpan = block_id("hardpan");
         self.fill(
             STREET_X0,
             TOWN_GROUND,
@@ -681,6 +695,20 @@ impl Builder {
             TOWN_GROUND,
             WALK_Z1,
             plank,
+        );
+        // The west row stands back from the boardwalk (D103), so the town
+        // lays its own ground in the forecourt between the front line and
+        // the kerb: the pad's own hardpan, the town's surface, so every
+        // doorstep is a step off the boardwalk onto worn town ground
+        // rather than a step into country.
+        self.fill(
+            WEST_FRONT + 1,
+            TOWN_GROUND,
+            WALK_Z0,
+            WALK_W0 - 1,
+            TOWN_GROUND,
+            WALK_Z1,
+            hardpan,
         );
     }
 
@@ -1584,14 +1612,18 @@ mod tests {
 
     #[test]
     fn the_sun_side_row_rakes_the_street_and_does_not_fill_it() {
-        // D94: reading 09's street is mostly sunlit, with long shadows
-        // raking across it. The one low sun (rule 4, 30 degrees out of the
-        // west) throws a shadow 1.476 blocks east for every block a roof
-        // stands above the road — so the sun-side row's false fronts are
-        // the lever: each one's shadow must fall *on* the street and stop
-        // there, short of the far boardwalk, or the street reads as a
-        // plum trench. The tall false fronts stand on the far side, where
-        // their shadows fall away from the road.
+        // D94, tightened by D103: reading 09's street is mostly sunlit,
+        // with thin shadow bands crossing it. The one low sun (rule 4, 30
+        // degrees out of the west) throws a shadow 1.476 blocks east for
+        // every block a roof stands above the road — so the sun-side row's
+        // front line and roof height are the lever: D102 measured the old
+        // 27 front line laying a wedge across a quarter of the road, and
+        // D103 set the row back to 24, where every shadow's edge lands at
+        // 32.4 — touching the road's west kerb and no further. Each shadow
+        // must still fall short of the far boardwalk, and must cover no more
+        // than a quarter of the street's width, or the wedge is back. The
+        // tall false fronts stand on the far side, where their shadows fall
+        // away from the road.
         //
         // 1.476 is the sun's own geometry: `Sun::default`'s direction
         // [-0.62, 0.42, 0.36] normalised is [-0.746, 0.505, 0.433], so a ray
@@ -1630,13 +1662,16 @@ mod tests {
                         edge,
                         WALK_E0
                     );
-                    // And the rake, not the fill: the shadow must not cover
-                    // more than three quarters of the street's width, or the
-                    // street still reads dark-plum from end to end.
+                    // And the kerb-touch, not the wedge (D103): reading 09's
+                    // buildings' shadows "only touch the road's edges rather
+                    // than forming large wedges across the roadway". The
+                    // shadow may cover at most a quarter of the street's
+                    // width — one kerb cell and a little — or the wedge is
+                    // back and the street reads dark-plum again.
                     let street = (STREET_X1 - STREET_X0 + 1) as f32;
                     let covered = (edge - STREET_X0 as f32).max(0.0);
                     assert!(
-                        covered <= 0.75 * street,
+                        covered <= 0.25 * street,
                         "{}'s shadow covers {:.1} of the street's {} blocks",
                         b.name,
                         covered,

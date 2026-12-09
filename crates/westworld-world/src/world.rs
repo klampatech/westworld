@@ -624,10 +624,16 @@ mod tests {
         let lx = ((saloon.x0() + saloon.x1()) / 2).rem_euclid(16) as usize;
         let lz = ((saloon.z0 + saloon.z1) / 2).rem_euclid(16) as usize;
         let inside = chunk.light_at(lx, (TOWN_GROUND + 1) as usize, lz);
-        let street = chunk.light_at(
-            (STREET_X0 + 2).rem_euclid(16) as usize,
+        // The street point is not in the saloon's chunk once the row stands
+        // back from the kerb (D103): the old code read the saloon's chunk
+        // at the street's local x, which landed on the saloon's own back
+        // wall. Take the street from the street's own chunk.
+        let (sx, sz) = (STREET_X0 + 2, saloon.door_z);
+        let street_chunk = w.chunk(sx.div_euclid(16), sz.div_euclid(16));
+        let street = street_chunk.light_at(
+            sx.rem_euclid(16) as usize,
             (TOWN_GROUND + 2) as usize,
-            (saloon.door_z).rem_euclid(16) as usize,
+            sz.rem_euclid(16) as usize,
         );
         assert!(
             inside < street,
