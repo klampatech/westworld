@@ -3,6 +3,66 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+## 2026-12-09 — The street box's residual 13.2% is decomposed, and the road is
+not where its plum is: the west row's shadow touches the kerb and over-casts one
+cell but never reaches the wedge's far edge, the road reads 73% lit, and the
+frame's plum is the wagon's shadow patch (56.7% of it) — which reading 09 does
+not have, its wagon standing in warm shade with 0% plum in the box. All three
+levers the last handoff named are measured and rejected; the gap is a mesher
+shadow-granularity question, and that is the next unit.
+
+- **What landed.** No visual change — this is the decomposition unit D103 named
+  ("decompose … then decide"), and the decision it lands is *where the residual
+  is not*. Two measurements land: a road-cell ray-trace
+  (`tests/street_road_shadow.rs`) that attributes every shadowed road corner to
+  its caster at the mesher's own granularity, and a frame ablation
+  (`tests/street_attribution.rs`) that renders the proof's street frame natively
+  on the software renderer at the proof's camera and hour and subtracts each
+  object class out. Both live in `tests/`: the no-offline proof keeps the
+  client's `src` free of the world generator (D13), so the town is built in the
+  test and the mesher's shadow ray is reached through its public surface (`pad`,
+  `corner_point`, `FACES`, `Padded::sunlit_blocker`). The mesher's D93 split,
+  D101's wagon parking and D102's pole rejection all hold under measurement;
+  nothing was bent to reach a number.
+
+- **Measured.** Road: 2528 corners, 677 shaded (26.8%) — pole 300, building-box
+  213 (the kerb-touch plus one cell of voxel over-cast), tower 79, wagon 54,
+  prop 18, cargo 13; the building shadow reaches road cell 33 and never 35, so
+  the wedge is gone at the mesher's granularity, not just in D94's arithmetic.
+  Frame ablation (software, faithful to the browser within a point — plum 8.6%
+  vs 9.6%): wagon+cargo = **56.7%** of the box's plum, telegraph = **3.7%**.
+  Concept: its wagon region is **0%** plum in the box (warm-dark dominant) and
+  **97%** of its plum is the lower-right porch-and-base shadow. `cargo test
+  --workspace` **487 passed, 0 failed, 2 ignored** (was 485, +2 new tests);
+  clippy and fmt clean; `asset-gen check` 136/0 (atlas untouched).
+
+- **The three handoff levers, answered.** (1) *Pole band width:* the game's band
+  is ~1/8 of the road against the concept's 1/20-to-1/10 — within 1.25×, reads
+  "thin" to the vision, and the whole telegraph is 3.7% of the plum; not the
+  lever, and D102's no-thinning stands. (2) *The wagon inside the z=62 band:* the
+  wagon's shadow is its own footprint, not a pole interaction — the band crosses
+  just north of it; moving the wagon (a D101 revisit) is not supported. (3) *The
+  east row's undersides:* D93 holds for detail boxes, so an eave underside reads
+  warm-dark, not plum; not the lever.
+
+- **What is NOT verified.** The ratio is still 13.2% — no visual change landed,
+  the committed D103 street frame is current, and re-shooting `town.sh` would
+  only reproduce it. The fix is a mesher shadow-granularity decision (a box's
+  shadow ray testing the box's own AABB rather than its rasterised voxel cell, so
+  it stops over-casting by up to a cell); it changes every box's shadow in the
+  game and is its own unit. A human playtest (Kyle's) remains outstanding, as
+  always.
+
+- **The ONE next task.** The mesher shadow-granularity decision: make a detail
+  box's shadow ray test the box's own AABB rather than its voxel cell. Motivation
+  and target are measured — the wagon's shadow patch is 56.7% of the street box's
+  plum while reading 09's wagon region is 0% plum, and the west row's kerb-touch
+  over-casts by one cell (road cell 33). The fix must keep the pole bands (the
+  0.3 posts must keep marking — a fractional-fill rule would kill them), must
+  keep D93's turned/shadow split, and must be re-measured against the concept's
+  9.2% with `measure_street.py` on D98's box. Do not thin the poles (D102) or
+  re-park the wagon (D101) to land the number.
+
 ## 2026-12-08 — The west row steps back from the kerb (27→24, pad edge
 ## 20→17) and the saloon comes down to the row's parapet level, so every
 ## sun-side shadow lands on one edge — 32.4 — across the boardwalk and the
