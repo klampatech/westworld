@@ -31,7 +31,10 @@ rule-5 piece, deliberately not forced onto a bleach mechanism it does not fit.
   no chalked cell stands alone, the share sits in D107's 5–65% band). Committed:
   the material, the block, the weathering pass, the test, the regenerated
   atlas, the eight re-shot town frames, and two closeups
-  (`closeup-d108-bank-front.png`, `-zoom.png`).
+  (`closeup-d108-bank-front.png`, `-zoom.png`). **PR #41 is open with CI green**
+  (both runs `build, test, prove` pass, ~13m); per `AGENTS.md` and the
+  `~/.hermes/bin/gh` guard (and the PR #58 burn it cites), the merge is Kyle's —
+  the agent does not merge its own PR, so #41 awaits his review and merge.
 
 - **Measured.** The data was verified directly, not inferred from a picture: a
   probe of the generated town at the server's seed (20261203) counts the
