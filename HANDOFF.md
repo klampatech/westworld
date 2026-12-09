@@ -3,6 +3,102 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+## 2026-12-08 — The wagon moves onto the street, onto the east wheel track,
+## ahead of the street camera, with its cargo at the kerb — and the running
+gear, tongue and barrel staves turn dark plank, because pale props on the
+pale road do not read (D101). Rule 3's foreground reads now.
+
+- **What landed.** The graphics gap list's rule-3 foreground remainder had
+  one named prop left unread: reading 09's wagon, which the game parked at
+  (33.2, 48–51.2) — right at the street camera's (36, 50) edge, so the
+  frame showed a sliver and an empty foreground. The wagon now stands ahead
+  of that camera on the street's east side (facing north, screen-left is
+  east — reading 09's wagon sits in its lower-left foreground), parked on
+  the east wheel track at x=37.5, z 55.5–58.7, so the worn ruts run right
+  up to its wheels; the tongue points back down the street toward the
+  camera; and a crate-and-barrel cluster stands at the east kerb between
+  camera and wagon, where reading 09's clutter sits along the left-hand
+  storefronts. The midline, D94's layout, the boardwalks, the hitching
+  rails and every doorstep are untouched; the wagon is detail boxes (D36),
+  so the street stays a road. The second half of the unit is a measured
+  contrast fact: `road_dust #dcc09a` / `hardpan #e2d0b2` against
+  `bleached_wood #c9b79a` is near-invisible, and the first shot's crop read
+  found the bleached wheels "support pieces", the tongue absent, the barrel
+  "not visible" — while the dark-plank crates read. Wheel rims, tongue and
+  barrel staves now wear `weathered_planks #8a6a4a` with tin hubs/hoops;
+  the wheel stance widened to ±0.92 and the rim to 0.16 thick. New test
+  `the_wagon_stands_where_the_street_camera_sees_it` pins the placement (rut,
+  kerbs, ≥4 blocks ahead of the camera, 4 wheels, crate, barrel, hoops).
+  D101 in the spec, with what was rejected and why.
+
+- **Measured.** `cargo test --workspace` **481 passed, 0 failed, 2 ignored**
+  (480 before; +1 the new test); `cargo clippy --workspace --all-targets --
+  -D warnings` clean; `cargo fmt --check` clean; `asset-gen check` **136
+  checks, 0 failures** (atlas untouched — no painter change). `town.sh`
+  re-shot all eight frames, all green. Full-frame audit of the new street
+  frame: "a cart/wagon in the left-center midground … stacked wooden crates
+  … at the lower-left … the wagon acts as a visual anchor for the left side
+  … mostly sunlit with violet shadow … no obvious major rendering
+  artifacts … this reads strongly as reading-09's 'strata canyon town'
+  street." `measure_street.py` on the new street frame, D98's box
+  (320,280,960,700): plum 5.6%, warm-lit 62.5%, shadow ratio **8.2%** — up
+  from D100's 7.3% baseline, moving toward the concept's 9.2–10.3%. The
+  ratio moves because the wagon's dark faces and shadow replace sunlit road
+  in the box; the plum share itself is unchanged — the wagon's shadow falls
+  east-southeast, mostly off the box, and reading 09's wagon's shadow falls
+  the same way (sun behind the right rim, shadows to the lower-left), so
+  the concept's 9.2% comes from buildings, not from the wagon. Negative
+  controls re-shot: the no-town street is still an empty sunlit plain (plum
+  0.3%). The spawn frame now carries "a small wagon … on the left" where
+  D100's showed nothing. The northend/approach cameras do not resolve the
+  wagon at 30–50 blocks into the haze — the street view is the frame the
+  unit was asked for.
+
+- **What is NOT verified.** A human playtest (Kyle's). The wagon at hours
+  other than day. The crop-level wheel read is still soft: at full frame the
+  wheels read as part of the wagon, in a 2× crop they read as "support
+  pieces" — edge-on wheels at street distance are the honest limit of the
+  box grammar, and reading 09's own wagon "reads as a cart component …
+  rather than a complete wagon", so the bar is present-and-anchoring.
+
+- **What was deliberately not done.** Parking the wagon perpendicular to
+  the street to show the wheel discs face-on — it would block the street's
+  view from depth 7 to 30 and break the ruts-led-up-to-it story (rejected
+  in D101 with the numbers). The `heaved_boards` pass lays its "east"
+  boards at **x=37.5 — the street's east rut, not the east boardwalk
+  (40–41)** — which looks like a D87 bug; left alone (one unit per turn),
+  but it now interacts honestly with the wagon: no board heaves up through
+  the bed. The street's distance patchwork still awaits Kyle's (a)/(c)
+  call. The untracked `docs/proofs/closeup-hotel-front-shelf.png` left as
+  found (fourth entry now). Also cleaned: a sweep of leaked test servers
+  from earlier sessions (ports 8182–8272 and 8370/8451, PIDs verified by
+  command line before each kill); the release/showcase servers in
+  `~/.local/share/westworld-serve` and the 8099 dev server were left
+  running — they are not proof leaks.
+
+- **Art state.** `asset-gen check` 136/0. The render still breaks: rule 4's
+  coverage — shadow ratio 8.2% vs the concept's 9.2% (same box) / 10.3%
+  (full frame), plum share 5.6% vs 9.2%; and the northend frame's road read
+  showed "repeated/stretched stone textures and visible tiling seams" at
+  that camera's distance — worth one look, not yet measured. Rule 3's
+  foreground now reads (wagon + cluster anchor the left side). Rules 1, 2
+  (atlas level), 5 and W1–W3 hold.
+
+- **The ONE next task.** Rule 4's shadow coverage: **the street's plum
+  share, 5.6% against reading 09's 9.2% (same box) / 10.3% (full frame).**
+  This is the gap list's first item — "the single biggest lever on the does
+  this look like Minecraft test" — and the last measured gap the street
+  frame carries. The unit: measure where the concept's plum lives (which
+  surfaces, how long, which direction) with `measure_street.py` and a crop
+  of reading 09, then bring the town's shadow-casting geometry up to that
+  coverage — the west row already rakes the street (D94's test pins
+  "rakes, does not fill"), so the question is what the concept casts that
+  we do not: longer rakes, a taller west parapet, or street furniture that
+  stands in the rake. Do not fill the street: D94's line and the
+  `the_sun_side_row_rakes_the_street_and_does_not_fill_it` test hold.
+  Re-shoot `town.sh`, re-run `measure_street.py` on D98's box, and the
+  target is the ratio moving toward 9.2% without the test flipping.
+
 ## 2026-12-08 — The water tower wears its water-tower vocabulary: hoops,
 corner framing, a projecting rim, a raised fitting on a flat cap, lattice
 legs and a timber base (D100). The "plain / reads as a chimney" read is

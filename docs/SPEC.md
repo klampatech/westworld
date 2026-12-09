@@ -1341,6 +1341,101 @@ This spec is ready to be built when:
 
 Each decision is atomic: when, what, why, and what was rejected.
 
+**D101 — 2026-12-08 — The wagon moves from beside the street camera onto
+the street in front of it, parked on the east wheel track, with its cargo
+cluster at the kerb — and the wagon's running gear, tongue and barrel
+staves change from bleached wood to dark plank, because a pale prop on
+the pale road does not read.**
+
+Rule 3's foreground remainder named the unit: reading 09's foreground and
+midground carry a wagon, and the game's wagon was parked at (33.2,
+48–51.2) — right at the street camera's (36, 50) edge, so the frame
+showed a sliver and an empty foreground (D99: "no wagon visible in the
+street view"; D100's audit: "no clearly readable barrels … the crates do
+not contribute much compositional weight"). Reading 09's wagon sits in
+its lower-left foreground, on the street and not against a building, and
+the street camera stands on the midline looking north — so the wagon now
+stands ahead of that camera, on the street's east side (facing north,
+screen-left is east), parked on the east wheel track: the rut column at
+x=37 that `weathering.rs` cuts, so the worn ruts run right up to its
+wheels. The bed sits at z 55.5–58.7, five to nine blocks ahead of the
+camera, clear of the midline sight line, clear of the boardwalks and of
+every doorstep (the wagon is detail boxes, D36 — the street stays a road).
+The tongue now points back down the street toward the camera: an unhitched
+wagon with its shaft leading out of the bed reads as a wagon from behind,
+where a tongue on the far end is hidden by the bed itself.
+
+The cargo cluster — a plank crate with a smaller crate stacked off-centre
+on it, and a barrel — stands at the east kerb between the camera and the
+wagon, at the street's edge where reading 09's clutter sits along the
+left-hand storefronts. Its boxes stay west of x=39.3 so the fallen sign's
+boardwalk lane (x=40.5) does not count them as occupied, and the weathering
+stream — seeded from the world's seed alone — runs exactly as it ran
+before; the one honest interaction is that the wagon's own footprint now
+sits in the x=37.5 lane `heaved_boards` uses, so no board heaves up through
+the wagon's bed, which is the clear check doing its job.
+
+The second half of the decision is a measured contrast fact, not taste:
+the road is `road_dust #dcc09a` and alkali `hardpan #e2d0b2`, and
+`bleached_wood #c9b79a` is barely darker than either. The first shot's
+crop read found the bleached wheels "read more like blocky
+support/axle pieces", the bleached tongue absent, and the bleached barrel
+"not visible" — while the dark-plank crates read fine. So the wheel rims,
+the tongue and the barrel staves now wear `weathered_planks #8a6a4a` with
+the tin hubs and hoops banding them: the prop contrast is against whatever
+it stands on, exactly as the boardwalk barrels' pale staves read against
+the dark boardwalk planks. The wheel stance widened to ±0.92 and the rim
+to 0.16 thick so an edge-on wheel reaches past the bed's silhouette
+instead of hiding in it.
+
+Measured. New test `the_wagon_stands_where_the_street_camera_sees_it`
+pins the placement: the bed on the east rut (x=37.5 ±0.05), on the street
+between the kerbs, at least four blocks ahead of the street camera, four
+tin-hubbed wheels, and the crate, barrel and hoops in the kerb window.
+`cargo test --workspace` 481 passed, 0 failed, 2 ignored (480 before; +1
+the new test); clippy `-D warnings` clean; `cargo fmt --check` clean;
+`asset-gen check` 136 checks, 0 failures — the atlas is untouched, no
+painter change. `town.sh` re-shot all eight frames, all green. The
+full-frame audit of the new street frame: "a cart/wagon in the left-center
+midground … stacked wooden crates and box-like cargo at the lower-left …
+the wagon acts as a visual anchor for the left side … mostly sunlit with
+violet shadow … no obvious major rendering artifacts … this reads strongly
+as reading-09's 'strata canyon town' street." `measure_street.py` on the
+new street frame, D98's box (320,280,960,700): plum 5.6%, warm-lit 62.5%,
+shadow ratio **8.2%** — up from D100's 7.3% baseline, moving toward the
+concept's 9.2–10.3% (the wagon's dark faces and its shadow replace
+sunlit road inside the box; the plum share itself is unchanged — the
+wagon's shadow falls east, mostly off the box, and the ratio moves because
+the denominator shrinks, which is the honest direction). The negative
+controls re-shot: the no-town street is still an empty sunlit plain (plum
+0.3%), so the town — wagon included — is what carries the composition. The
+spawn frame now carries "a small wagon … on the left" where D100's showed
+nothing.
+
+**Rejected.** Parking the wagon perpendicular to the street (long axis
+east-west) to show the wheel discs face-on: it would have blocked the
+street's view from depth seven to thirty — the road is the picture — and
+broken the ruts-led-up-to-it story; the edge-on wheels at ±0.92 stance are
+the honest compromise, and reading 09's own wagon "reads as a cart
+component … rather than a complete wagon", so the bar is a wagon present
+and anchoring, not a wheel catalogue. Keeping the wagon in front of the
+livery: the livery is the story's reason for a wagon, but the frame is the
+measure, and reading 09's wagon is on the street, separated from the
+buildings. A bleached-wood barrel to match the boardwalk barrels': the
+boardwalk is dark plank and the pale staves read there; the kerb is pale
+road and they vanish — measured, twice. Moving the midline or D94's
+layout: neither is touched; the street, the boardwalks, the hitching rails
+and every doorstep are exactly where D94 put them.
+
+**What remains.** The wagon's shadow falls east-southeast, off the
+measured box — the street's plum share (5.6%) is still under the concept's
+9.2–10.3%, and the shadow-side coverage is the lighting item's remainder,
+not this unit's. The northend and approach cameras do not resolve the
+wagon at 30–50 blocks into the haze; the street view is the frame the unit
+was asked for. The `heaved_boards` pass lays its "east" boards at x=37.5
+— the street's east rut, not the east boardwalk (40–41) — which looks like
+a D87 bug; left alone here (one unit per turn) and named in the handoff.
+
 **D100 — 2026-12-08 — The water tower wears its water-tower vocabulary:
 hoops, corner framing, a projecting rim, a raised fitting on a flat cap,
 lattice legs and a timber base — replacing the plain box under a stepped
