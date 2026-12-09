@@ -1341,6 +1341,45 @@ This spec is ready to be built when:
 
 Each decision is atomic: when, what, why, and what was rejected.
 
+**D110 — 2026-12-09 — The joinery now wears frame by frame, to the stone the
+base course already wears, because the close read found the window and door
+frames to be the facade's last uniformly clean surface.** The gap was the one
+the last handoff named: rule 5's remaining facade piece. Two closeups of the
+hotel front (street distance and a doorstep read) agreed on the diagnosis —
+the frames are "uniformly dark and relatively clean," "straight and clean,
+with no visible chips, stains, cracks, fading, or uneven weathering," against
+walls D107 faded and bases D109 stained. So the frames wear now, and the unit
+had to choose the mechanism, as the handoff required: per-frame tile variants
+picked by the world's seed, or geometry on the frame boxes.
+
+This unit chose **per-frame material variants, to the existing
+`weathered_stone`** — no new tile, no new block, no atlas change at all. The
+joinery is the same dark stone as the base course and wears by the same
+language D109 established — chip and stain, not fade — so the worn frames step
+to the material the water and the years have already given the base course.
+One material, one wear story; a second joinery-specific material would invent
+a second wear language for the same rock without a measurement demanding it,
+and if a later close read shows the frames reading as "base course" rather
+than "worn joinery," splitting the material is a follow-up unit with its own
+measurement. Geometry was rejected for the reasons D108 and D109 measured:
+a ⅛-block member cannot carry a chip that reads without holeing its own
+silhouette, and sub-member features do not survive the walk down the street.
+
+The frame is the unit of coherence, per D98's lesson: the builder records
+every frame as built (`TownPlan::joinery`), and the weathering pass rolls one
+die per frame from the world's seed — every member of a worn frame wears
+together, no member wears alone, and the same world weathers the same way
+every server start. The pass runs last and consumes its own stream tail, so
+the plank, adobe and stone zones are byte-for-byte what D107, D108 and D109
+committed. Measured: at the server's seed 11 of 29 frames wear (37.9%);
+over the 25-seed sweep the share stays inside 25–65%, every frame is all-or-
+nothing, no non-joinery box picks up the stain, and the wear is reproducible.
+The close read after the change: "several window and door frames are
+noticeably darker, mottled, and weathered … other frames are slightly lighter
+and cleaner" — the mixed facade is the aged read. Guardrail 1 holds without
+even being exercised: the atlas is untouched (two builds, one sha256), and
+the diff against the previous unit is two `.rs` files plus the pictures.
+
 **D109 — 2026-12-09 — The dark-stone base courses now wear coherent
 water-stain zones, through a new `weathered_stone` material, because stone
 wears the way D108's handoff said it would — by chip and stain, not by fade —
