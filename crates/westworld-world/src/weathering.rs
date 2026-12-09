@@ -25,7 +25,7 @@
 //! country outside the pad (the town is the unit; the far country's weather
 //! is the terrain's business).
 
-use westworld_core::{block_id, DetailBox};
+use westworld_core::{block_id, BlockId, DetailBox};
 
 use crate::town::{TownPlan, TOWN_GROUND, WALK_Z0, WALK_Z1};
 
@@ -69,6 +69,7 @@ pub fn weather(plan: &mut TownPlan, seed: u64) {
     sagging_corral(plan, &mut rng);
     heaved_boards(plan, &mut rng);
     sun_faded_facades(plan, &mut rng);
+    chalked_adobe_facades(plan, &mut rng);
 }
 
 /// The street is worn by wheels and hooves into a **path**, not a
@@ -283,37 +284,73 @@ fn sagging_corral(plan: &mut TownPlan, rng: &mut Rng) {
     }
 }
 
-/// The plank facades wear sun-bleach (D107, rule 5): the tile's own fade is
+/// The plank facades wear sun-bleach (D107) and the adobe facades wear sun-
+/// chalk (D108), by one mechanism: the fade below is the zone fade, run once
+/// per facade material. The plank pass runs first and consumes the stream
+/// identically to D107, so the plank zones are byte-for-byte what D107
+/// committed; the adobe pass runs after it.
+fn sun_faded_facades(plan: &mut TownPlan, rng: &mut Rng) {
+    fade_facades(plan, rng, block_id("plank"), block_id("bleached_wood"));
+}
+
+/// The adobe facades wear sun-chalk (D108, rule 5): the plaster of the
+/// general store, the sheriff, the bank and the church has stood in the same
+/// sun as the wood, and it weathers the way plaster weathers — the sun
+/// chalks it pale. D107 measured the alternative and rejected it for this
+/// gap: the tile's own crack-and-straw mottling is a 32 px feature and does
+/// not survive the walk down the street, and per-cell speckle is the
+/// patchwork read (D98). What reads at street distance is the **zone**, and
+/// the zone mechanism is D107's: coherent patches grown from the world's
+/// seed, swapped to a paler material of the same surface. The chalked
+/// plaster is the adobe painter's own tile at a sun-faded hex — the same
+/// cracks and straw showing through the fade — so the zone reads as the same
+/// wall aged, not as a different building.
+///
+/// The route chosen for this unit was the material, not geometry (D87's
+/// way): adobe weathering is a *surface* phenomenon, the box grammar cannot
+/// express plaster spall without holeing the collision and the mesher, and
+/// D107's measurement says sub-zone features do not read at street distance
+/// anyway. The atlas stays painted from `materials.rs` and byte-reproducible
+/// (guardrail 1): `bleached_adobe` is a painted material, measured by
+/// `asset-gen check` like every other.
+///
+/// The stone base course is not chalked: bleach is what the sun does to a
+/// pale surface, and a dark stone base wears by chip and stain, not fade —
+/// if the close read shows it clean, that is its own unit, not a forced
+/// second bleach material.
+fn chalked_adobe_facades(plan: &mut TownPlan, rng: &mut Rng) {
+    fade_facades(plan, rng, block_id("adobe"), block_id("bleached_adobe"));
+}
+
+/// The zone fade, parameterised by facade material: the tile's own fade is
 /// a 32 px feature and does not survive the walk down the street, and the
 /// position hash that picks the tile variants is per-block speckle — the
 /// same mechanism that made the road read as a patchwork (D98) makes a wall
 /// read as confetti, not as weather. What reads at street distance is a
-/// **zone**: a patch of wall, blocks across, where the sun has bleached the
-/// wood pale. So the bleach is stamped the way D98 stamped the road — grown
+/// **zone**: a patch of wall, blocks across, where the sun has faded the
+/// surface pale. So the fade is stamped the way D98 stamped the road — grown
 /// from its own neighbours, coherent by construction, from the world's seed.
 ///
 /// The zones live on the wall ring and the parapet's front column, never on
-/// the floor or the counters (the bleach is what the street sees), and a
+/// the floor or the counters (the fade is what the street sees), and a
 /// zone is a random walk over the wall's own cells, so it wraps corners and
-/// stops at windows and doorways the way weather does. Every bleached cell
-/// grew from a bleached neighbour: no speckle, ever.
-fn sun_faded_facades(plan: &mut TownPlan, rng: &mut Rng) {
+/// stops at windows and doorways the way weather does. Every faded cell
+/// grew from a faded neighbour: no speckle, ever.
+fn fade_facades(plan: &mut TownPlan, rng: &mut Rng, wall: BlockId, chalk: BlockId) {
     use std::collections::HashSet;
-    let plank = block_id("plank");
-    let bleached = block_id("bleached_wood");
     let mut bleach: HashSet<(i32, i32, i32)> = HashSet::new();
     for b in &plan.buildings {
-        if b.wall != plank {
+        if b.wall != wall {
             continue;
         }
         // The candidate cells: the wall ring above the base course and the
         // parapet's front column, filtered to the cells the street actually
-        // sees as plank. A wall cell can carry more than one placement — a
-        // window or a doorway is laid over the plank after the fact — and
-        // the last placement is the one that draws, so the candidates are
-        // read off the effective blocks, last wins, the way the mesher
-        // reads them. A zone walks around windows and doorways instead of
-        // through them, bleaching wood the eye can see.
+        // sees as the facade's own material. A wall cell can carry more than
+        // one placement — a window or a doorway is laid over the wall after
+        // the fact — and the last placement is the one that draws, so the
+        // candidates are read off the effective blocks, last wins, the way
+        // the mesher reads them. A zone walks around windows and doorways
+        // instead of through them, fading the surface the eye can see.
         let ground = TOWN_GROUND + 1;
         let mut effective: std::collections::HashMap<(i32, i32, i32), u16> =
             std::collections::HashMap::new();
@@ -322,7 +359,7 @@ fn sun_faded_facades(plan: &mut TownPlan, rng: &mut Rng) {
         }
         let mut cand: Vec<(i32, i32, i32)> = Vec::new();
         for (&(x, y, z), &blk) in &effective {
-            if blk != plank || y < ground {
+            if blk != wall || y < ground {
                 continue;
             }
             if x < b.x0() || x > b.x1() || z < b.z0 || z > b.z1 {
@@ -348,7 +385,7 @@ fn sun_faded_facades(plan: &mut TownPlan, rng: &mut Rng) {
         // does not wear the hotel's patches and the hotel does not wear
         // speckle. The D107 pass measured both ends and the middle: a zone of
         // a few cells reads as texture noise up close and vanishes at street
-        // distance; the whole wall bleached reads as a rebuilt facade; a few
+        // distance; the whole wall faded reads as a rebuilt facade; a few
         // large coherent zones covering about half the wall is the band that
         // reads as weather from both the doorstep and across the street.
         let area = cand.len();
@@ -384,15 +421,15 @@ fn sun_faded_facades(plan: &mut TownPlan, rng: &mut Rng) {
             // A zone of one or two cells is not weather, it is a stain — and
             // a cell hemmed in by a doorway, a window and the lamp above it
             // can grow no further at all. Thin zones are dropped, so every
-            // bleached cell stands in a patch.
+            // faded cell stands in a patch.
             if blob.len() >= 3 {
                 bleach.extend(blob);
             }
         }
     }
     for p in plan.blocks.iter_mut() {
-        if p.block == plank && bleach.contains(&(p.x, p.y, p.z)) {
-            p.block = bleached;
+        if p.block == wall && bleach.contains(&(p.x, p.y, p.z)) {
+            p.block = chalk;
         }
     }
 }

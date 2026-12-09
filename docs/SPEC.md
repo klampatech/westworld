@@ -1341,6 +1341,98 @@ This spec is ready to be built when:
 
 Each decision is atomic: when, what, why, and what was rejected.
 
+**D108 — 2026-12-09 — The adobe facades now wear coherent sun-chalk zones, the
+D107 zone mechanism run on plaster through a new `bleached_adobe` material,
+because D107 set adobe aside on a premise this unit corrects: bleach is not
+only what the sun does to wood — plaster chalks in the sun too, and an adobe
+wall that wears only its tile's 32 px mottling reads "clean" at street
+distance exactly the way D107's plank did before it.** The gap was the one
+the last handoff named: rule 5 still broke on the adobe and stone facades —
+the general store, the sheriff, the bank and the church wore their tile's own
+crack-and-straw mottling and D87's geometry but no surface bleach, and the
+street-distance read called them "relatively uniform and clean." D107 had
+rejected bleaching them on the grounds that "adobe is plaster and stone is
+stone, and the bleach is sun on *wood*." That premise is half right and half
+wrong, and the half that is wrong is this one: plaster *does* chalk — sun-
+bleached adobe plaster goes pale and chalky, which is a real weathered state,
+not a different building. So the zone mechanism D107 proved — coherent patches
+grown from the world's seed, swapped to a paler material of the same surface —
+is run a second time on the adobe wall ring and the parapet's front column, to
+a new `bleached_adobe` material: the adobe painter's own tile (the same cracks
+and straw showing through) at a sun-faded hex. The plank pass runs first and
+consumes the stream identically to D107, so the plank zones are byte-for-byte
+what D107 committed; the adobe pass runs after it.
+
+The unit had to choose and say which, as the handoff required: a bleached-
+adobe **material** (an atlas change under guardrail 1), or weathering the
+adobe with **geometry** the way D87 did. This unit chose the material, for
+three measured reasons. (1) Adobe weathering is a *surface* phenomenon — the
+sun chalking the plaster — and a surface reads as a surface swap, not as
+added boxes. (2) The box grammar cannot express plaster spall on a flat block
+wall without holeing the collision and the mesher (removing wall cells to
+suggest erosion opens real holes), and D87's geometry weathering lives on
+detail boxes — signs, roofs, corral rails — not on block walls. (3) D107
+measured that sub-zone features do not read at street distance, so small
+geometry chips would vanish the same way the tile's mottling does. Guardrail 1
+is not broken by the atlas change: `bleached_adobe` is *painted* from
+`materials.rs`, the atlas stays byte-reproducible (two builds, one sha256:
+`681f76…`), CI diffs it, and the new material is measured by `asset-gen check`
+like every other — the check goes 136 → **141 checks, 0 failures** (the five
+new rules on `bleached_adobe`: green 0.00%, variation 0.105, structure 0.403,
+saturation 0.337, seam 0.04). The atlas diff is purely additive: only
+`bleached_adobe` is added, zero existing tiles change position or pixel.
+
+The scale was measured, not eyeballed, and it took two tries. The first cut
+(`#d0a878`, a +25-luminance step over adobe) read in a closeup but vanishingly
+at distance. The bar D107 set is the *street-distance* read, and the plank
+precedent's step was huge — `#8a6a4a` → `#c9b79a`, +73 luminance — because
+plank starts dark. Adobe starts light (`#c08a5e`, luminance 149), so it cannot
+match +73 without going white; the step was widened as far as a light material
+can go — `#d9b890`, luminance 189, a **+40** step — and held warm and pink so
+it reads as chalked plaster, not white paint. The street-level read (the bank
+front, ~11 blocks, the distance a player walking the street actually sees a
+facade) confirms it: "visible pale, sun-chalked weathered zones… irregular,
+softly mottled lighter areas… the variation is gradual and subdued rather than
+sharply bounded… natural, diffuse sun-aging and weathering, not clean uniform
+plaster, and not an obviously painted or overly stark white treatment." That
+is the concept's own weathering language — reading 10's facade reads "the
+fading is gradual and subdued," "no large stark white sun-bleached area."
+The approach frame (~36 blocks) still reads the adobe clean, and that is Rule
+4 doing its job, not a defect: the crop-read of that frame is "heavily
+obscured by haze," the atmospheric perspective that desaturates distance
+toward the sky colour. The data was verified directly, not inferred from the
+picture: at the server's seed (20261203) a probe of the generated town counts
+the bank's visible front **76% chalked** (16/21 cells), the sheriff 55%, the
+general store and the church 0% on the front but 31–33% on the ring — the
+zones are real blocks, seeded from the world's seed, and the same seed weathers
+the same way every start (D87's contract).
+
+New test `the_adobe_facades_wear_chalk_zones_not_speckle` holds the invariants
+across a 25-seed sweep: only adobe wall cells change, a stone base course stays
+its own stone (the chalk is what the sun does to pale plaster; the base is
+neither, and the one exception the builder itself makes — the doorway opening
+through the base — stays air, never chalk), the floor stays plank, no chalked
+cell stands alone, and the covered share sits in D107's band (5–65%). `cargo
+test --workspace` **489 passed, 0 failed, 2 ignored** (was 488, +1 the new
+test); clippy and fmt clean.
+
+Rejected: weathering the adobe with **geometry** the D87 way — the box grammar
+cannot express plaster spall on a flat block wall without holeing the
+collision and the mesher, and sub-zone features do not read at street distance
+(D107's measurement); a **darker "stained adobe"** material alongside the
+chalk — real adobe wears by water-stain as well as sun-chalk, but the handoff
+named the bleached-adobe material and a second material is a bigger atlas
+change that deserves its own loop; **bleaching the stone base course** — bleach
+is what the sun does to a *pale* surface, and a dark stone base wears by chip
+and stain, not fade; forcing a second stone-bleach material onto it would be
+physically wrong, and if the close read shows the base clean that is its own
+unit; **biasing the zone seed to the front facade** — the random walk can leave
+a facade's street face unchalked (the church and general store at this seed),
+which is honest patchy weathering, and a front-bias would depart from D107's
+mechanism for a guarantee the seed already gives most buildings; and softening
+the step back toward +25 — it read in the closeup but not at the street
+distance the unit is judged on.
+
 **D107 — 2026-12-09 — The plank facades now wear coherent sun-bleach zones,
 stamped from the world's seed, because the tile's own fade and the per-block
 variant hash both fail at street distance. Rule 5's gap was measured, not

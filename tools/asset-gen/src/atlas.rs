@@ -138,7 +138,7 @@ mod tests {
     fn the_atlas_holds_every_tile() {
         let atlas = Atlas::build();
         assert_eq!(atlas.tile_count(), MATERIALS.len() * VARIANTS as usize);
-        assert_eq!(atlas.tile_count(), 108);
+        assert_eq!(atlas.tile_count(), 112);
     }
 
     #[test]

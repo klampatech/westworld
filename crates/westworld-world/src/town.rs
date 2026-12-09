@@ -3033,6 +3033,134 @@ mod tests {
     }
 
     #[test]
+    fn the_adobe_facades_wear_chalk_zones_not_speckle() {
+        // D108: rule 5 on the adobe facades. An adobe wall carries coherent
+        // sun-chalk zones — patches blocks across, grown from their own
+        // neighbours — and nothing else about the building moves: the floor
+        // stays plank, a stone base course stays its own stone, and no
+        // chalked wall cell stands alone (speckle is the patchwork read,
+        // D98).
+        let adobe = block_id("adobe");
+        let chalked = block_id("bleached_adobe");
+        let stone = block_id("dark_stone");
+        let plank = block_id("plank");
+        for seed in 0..=24u64 {
+            let plan = Town::new(seed).plan().clone();
+            let map = block_map(&plan);
+            let mut adobe_facades = 0;
+            for b in &plan.buildings {
+                if b.wall != adobe {
+                    continue;
+                }
+                adobe_facades += 1;
+                let ground = TOWN_GROUND + 1;
+                // A stone base course stays stone: the chalk is what the sun
+                // does to the pale plaster, and the base is neither. The one
+                // exception the builder itself makes is the doorway, which
+                // opens through the base course — air, never chalk.
+                if b.base == stone {
+                    for z in b.z0..=b.z1 {
+                        for x in b.x0()..=b.x1() {
+                            let ring = x == b.x0() || x == b.x1() || z == b.z0 || z == b.z1;
+                            if !ring {
+                                continue;
+                            }
+                            let at = map.get(&(x, ground, z)).copied().unwrap_or(0);
+                            assert!(
+                                at == stone || at == 0,
+                                "seed {seed}: {}'s base course at {x},{z} wears {at}",
+                                b.name
+                            );
+                        }
+                    }
+                }
+                let mut wall = 0u32;
+                let mut pale = 0u32;
+                let mut pale_cells: Vec<(i32, i32, i32)> = Vec::new();
+                for y in ground..=b.wall_top {
+                    for z in b.z0..=b.z1 {
+                        for x in b.x0()..=b.x1() {
+                            let ring = x == b.x0() || x == b.x1() || z == b.z0 || z == b.z1;
+                            if !ring {
+                                continue;
+                            }
+                            match map.get(&(x, y, z)) {
+                                Some(&v) if v == adobe => wall += 1,
+                                Some(&v) if v == chalked => {
+                                    wall += 1;
+                                    pale += 1;
+                                    pale_cells.push((x, y, z));
+                                }
+                                _ => {}
+                            }
+                        }
+                    }
+                }
+                if b.parapet > 0 {
+                    for y in (b.wall_top + 1)..(b.roof_y + b.parapet) {
+                        for z in b.z0..=b.z1 {
+                            match map.get(&(b.front_x(), y, z)) {
+                                Some(&v) if v == adobe => wall += 1,
+                                Some(&v) if v == chalked => {
+                                    wall += 1;
+                                    pale += 1;
+                                    pale_cells.push((b.front_x(), y, z));
+                                }
+                                _ => {}
+                            }
+                        }
+                    }
+                }
+                // The zone is real: a share of the wall is chalked, in the
+                // band D107 measured for plank — weather, not a rebuilt
+                // facade.
+                let share = pale as f64 / wall as f64;
+                assert!(
+                    (0.05..=0.65).contains(&share),
+                    "seed {seed}: {}'s facade is {:.0}% chalked",
+                    b.name,
+                    share * 100.0
+                );
+                // And it is a zone, not speckle: every chalked cell grew from
+                // a chalked neighbour.
+                let pale_set: std::collections::HashSet<(i32, i32, i32)> =
+                    pale_cells.iter().copied().collect();
+                for &(x, y, z) in &pale_cells {
+                    let alone = [
+                        (x - 1, y, z),
+                        (x + 1, y, z),
+                        (x, y - 1, z),
+                        (x, y + 1, z),
+                        (x, y, z - 1),
+                        (x, y, z + 1),
+                    ]
+                    .iter()
+                    .all(|n| !pale_set.contains(n));
+                    assert!(
+                        !alone,
+                        "seed {seed}: {} carries a speckled cell at {x},{y},{z}",
+                        b.name
+                    );
+                }
+                // The floor stays plank: the chalk is what the street sees,
+                // not the room under it.
+                let mid_x = (b.x0() + b.x1()) / 2;
+                let mid_z = (b.z0 + b.z1) / 2;
+                assert_eq!(
+                    map.get(&(mid_x, TOWN_GROUND, mid_z)),
+                    Some(&plank),
+                    "seed {seed}: {}'s floor wore the chalk",
+                    b.name
+                );
+            }
+            assert_eq!(
+                adobe_facades, 4,
+                "seed {seed}: the town's adobe facades changed"
+            );
+        }
+    }
+
+    #[test]
     fn the_towns_detail_stays_detail() {
         // Rule 3's grammar is sub-block, and the mesher draws every box as
         // six quads: a town that grew past a few hundred boxes would be
