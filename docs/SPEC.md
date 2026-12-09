@@ -1350,6 +1350,70 @@ This spec is ready to be built when:
 
 Each decision is atomic: when, what, why, and what was rejected.
 
+**D111 — 2026-12-09 — The northend road's "tiling" is the one-metre block grid
+at a grazing angle, not a texture defect: the road reads as continuous worn
+when it is looked down at, and the one rendering lever — a mip chain — was
+measured and rejected, because it does not move the grazing read and it blurs
+the look-at-the-ground view.**
+
+The note has been carried unmeasured for six entries: a vision read of the
+northend frame reported "repeated/stretched stone textures and visible tiling
+seams" on the road at that camera's distance (first recorded under D101). The
+task was to shoot the northend close, read it against the rulebook, and only
+then choose a mechanism — closing the note plainly if the read found no tiling.
+
+**What was measured.** The northend camera (36,88) was photographed twice on a
+fresh server and wasm build: at its shipped pitch 0 (the grazing read down the
+street, the camera the note is about) and at pitch −0.55 (the same place looked
+down at), plus a midstreet camera (36,40, pitch −0.55) for comparison, and
+five isolated crops of the road surface. The reads split cleanly by angle: at
+the grazing angle the road reads "a grid of large rectangular slabs with clear
+straight seams running lengthwise and crosswise"; looked down at, the same
+road and its crops read "one continuous dirt surface … no visible grid of
+rectangular tiles." The full-frame reads are the unreliable ones — the model
+reads "tiles" into any whole game frame because the scene is full of blocks —
+while the isolated surface crops, which is what a player's eye actually lands
+on, read continuous. The note is therefore real as a read but **not
+northend-specific and not a texture defect**: it is the world's one-metre voxel
+grid, and the deliberate variant spread under it (road_dust's four atlas
+variants span luminance 176/204/176/212; D95 kept them in the merge key and
+D98 kept them as "the weathering"), compressed into visible bands where the
+surface is seen edge-on.
+
+**The one rendering lever, measured and rejected.** The atlas uploads with a
+linear sampler and **no mip chain** (`webgl2.rs`, `upload_atlas`), so the
+obvious suspect for a grazing-angle banding read was missing mipmaps. They were
+tried: `generate_mipmap` + `LINEAR_MIPMAP_LINEAR`, rebuilt, re-shot. It did
+**not** move the grazing read (still "rectangular slabs" — the read is the
+block grid, not texel aliasing) and it **blurred** the look-down view, the
+common look-at-the-ground one: the fragment shader repeats the tile once a
+block with `fract`, so the UV derivative is large wherever the surface is
+minified and a mip chain is sampled a level or two too low — the surface goes
+soft and the tile boundaries read as grout (high-frequency energy 1.77 → 1.69;
+the vision read "noticeably blurry … loss of fine texture … rendering/filtering
+artifact"). The change was reverted; the linear sampler stays. The finding is
+recorded at the upload site so the experiment is not re-run.
+
+**Rejected.** (a) Mipmaps — measured above: they blur the look-down view and
+do not fix the grazing read. (b) Reducing the `road_dust` variant spread — D98
+rejected it as a patchwork fix and the graphics focus deprioritises re-tuning
+the painters; the spread is the deliberate weathering. (c) UV scaling (one
+ground tile covering more than a block) — this is the mechanism that would
+actually thin the one-metre slab read, but it is a mesher-and-shader change
+that contradicts D95's per-block variant weathering, so it is not this unit;
+it is named here as the mechanism if the slab read is ever judged unacceptable,
+and it needs its own decision. **The note is closed as "not a defect": the road
+is the voxel west's one-metre ground, it reads as continuous worn dirt when it
+is looked at, and there is no northend-specific tiling to fix.**
+
+**Verified.** `cargo test --workspace` **491 passed, 0 failed, 2 ignored**
+(unchanged — the landed change is a comment); `cargo clippy --workspace
+--all-targets -- -D warnings` clean; `cargo fmt --check` clean. The northend
+closeups are committed (`docs/proofs/closeup-d111-northend-road.png`,
+`-tower.png`). **Not verified:** a human playtest (Kyle's); the reads are the
+MiniMax vision API's, and the full-frame reads in particular are known to
+over-read tiles into a blocky scene.
+
 **D112 — 2026-12-09 — A saloon door is a server-owned hinged body that a body
 pushes through, and it squeaks: the swinging door is Layer 1's mechanism, and
 the saloon's double doors are the western's instance of it.**

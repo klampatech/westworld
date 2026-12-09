@@ -425,6 +425,17 @@ fn upload_atlas(
         WebGl2RenderingContext::UNSIGNED_BYTE,
         Some(pixels),
     )?;
+    // **No mip chain, and that is measured, not an oversight (D111).** The
+    // ground tile is repeated once a block by the fragment shader's `fract`,
+    // so its UV derivative is large wherever the surface is minified, and a
+    // mip chain would be sampled a level or two too low: the look-down road
+    // goes soft and the tile boundaries read as grout. Enabling
+    // `LINEAR_MIPMAP_LINEAR` was tried against the northend road's "tiling"
+    // read and it did not move that read — the read is the one-metre block
+    // grid at a grazing angle, not texel aliasing — while it blurred the
+    // common look-at-the-ground view. So the linear sampler stays. The gutter
+    // is the tile's own edge (D41), which is what keeps the linear sampler off
+    // the neighbour at a tile boundary; it is not a reason to add mips.
     gl.tex_parameteri(
         WebGl2RenderingContext::TEXTURE_2D,
         WebGl2RenderingContext::TEXTURE_MIN_FILTER,
