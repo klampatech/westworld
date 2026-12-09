@@ -106,10 +106,11 @@ fn the_street_road_decomposes_its_shadow_by_caster() {
     let mut visible_causes: BTreeMap<&'static str, usize> = BTreeMap::new();
     let mut shaded_cells = 0usize;
     // Where a building's shadow lands across the road's width. The kerb-touch
-    // (D94/D103) says every west-row shadow's edge is the west kerb, so a
-    // building's shadow may touch the kerb cell — and, at the mesher's voxel
-    // granularity, one cell of over-cast beyond it — but must never rake
-    // across the road. Anything past the over-cast cell is the wedge returning.
+    // (D94/D103) says every west-row shadow's edge is the west kerb, and D105
+    // says the shadow is the box's own AABB, not its bounding cells: a
+    // building's shadow may touch the kerb cell, but must never reach the
+    // over-cast cell beyond it, and never rake across the road. Anything
+    // past the kerb-touch is the wedge returning.
     let mut building_x_hist: BTreeMap<i32, usize> = BTreeMap::new();
     for x in STREET_X0..=STREET_X1 {
         for z in 12..=90i32 {
@@ -154,18 +155,20 @@ fn the_street_road_decomposes_its_shadow_by_caster() {
     println!("building shadow by road cell x: {building_x_hist:?}");
 
     // The kerb-touch holds at the mesher's own granularity, not just in D94's
-    // arithmetic. The analytic edge is the west kerb (32.4), and the mesher's
-    // voxel grid over-casts the row's cornice by exactly one cell — the
-    // rasteriser marks the cell the cornice's top touches, so the shadow
-    // reaches the kerb cell (32) and one beyond it (33). What must never come
-    // back is the wedge: D94's rake laid shadow across cells 32–35, a quarter
-    // of the road in plum. So the building shadow may touch the kerb and a
-    // cell of over-cast, but it may not reach the wedge's far edge (cell 35).
+    // arithmetic. The analytic edge is the west kerb (32.4): the ray from a
+    // corner past it clears the row's cornice and lands in the sun. Before
+    // D105 the mesher's voxel grid over-cast the cornice by exactly one cell —
+    // the rasteriser marks every cell a box's AABB touches, so the shadow
+    // reached the kerb cell (32) and one beyond it (33). D105 tests the ray
+    // against the boxes' own AABBs, so the over-cast is gone and the shadow
+    // touches the kerb cell and stops. What must never come back is the wedge:
+    // D94's rake laid shadow across cells 32–35, a quarter of the road in plum.
     let deepest = building_x_hist.keys().max().copied().unwrap_or(STREET_X0);
     assert!(
-        deepest <= STREET_X0 + 2,
+        deepest <= STREET_X0,
         "a building's shadow reaches road cell {deepest} (kerb is {STREET_X0}) — \
-         the wedge is back; the kerb-touch (D94/D103) has broken"
+         the over-cast is back; the kerb-touch (D94/D103) plus the precise \
+         shadow (D105) has broken"
     );
     // And the road stays mostly sunlit. The shadowed share is the pole bands
     // (the concept's signature), the kerb-touch strip, and the footprints of

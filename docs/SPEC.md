@@ -1341,6 +1341,41 @@ This spec is ready to be built when:
 
 Each decision is atomic: when, what, why, and what was rejected.
 
+**D105 — 2026-12-09 — A detail box's shadow ray now tests the box's own world
+AABB instead of the voxel cell its rasterisation touched, so a box's shadow
+ends where the box ends. The mesher's shadow grid was a gate that blocked at
+the first marked cell, and the rasteriser marks every cell a box's AABB
+touches — up to a whole cell of over-cast past the box's true edge. The DDA
+now keeps the gate as its fast path, but when a ray enters a marked cell it
+tests the ray against the region's boxes' true AABBs (slab method, once per
+ray, at the first marked cell); a ray crossing the cell beside the box walks
+on. Measured on the street's road at the mesher's own granularity: shaded
+corners 677 → 248 (26.8% → 9.8%), the west row's building shadow histogram
+falls from {cell 32: 140, cell 33: 73} to {cell 32: 82} — the kerb-touch
+without the cell of over-cast D104 measured — and the pole bands thin from
+300 corners to 92 while still marking (the 0.3 posts keep casting; the band
+lands at the true 0.41 blocks across the road, inside the concept's 5–15% of
+road width). On the street frame (D98's box, re-shot): plum share 9.6% →
+4.1%, shadow ratio 13.2% → 5.5%; approach 17.2% → 1.2%; northend 3.7% →
+0.4%; the no-town controls unchanged. The concept reads 5.8% / 9.2%: the
+over-cast is gone, and the honest shadow is *less* plum than the concept
+wears — the remaining gap is no longer granularity but population: the
+concept carries more warm-dark facade (34.4% vs 22.3%) and its porch-and-base
+shadow, and the wagon's true shadow patch — now exactly its footprint — is
+still ~half the frame's remaining plum where reading 09's wagon stands in
+warm light. That is a composition question for the next unit, not a
+shadow-precision one.
+
+Rejected: a fractional-fill rule (a box covering less than half its cell
+would not cast) — it would erase the 0.3 telegraph posts, whose bands are
+the concept's signature; raising `BOX_SHADOW_MIN` past 0.3 for the same
+reason; thinning the poles (D102) or re-parking the wagon (D101) to land
+the number — the fix had to be the mesher's, and it was. Also rejected: the
+precise test applied to blocks — terrain is the voxel grid, its cell *is*
+its box; only detail boxes get the AABB treatment. `BOX_SHADOW_MIN` stays at
+0.25 for now: with over-cast gone the trim-line's rationale changes, but
+widening what casts is its own measurement, not a side effect of this one.
+
 **D104 — 2026-12-09 — The residual 13.2% of the street box decomposes cleanly,
 and the road is not where its plum is: a road-cell ray-trace at the mesher's
 own granularity shows the west row casting nothing on the road beyond one cell

@@ -21,6 +21,14 @@
 //!   a block is trim, not mass, and does not cast — the shadow grid is a
 //!   voxel grid, and a sub-quarter caster's shadow would render up to ten
 //!   times wider than its physics (see `BOX_SHADOW_MIN`).
+//! - **A box's shadow ends where the box ends** (D105). The shadow grid is
+//!   a gate, not the verdict: it says *a* box's rasterisation touched a
+//!   cell, and the rasteriser marks every cell a box's AABB touches — up
+//!   to a whole cell of over-cast past the box's true edge. When a shadow
+//!   ray enters a marked cell, the mesher tests the ray against the boxes'
+//!   own world AABBs instead, so a ray crossing the cell beside the box
+//!   walks on. A box's shadow is the box's shadow, measured, not the box's
+//!   bounding cells.
 //! - **A face is wound counter-clockwise seen from outside**, because a
 //!   GPU's default front face is counter-clockwise and a mesh wound the other
 //!   way is culled away, leaving the player looking at the inside of the
@@ -185,6 +193,14 @@ pub struct Padded {
     /// empty means no box anywhere in the padded region, which is the common
     /// case outside town, and such a region pays nothing for the grid.
     box_solid: Vec<u8>,
+    /// The world AABBs of every shadow-casting box in the region, in
+    /// rasterisation order (D105). The grid above only says *a* box is
+    /// somewhere in a cell — the rasteriser marks every cell a box's AABB
+    /// touches, up to a whole cell of over-cast past its true edge. When a
+    /// shadow ray enters a marked cell, the ray is tested against these
+    /// AABBs instead, so a ray that crosses the cell but misses the box it
+    /// came from walks on. A box's shadow ends where the box ends.
+    box_aabbs: Vec<([f32; 3], [f32; 3])>,
 }
 
 impl Padded {
@@ -281,6 +297,22 @@ impl Padded {
             } else {
                 (b.size[0], b.size[2])
             };
+            // The box's true world AABB, for the precise ray test (D105).
+            // Same extents the cell range below is cut from, so every marked
+            // cell really does overlap this AABB — the cell says *a* box is
+            // here, the AABB says *which* box and *where*.
+            self.box_aabbs.push((
+                [
+                    b.centre[0] - ex * 0.5,
+                    b.centre[1] - b.size[1] * 0.5,
+                    b.centre[2] - ez * 0.5,
+                ],
+                [
+                    b.centre[0] + ex * 0.5,
+                    b.centre[1] + b.size[1] * 0.5,
+                    b.centre[2] + ez * 0.5,
+                ],
+            ));
             let x0 = (b.centre[0] - ex * 0.5).floor() as i32;
             let x1 = (b.centre[0] + ex * 0.5).ceil() as i32 - 1;
             let y0 = (b.centre[1] - b.size[1] * 0.5).floor() as i32;
@@ -313,6 +345,75 @@ impl Padded {
     /// of. Blocks inside the AABB still occlude: terrain is part of no box.
     fn sunlit(&self, origin: [f32; 3], sun: &Sun, ignore: Option<([f32; 3], [f32; 3])>) -> bool {
         self.sunlit_blocker(origin, sun, ignore).is_none()
+    }
+
+    /// Does the ray from `origin` toward the sun actually cross any detail
+    /// box's own AABB? The cell gate that calls this only says a box's
+    /// rasterisation touched the cell; the rasteriser marks every cell a
+    /// box's AABB touches, so a cell can hold a box's name up to a whole
+    /// cell past the box's true edge, and a ray crossing that cell beside
+    /// the box was blocked by the cell's name rather than by the box (D105).
+    ///
+    /// The test is the slab method against each box's world AABB: the ray
+    /// hits when the interval it crosses the box with is non-empty inside
+    /// the sun's reach. Boxes overlapping `ignore` are skipped, as the cell
+    /// gate's own-voxel skip skips them: a box never shadows itself, and
+    /// interpenetrating boxes do not shadow the box they are part of
+    /// (D102). The returned cell holds the crossing point, nudged a hair
+    /// inside the box, so an attribution reading the cell finds the caster.
+    fn ray_crosses_box(
+        &self,
+        origin: [f32; 3],
+        sun: &Sun,
+        ignore: Option<([f32; 3], [f32; 3])>,
+    ) -> Option<[i32; 3]> {
+        let d = sun.dir;
+        for &(lo, hi) in &self.box_aabbs {
+            if let Some((ilo, ihi)) = ignore {
+                if (0..3).all(|a| lo[a] < ihi[a] && hi[a] > ilo[a]) {
+                    continue;
+                }
+            }
+            let mut t_near = 0.0f32;
+            let mut t_far = sun.reach;
+            let mut crosses = true;
+            for a in 0..3 {
+                if d[a].abs() < 1e-6 {
+                    // Parallel to the slab: the ray is in it for ever or
+                    // never, and the slab decides.
+                    if origin[a] < lo[a] || origin[a] > hi[a] {
+                        crosses = false;
+                        break;
+                    }
+                    continue;
+                }
+                let inv = 1.0 / d[a];
+                let mut t1 = (lo[a] - origin[a]) * inv;
+                let mut t2 = (hi[a] - origin[a]) * inv;
+                if t1 > t2 {
+                    std::mem::swap(&mut t1, &mut t2);
+                }
+                t_near = t_near.max(t1);
+                t_far = t_far.min(t2);
+                if t_near > t_far {
+                    crosses = false;
+                    break;
+                }
+            }
+            if crosses && t_far > 0.0 && t_near <= sun.reach {
+                // The crossing point, a hair inside the box (or the origin
+                // itself, when the ray starts within the box), floored to
+                // the cell that names the caster.
+                let t = (t_near.max(0.0) + 1e-4).min(t_far.max(0.0));
+                let hit = [
+                    (origin[0] + d[0] * t).floor() as i32,
+                    (origin[1] + d[1] * t).floor() as i32,
+                    (origin[2] + d[2] * t).floor() as i32,
+                ];
+                return Some(hit);
+            }
+        }
+        None
     }
 
     /// The DDA [`sunlit`](Self::sunlit) runs, but reporting the cell that
@@ -373,6 +474,10 @@ impl Padded {
         // The first cell is the air the face looks into; the ray starts
         // inside it, so it is not tested — otherwise every face would
         // shadow itself.
+        // The precise box verdict (D105), computed at the first marked cell
+        // the ray enters and kept for the rest of the walk: one ray,
+        // one test against the region's boxes.
+        let mut precise: Option<Option<[i32; 3]>> = None;
         loop {
             let axis = if t_max[0] <= t_max[1] && t_max[0] <= t_max[2] {
                 0
@@ -393,8 +498,21 @@ impl Padded {
             if own_voxel {
                 continue;
             }
-            if self.opaque(cell[0], cell[1], cell[2]) || box_here {
+            if self.opaque(cell[0], cell[1], cell[2]) {
                 return Some(cell);
+            }
+            if box_here {
+                // D105: the cell says a box's rasterisation touched it, not
+                // that the box stands in this ray's way. Test the ray against
+                // the boxes' own AABBs — once per ray, at the first marked
+                // cell it enters. A crossing blocks at the crossing's cell;
+                // a miss means the marking is over-cast and the ray walks on.
+                if precise.is_none() {
+                    precise = Some(self.ray_crosses_box(origin, sun, ignore));
+                }
+                if let Some(Some(hit)) = precise {
+                    return Some(hit);
+                }
             }
         }
     }
@@ -482,6 +600,7 @@ pub fn pad(store: &ChunkStore, cx: i32, cz: i32, sun: &Sun) -> Padded {
         blocks: vec![0u16; w * d * CHUNK_H],
         light: vec![15u8; w * d * CHUNK_H],
         box_solid: Vec::new(),
+        box_aabbs: Vec::new(),
     };
 
     let first_cx = x0.div_euclid(CHUNK_W as i32);
