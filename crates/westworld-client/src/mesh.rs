@@ -127,13 +127,15 @@ impl Default for Sun {
 /// `u × v == n`, so the quad `(0,0) (1,0) (1,1) (0,1)` is counter-clockwise
 /// seen from outside.
 #[derive(Clone, Copy, Debug)]
-struct Face {
+pub struct Face {
     n: [i32; 3],
     u: [i32; 3],
     v: [i32; 3],
 }
 
-const FACES: [Face; 6] = [
+/// The six face directions, top face first (`FACES[0]`). Public for the
+/// street's shadow decomposition, which traces the road's top faces.
+pub const FACES: [Face; 6] = [
     Face {
         n: [0, 1, 0],
         u: [0, 0, 1],
@@ -168,7 +170,10 @@ const FACES: [Face; 6] = [
 
 /// The padded region a chunk is meshed from: the chunk plus a margin, so
 /// occlusion and shadow can read the neighbours (D26).
-struct Padded {
+/// A chunk plus a margin toward the sun, with the light and box-solid grids
+/// the shadow ray reads. Public (its fields stay private) for the street's
+/// shadow decomposition; the mesher builds one per chunk internally.
+pub struct Padded {
     x0: i32,
     z0: i32,
     w: usize,
@@ -307,6 +312,23 @@ impl Padded {
     /// boxes (a hoop around a barrel) do not shadow the box they are part
     /// of. Blocks inside the AABB still occlude: terrain is part of no box.
     fn sunlit(&self, origin: [f32; 3], sun: &Sun, ignore: Option<([f32; 3], [f32; 3])>) -> bool {
+        self.sunlit_blocker(origin, sun, ignore).is_none()
+    }
+
+    /// The DDA [`sunlit`](Self::sunlit) runs, but reporting the cell that
+    /// blocked the ray instead of a bare `false`; `None` is the ray leaving
+    /// the sun's reach in the clear. It is the mesher's own shadow ray — the
+    /// one that lights the quads — so a measurement read through it measures
+    /// the geometry the player is shown, not a model of it. It is public for
+    /// the street's shadow decomposition (`tests/street_road_shadow.rs`),
+    /// which names the caster of every shadowed road corner; the mesher
+    /// itself only ever needs the bare `sunlit`.
+    pub fn sunlit_blocker(
+        &self,
+        origin: [f32; 3],
+        sun: &Sun,
+        ignore: Option<([f32; 3], [f32; 3])>,
+    ) -> Option<[i32; 3]> {
         let d = sun.dir;
         let mut cell = [
             origin[0].floor() as i32,
@@ -361,7 +383,7 @@ impl Padded {
             };
             let t = t_max[axis];
             if t > sun.reach {
-                return true;
+                return None;
             }
             cell[axis] += step[axis];
             t_max[axis] += t_delta[axis];
@@ -372,7 +394,7 @@ impl Padded {
                 continue;
             }
             if self.opaque(cell[0], cell[1], cell[2]) || box_here {
-                return false;
+                return Some(cell);
             }
         }
     }
@@ -441,7 +463,9 @@ pub fn mesh_chunk(store: &ChunkStore, cx: i32, cz: i32, atlas: &AtlasManifest, s
 
 /// Build the padded region: the chunk plus a margin of one block for the
 /// occlusion, and the sun's reach in the directions the sun comes from.
-fn pad(store: &ChunkStore, cx: i32, cz: i32, sun: &Sun) -> Padded {
+/// Pad the chunk `(cx, cz)` with a margin toward the sun. Public for the
+/// street's shadow decomposition (`tests/street_road_shadow.rs`).
+pub fn pad(store: &ChunkStore, cx: i32, cz: i32, sun: &Sun) -> Padded {
     let reach = sun.reach.ceil() as i32;
     let margin = |toward: bool| if toward { reach + 1 } else { 1 };
     let x0 = cx * CHUNK_W as i32 - margin(sun.dir[0] < 0.0);
@@ -651,7 +675,9 @@ fn corner_occlusion(padded: &Padded, air: [i32; 3], face: &Face, cu: i32, cv: i3
 }
 
 /// The world position of one corner of one cell's face.
-fn corner_point(cell: [i32; 3], face: &Face, cu: i32, cv: i32) -> [f32; 3] {
+/// The world-space origin of one corner of a cell face. Public for the
+/// street's shadow decomposition, which traces the road's top-face corners.
+pub fn corner_point(cell: [i32; 3], face: &Face, cu: i32, cv: i32) -> [f32; 3] {
     let mut p = [cell[0] as f32, cell[1] as f32, cell[2] as f32];
     for (axis, value) in p.iter_mut().enumerate() {
         if face.n[axis] > 0 {

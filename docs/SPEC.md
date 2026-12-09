@@ -1341,6 +1341,80 @@ This spec is ready to be built when:
 
 Each decision is atomic: when, what, why, and what was rejected.
 
+**D104 — 2026-12-09 — The residual 13.2% of the street box decomposes cleanly,
+and the road is not where its plum is: a road-cell ray-trace at the mesher's
+own granularity shows the west row casting nothing on the road beyond one cell
+of voxel over-cast past the kerb (no wedge — the building shadow reaches cell
+33, not the wedge's far edge at 35), and the road reads 73% lit by corner,
+sunlit under the concept's thin pole bands. A frame ablation on the software
+renderer — faithful to the browser to within a point — puts 56.7% of the box's
+plum on the wagon and its cargo, a shadow patch on the road foreground, and
+only 3.7% on the telegraph. The concept's own wagon region carries 0% plum in
+the box: its wagon stands in warm shade, and 97% of the concept's plum is the
+porch-and-base shadow on the lower right. All three levers the handoff named
+are measured and rejected; the gap is a shadow-rendering question, not a
+town-geometry one.**
+
+D103 left the residual four points (13.2% against the concept's 9.2%) undivided
+and named three candidate levers. This unit measures all three, and each falls.
+*The pole bands' width:* the concept's bands are 1/20-to-1/10 of the road's
+width; the game's pole rasterises to a one-cell column, so its band is a cell
+wide — about 1/8 of the road, within 1.25× of the concept's top and reading
+"thin" to the vision — and the ablation puts the whole telegraph at 3.7% of the
+frame's plum. The bands are the concept's signature and D102's rejection of
+thinning stands. *The wagon inside the z=62 pole's band:* the wagon's shadow is
+its own footprint — the bed's voxel column over the road cells under and around
+it — not an interaction with the pole's band, which crosses just north of the
+wagon; moving the wagon (a D101 revisit) is not supported by the measurement.
+*The east row's undersides:* the mesher's D93 split holds for detail boxes, so
+an eave underside is a turned-away face and reads warm-dark, not plum; it is not
+a lever.
+
+What the decomposition does find is the wagon. The wagon and its cargo are
+56.7% of the box's plum, and that plum is a shadow patch on the road foreground
+— the mesher's shadow grid marks the cell the bed's voxel column touches,
+over-casting the physical shadow by up to a cell on its south and east sides
+(the same partial-cell artefact that over-casts the west row's kerb-touch by one
+cell). The concept's wagon casts no plum shadow at all: its region is
+warm-dark-dominant, with 0% plum in the measured box, and 97% of the concept's
+plum is the porch-and-base shadow on the lower right — a population the game's
+post-setback street carries thinner. The residual is therefore a
+shadow-rendering question — the mesher's voxel shadow over-casts, and the
+concept renders the wagon's shade warm where the game renders it plum — not a
+question of where the town's geometry stands.
+
+**Measured.** `cargo test --workspace` 487 passed, 0 failed, 2 ignored (was
+485; +2 new tests); `cargo clippy --workspace --all-targets -- -D warnings`
+clean; `cargo fmt --check` clean; `asset-gen check` 136 checks, 0 failures
+(atlas untouched). Two new measurements land. `the_street_road_decomposes_its
+_shadow_by_caster` (tests/street_road_shadow.rs — in `tests/`, not the mesh
+module's unit tests, because the no-offline proof keeps the client's `src` free
+of the world generator) ray-traces every road cell's four top-face corners
+toward the sun with the mesher's own shadow ray and attributes each shadowed
+corner to the box or block that blocked it: road corners 2528, lit 1851,
+shaded 677 (26.8%), causes pole 300 / building-box 213 / tower 79 / wagon 54 /
+prop 18 / cargo 13, and the building shadow on 140 kerb-cell corners and 73 one
+cell beyond, none past. `the_street_plum_decomposes_by_object`
+(tests/street_attribution.rs) renders the proof's street frame natively on the
+software renderer at the proof's camera and hour and removes each object class
+in turn: full town plum 23132 (ratio 11.1%), without wagon+cargo 10015 (ratio
+4.5%), without telegraph 22265, the software frame's plum share landing at 8.6%
+against the browser's 9.6%. The concept's wagon region measures 0% plum in the
+box; 97% of its box plum is the lower-right base shadow.
+
+**Rejected.** Thinning the poles to land the number: D102's rejection stands,
+and the bands are within 1.25× of the concept's top and read thin. Moving or
+re-parking the wagon: D101 parked it on the east rut deliberately, and the
+measurement shows its shadow is its own footprint, not a pole-band interaction.
+Chasing 9.2% with a visual shortcut this unit — a mesher fractional-fill rule, a
+warm-shadow wagon, a no-shadow wagon: each trades a landed decision for the
+number. A fractional-fill rule kills the pole bands (a 0.3-wide post is 30% of a
+cell and would stop marking); a warm-shadow wagon contradicts rule 4's
+cast-shadow-is-violet; a no-shadow wagon is unphysical. The mesher
+shadow-granularity fix — a box's shadow ray testing the box's own AABB rather
+than its voxel cell — is the real lever, but it changes every box's shadow in
+the game and is a decision for its own unit, nominated as the next task.
+
 **D103 — 2026-12-08 — The west row steps back from the kerb (27→24) and its
 saloon comes down to the row's parapet level, so every shadow on the sun side
 lands on one edge — 25 + 1.476 × 5 = 32.4 — across the boardwalk and the
