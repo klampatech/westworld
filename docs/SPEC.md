@@ -96,6 +96,9 @@ stays generic forever.
 |---|---|
 | World | Voxel sections (16×16×256), streaming, chunk load/unload, server-authoritative edits |
 | Movement | Player physics, collision, sprint, swim, fall damage |
+| Doors | Hinged blocks: a server-owned angle, a spring, and a body that pushes through (**D112**) |
+| Fluids | Water with a level — it flows, spreads and dries; the source is the water table (**D114**) |
+| Materials | Frosted panes that let the light through; each material owns its own light behaviour (**D113**) |
 | Building | Block break/place, raycast, block palette, hotbar |
 | Inventory | Items, stacks, containers, crafting grid |
 | Crafting | A shaped/shapeless recipe graph over the item registry |
@@ -1123,6 +1126,11 @@ Hunger, thirst, stamina; water sources and wells; heat and dust; crafting
 graph and inventory; day/night with real consequences; food and the first
 animals to hunt.
 
+**Added 2026-12-09, not yet built (D112–D114):** the swinging door — a
+server-owned hinged block a body pushes through, with the saloon's double
+doors as the instance that proves it — the translucent frosted pane, and
+water that flows.
+
 **Playtest acceptance:** a player can survive three in-game days by
 planning — and die by failing to.
 
@@ -1159,9 +1167,10 @@ carries the hour round, and rise again at noon. The curve is the sim's own
 exposure uses, so the sky and the thirst curve cannot disagree about what
 time it is. Proved by `tools/proofs/daynight.sh`: the midnight frame is
 measurably darker than the noon frame, and the turning day's light carries
-round. Phase 1's units are all landed; the phase's *playtest* acceptance —
-a player survives three in-game days by planning — is a human question and
-stays open.*
+round. Phase 1's units are all landed **except the three added on 2026-12-09
+(D112–D114 — the swinging door, the translucent pane and the flowing water),
+which are planned and unbuilt**; the phase's *playtest* acceptance — a player
+survives three in-game days by planning — is a human question and stays open.*
 
 ### Phase 1b — The bench (the game's signature verb)
 
@@ -1340,6 +1349,168 @@ This spec is ready to be built when:
 ## 12. Decisions log
 
 Each decision is atomic: when, what, why, and what was rejected.
+
+**D112 — 2026-12-09 — A saloon door is a server-owned hinged body that a body
+pushes through, and it squeaks: the swinging door is Layer 1's mechanism, and
+the saloon's double doors are the western's instance of it.**
+
+Kyle asked, on 2026-12-09, for saloon doors that swing as you walk through
+them, flap closed behind you, and squeak — subtly.
+
+What is true today: the town builds door **openings**, not doors.
+`TownPlan::door_cells` returns the empty cells of the opening in the front
+wall, and the builder lays the jambs, the head and the doorstep outside it, so
+every building in town has a hole you can walk through and nothing that fills
+it. There is no door block, no door entity and no hinged body anywhere in the
+game: the only rigid body the physics owns is the **player's** (`rapier3d`,
+D12), the horse is a model with a height, and the animals are server-owned
+entities. So this is a new mechanism, and the mechanism is **Layer 1** by the
+boundary rule — a hinged door would feel at home in any generic survival
+game, so it is built once and stays generic. What makes it western is the
+**instance**: the saloon's *double doors*, two leaves hanging on two jambs,
+swinging **both ways**, because a saloon door hangs on a pin and was never
+meant to swing one way only.
+
+The rules, plainly:
+
+- The door is **server-owned state** — an angle, a spring and a velocity —
+  ticked by the server and published like every other server-owned fact (D30
+  owns the player, D32 owns the edits, D24 says the client decides nothing
+  about the world). The client renders the angle it is told and predicts
+  nothing about the door, exactly as it predicts nothing about an animal's
+  position.
+- It is **pushed, not clicked.** A saloon door opens because you walk through
+  it. The leaf's angle answers the body passing through its cell, and the
+  spring carries it back. That is the whole feel: it opens on the way in and
+  flaps shut behind you.
+- The **squeak is synthesized by the pipeline**, not dropped in as a file.
+  `tools/asset-gen/src/sound.rs` is where every sound in the game is made —
+  including the `gunshot.wav` that the audio proof plays — and AGENTS.md's
+  rule is that assets are generated, not painted. The squeak's level and
+  pitch track the leaf's **angular speed**, so a door nudged open is a quiet
+  creak and one shoved through is a proper flap, and it is panned to the
+  door's own position in the world (the client already has `play_panned` and
+  `sound_plan::position_of` for exactly this). It is **subtle**: the request
+  was subtle, so the gain is low and the sound is a short dry creak of dry
+  wood — a hinge that complains, not one that screams.
+- The **leaf is a yaw-rotated detail box.** The mesher's boxes are
+  axis-aligned and their rotation is yaw-only, and a door's hinge is
+  vertical, so the leaf needs no new vertex format at all. What it *does*
+  need is its own collision, because a swinging leaf is not a voxel and the
+  world's ground is a stack of solid runs.
+- The proof is a **two-client proof**, like every other server-owned thing:
+  one client pushes the door, the other must see it move and hear it.
+
+What was rejected:
+
+- **A client-side animation.** It would look right on the machine that played
+  it and be wrong on every other — the exact failure the server-owned model
+  exists to prevent.
+- **A click-to-open door.** A saloon door opens because you walk through it.
+  A button is a different object wearing the same door.
+- **A scripted open-and-close.** The flap *is* the physics; if the door is a
+  timeline it is a cutscene wearing a door, and cutscenes are out (D70).
+- **Two-way swing as a special case.** It is not a special case — it is how a
+  saloon door hangs, and it costs the mechanism nothing.
+
+**D113 — 2026-12-09 — The frosted pane is translucent: the renderer carries an
+alpha, and only the glass material carries one.**
+
+Kyle asked, on 2026-12-09, for the frosted glass blocks to be "at least a
+little transparent".
+
+What is true today: `glass` is block id 18 — solid, and **not opaque**, so
+the mesher already culls its neighbours' faces and already lets the sun
+through it for shadows (D102's rule: "glass lets the sun through, as glass
+does as a block"). But the **renderer has no alpha at all**: `render/mod.rs`
+computes an opaque RGB per fragment and the WebGL2 path does no blending, so
+the pane is drawn as an opaque quad. The atlas's `paint_glass` gives that
+pane dust bands, a diagonal glint and grime gathered along the bottom — and
+none of it reads, because you cannot see past the pane to find out what it
+is decorating.
+
+So the renderer carries an **alpha**, and it is the same shape of change D69
+made for the sun channel: one more interpolated vertex channel, blended in the
+fragment, independent of the others, so a shadow edge across a translucent
+pane still blends cleanly instead of snapping.
+
+- **Only the frosted material is translucent.** One material, one alpha, one
+  light behaviour — the same discipline D108 and D109 used when they refused
+  to invent a second wear language for the same rock.
+- The alpha belongs to the **material**, resolved from the atlas manifest,
+  not to the block. So the greedy mesher's merge key (material + corner AO +
+  sky + tile variant, per D95) does **not** have to change, because every
+  block of a material shares its alpha. That is what keeps this a renderer
+  change and not a mesher change, and it is the reason the decision is safe
+  to make before the mesher is touched.
+- The alpha is **low** — frosted, not clear. The pane's own tile is a dusty,
+  grimy window, and a dusty window is something you half-see through. A
+  clear pane would read as a hole in the wall, and clear glass is not this
+  game's glass.
+- A translucent surface does **not write depth**, or it occludes whatever is
+  behind it. That is the one rule the blend path has to honour.
+
+What was rejected:
+
+- **Making every non-opaque block translucent.** That would include the
+  telegraph's glass wires, which are drawn as *detail boxes* and must stay
+  crisp.
+- **A second render pass for glass.** The renderer has one pass; adding a
+  second is a bigger change than an alpha channel and buys nothing here.
+- **Per-block alpha.** It would put alpha in the mesher's merge key and undo
+  D95's deliberate narrowness, for a look the art direction does not want.
+- **Clear glass.** The palette is warm and dusty; a window you can see down
+  the street through is a different art direction, not this one.
+
+**D114 — 2026-12-09 — Water flows: a level-carrying fluid the server ticks,
+and the wash stops being a painted blue.**
+
+Kyle asked, on 2026-12-09, for water with flowing physics, if it is not
+already in the plan. It is not.
+
+What is true today: `water` is block id 15 — not solid, so a body can walk
+into it, and **static**. The world generator lays it into the wash floors
+and the mesher draws it; nothing carries a level, nothing moves, and there is
+no fluid state anywhere in the simulation. The thirst model is real and the
+server answers "there is no water within reach" from a **voxel lookup** — the
+water is a place you stand next to, which is the game's own law — and the
+climate model has rain but no cistern to put it in.
+
+So water becomes a **fluid with a level**, owned and ticked by the server,
+under the same authority model as everything else in this game. The rules,
+stated so no implementation re-litigates them:
+
+- A **source** cell holds its level: the groundwater table (D58), the well
+  D58's proof digs, the cistern the rain fills.
+- A **flowing** cell carries one, and moves to a lower neighbour.
+- On flat ground water **spreads**.
+- A cell with no lower neighbour and no source **dries**.
+- The server owns it and the client predicts nothing — a fluid tick is server
+  state, like an edit (D32) or a body (D30).
+
+It is **Layer 1**, and it stays generic: water is a fluid in any survival
+game. What is western is the law the game already states — *water is a
+location, not a stat* (§ 1, and `items.rs` will not even make water an item).
+The fluid's job is to make the **wash** and the **well** read as places you
+can find and dig, not to add a swimming minigame; swimming is already in
+Layer 1's movement row, and the ceiling's oceans-and-underwater line is
+untouched, because a river that flows is not underwater content.
+
+The source is the land, too: the groundwater table is a function of the
+landform (D58), so the water in a wash is the wash's own water running down
+the wash — the land and the water agree instead of the generator painting
+blue where it felt like it.
+
+What was rejected:
+
+- **A full pressure-based fluid** (the "water is heavy" model). It is a
+  research project, it is not needed for a wash and a well, and it would put
+  a per-cell pressure solver in the server's tick.
+- **A client-side fluid.** Two clients would show two different rivers.
+- **A "flowing" that is only a texture animation.** The request was physics;
+  a scrolling texture is a picture of water.
+- **Swimming as a verb.** It is in Layer 1 already and it is not what this
+  decision is about.
 
 **D110 — 2026-12-09 — The joinery now wears frame by frame, to the stone the
 base course already wears, because the close read found the window and door
