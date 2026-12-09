@@ -3,6 +3,83 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+## 2026-12-08 — The water tower wears its water-tower vocabulary: hoops,
+corner framing, a projecting rim, a raised fitting on a flat cap, lattice
+legs and a timber base (D100). The "plain / reads as a chimney" read is
+gone — measured and vision-confirmed; the street's shadow numbers did not
+move to the pixel.
+
+- **What landed.** The graphics gap list's architecture-and-scale item had
+  one named prop left reading wrong: D99 called the water tower "plain",
+  and a crop read of the clean street frame confirmed it "reads more like
+  an industrial tower, chimney, or rooftop utility structure than an
+  unmistakable traditional water tower," with "no clearly visible tank
+  bands." Reading 09's tower is a boxy tank banded near top, middle and
+  bottom, with lighter corner framing, a projecting rim, a flat cap with a
+  raised fitting, and lattice legs on a timber base. The rebuild is all
+  detail boxes over the unchanged tank (same four-block width, D94's
+  footprint; same block collision, D34): base platform, upper leg ring,
+  an X on the street face and one diagonal a side (a new `brace` helper —
+  stepped flights, because the mesher's boxes are axis-aligned and a
+  `DetailBox` rotation is yaw-only), two tin hoops, four corner posts, a
+  projecting rim replacing the stepped pyramid cap, a raised fitting and
+  vent pipe, the spout's elbow turned down. New test
+  `the_water_tower_wears_its_water_tower_vocabulary` pins the vocabulary
+  (≥2 hoops, ≥4 posts, rim, fitting, ≥24 brace treads, ≥4 upper-ring
+  members, zero wide tin above the tank — the tower cannot regress to the
+  chimney box). D100 in the spec, with what was rejected and why.
+
+- **Measured.** `cargo test --workspace` **480 passed, 0 failed, 2
+  ignored** (479 before; +1 the new test); `cargo clippy --workspace
+  --all-targets -- -D warnings` clean; `cargo fmt --check` clean;
+  `asset-gen check` **136 checks, 0 failures** (atlas untouched — no
+  painter change). `town.sh` re-shot all eight frames, all green; the
+  negative controls are unchanged (±1/255 rounding — the spawn frame
+  jitters between re-shoots from the simulated animals, established: the
+  D97→D98 spawn frames differed by more and neither touched the spawn
+  view). The new street frame's tower crop: "the tall background structure
+  does read as a water tower … four narrow legs with clear diagonal
+  cross-bracing, forming an open lattice-like support frame. This is the
+  strongest water-tower cue." Full-frame audit: no z-fighting, no new
+  artifact anywhere. `measure_street.py` on the new street frame, D98's
+  box (320,280,960,700): plum 5.6%, warm-lit 70.5%, shadow ratio **7.3%**
+  — identical to D99's clean baseline to the pixel (the tower stands
+  outside the box; its shadow does not reach the street).
+
+- **What is NOT verified.** A human playtest (Kyle's). The tower at other
+  hours than day. The approach and northend cameras do not frame the
+  tower (the approach's read: "no recognizable water tower visible" — it
+  is 85 blocks into the haze from there; the spawn view shows a small
+  background silhouette).
+
+- **What was deliberately not done.** Kyle's variant-step decision
+  (a)/(c) — still reserved for him; D99's clean-frame evidence stands as
+  the baseline. A darker (juniper) tank, a cylindrical tank, true
+  diagonals and a wider tank — all rejected in D100 with reasons. The
+  untracked `docs/proofs/closeup-hotel-front-shelf.png` left as found
+  (third entry now).
+
+- **Art state.** `asset-gen check` 136/0. The render still breaks: rule 4's
+  coverage — shadow ratio 7.3% vs the concept's 9.2% (same box) / 10.3%
+  (full frame); rule 3's foreground — the wagon and the barrel/crate
+  clutter do not read in the street view; the street's distance patchwork
+  awaits Kyle's (a)/(c) call. Rules 1, 2 (atlas level), 5 and W1–W3 hold.
+
+- **The ONE next task.** Rule 3's foreground remainder: **the wagon,
+  readable in the street view.** The gap list names "crates, barrels and a
+  wagon for scale," and reading 09's foreground and midground carry a
+  wagon; the game's wagon is parked at (33.2, 48–51.2) — right at the
+  street camera's (36, 50) edge — so only a sliver shows (D99: "no wagon
+  visible in the street view"; this turn's audit: "no clearly readable
+  barrels … the crates do not contribute much compositional weight"). The
+  unit: place the wagon — and a readable barrel/crate cluster — where the
+  street camera and reading 09's viewpoint see it, the worn ruts leading
+  right up to it, without moving the midline or D94's layout. Re-shoot
+  `town.sh`, vision-audit the street frame, and re-run
+  `measure_street.py` on D98's box: the wagon casts, so if its shadow
+  enters the box the ratio should move toward the concept's 9.2–10.3%,
+  not away from it.
+
 ## 2026-12-08 — The town proof was measuring the interface, not the world:
 ## `town.sh` now shoots every frame with `--clean` (D99), the eight frames
 ## were re-shot, and the patchwork read is confirmed REAL on clean pixels.
