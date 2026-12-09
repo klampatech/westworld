@@ -10,6 +10,11 @@
 # the world file it is measuring, and on its own port, so a server left
 # running by an earlier session cannot answer instead of the one this
 # script started.
+#
+# Every shot is taken with `--clean`: the title screen, debug panel and HUD
+# are DOM overlays, and town.py clicks nothing, so without --clean every
+# frame carries the interface over the world it is meant to measure (D99).
+# The shipped screen keeps its overlays; only the measurement is cleaned.
 set -uo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -68,7 +73,7 @@ shoot() {
   fi
 
   python3 tools/proofs/town.py --url "http://localhost:$port" --out "$out" \
-    --yaw "$yaw" --pitch "$pitch" || echo "the shot $suffix failed" >&2
+    --yaw "$yaw" --pitch "$pitch" --clean || echo "the shot $suffix failed" >&2
 
   kill "$pid" 2>/dev/null
   wait "$pid" 2>/dev/null
