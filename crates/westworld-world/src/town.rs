@@ -2501,4 +2501,85 @@ mod tests {
             plan.boxes.len()
         );
     }
+
+    #[test]
+    fn the_road_wears_a_path_not_a_patchwork() {
+        // D98: the wear is a PATH, not speckle. Across a sweep of seeds the
+        // gauge holds: two rut columns straddle the street's midline (x=36,
+        // D94) and read as nearly-unbroken lines; the band between them is
+        // worn; the wear fades to the kerbs; and isolated single cells — the
+        // patchwork's speckle — are rare.
+        for seed in 0..=24u64 {
+            let plan = Town::new(seed).plan().clone();
+            let map = block_map(&plan);
+            let hardpan = block_id("hardpan");
+            let is_hp = |x: i32, z: i32| map.get(&(x, TOWN_GROUND, z)) == Some(&hardpan);
+            let share = |cols: &[i32]| -> f64 {
+                let (mut w, mut t) = (0u32, 0u32);
+                for &x in cols {
+                    for z in STREET_Z0..=STREET_Z1 {
+                        t += 1;
+                        if is_hp(x, z) {
+                            w += 1;
+                        }
+                    }
+                }
+                w as f64 / t as f64
+            };
+            let longest_run = |x: i32| -> i32 {
+                let (mut run, mut best) = (0, 0);
+                for z in STREET_Z0..=STREET_Z1 {
+                    run = if is_hp(x, z) { run + 1 } else { 0 };
+                    best = best.max(run);
+                }
+                best
+            };
+            // The ruts read as lines: worn most of their length, in runs.
+            for &rut in &[34, 37] {
+                assert!(
+                    share(&[rut]) >= 0.6,
+                    "seed {seed}: rut column {rut} is worn only {:.0}%",
+                    share(&[rut]) * 100.0
+                );
+                assert!(
+                    longest_run(rut) >= 20,
+                    "seed {seed}: rut column {rut} breaks into runs of {}",
+                    longest_run(rut)
+                );
+            }
+            // The bright centre band between the ruts is worn.
+            assert!(
+                share(&[35, 36]) >= 0.45,
+                "seed {seed}: the centre band is worn only {:.0}%",
+                share(&[35, 36]) * 100.0
+            );
+            // The kerbs keep their dust: the wear fades out to the edges.
+            assert!(
+                share(&[32, 39]) <= 0.15,
+                "seed {seed}: the kerbs are worn through: {:.0}%",
+                share(&[32, 39]) * 100.0
+            );
+            assert!(share(&[35, 36]) > share(&[32, 39]));
+            // And the patchwork's speckle is gone: isolated single cells are
+            // rare, the wear comes in patches.
+            let (mut worn, mut isolated) = (0u32, 0u32);
+            for z in STREET_Z0..=STREET_Z1 {
+                for x in STREET_X0..=STREET_X1 {
+                    if !is_hp(x, z) {
+                        continue;
+                    }
+                    worn += 1;
+                    let neigh = [(x - 1, z), (x + 1, z), (x, z - 1), (x, z + 1)];
+                    if !neigh.iter().any(|&(nx, nz)| is_hp(nx, nz)) {
+                        isolated += 1;
+                    }
+                }
+            }
+            assert!(
+                isolated as f64 <= 0.05 * worn as f64,
+                "seed {seed}: {} of {worn} worn cells are isolated speckle",
+                isolated
+            );
+        }
+    }
 }

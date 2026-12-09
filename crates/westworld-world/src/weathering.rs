@@ -70,16 +70,24 @@ pub fn weather(plan: &mut TownPlan, seed: u64) {
     heaved_boards(plan, &mut rng);
 }
 
-/// The street is worn by wheels and hooves: two wheel ruts run its length
-/// and the rest of the road is cut through in patches, the alkali hardpan
-/// of the pad showing where the dust has worn away. Blocks, not boxes —
-/// the road is the ground (D34), so the wear is in the ground.
+/// The street is worn by wheels and hooves into a **path**, not a
+/// patchwork (D98): two wheel ruts run its length, nearly unbroken so they
+/// read as lines; the band between them — where the horses walked — is worn
+/// bright; and the wear fades out towards the kerbs, where the dust drifts
+/// back in. The wear field is smooth value noise, not per-cell coin flips,
+/// so the hardpan comes in coherent patches instead of speckle. Blocks, not
+/// boxes — the road is the ground (D34), so the wear is in the ground.
 fn worn_ruts(plan: &mut TownPlan, rng: &mut Rng) {
+    use crate::noise::value_noise;
     use crate::town::{STREET_X0, STREET_X1, STREET_Z0, STREET_Z1};
     let hardpan = block_id("hardpan");
-    // The wagon gauge: two columns a couple of blocks apart, worn hardest.
-    let rut_a = STREET_X0 + 1 + rng.below(2) as i32;
-    let rut_b = rut_a + 2;
+    // The wear field is a pure function of this seed: the same world weathers
+    // the same way, every time (D87), and the field is smooth, so the same
+    // world weathers the same way *in the same shape*.
+    let wear_seed = rng.next_u64();
+    // The street's midline (x=36, D94's camera line) and the wagon gauge:
+    // two rut columns straddle it, symmetric about the midline.
+    let mid = (STREET_X0 + STREET_X1) as f32 * 0.5 + 0.5;
     for p in plan.blocks.iter_mut() {
         if p.y != TOWN_GROUND
             || p.x < STREET_X0
@@ -89,13 +97,21 @@ fn worn_ruts(plan: &mut TownPlan, rng: &mut Rng) {
         {
             continue;
         }
-        let rut = p.x == rut_a || p.x == rut_b;
-        let worn = if rut {
-            rng.unit() < 0.55
+        let d = ((p.x as f32) + 0.5 - mid).abs();
+        // Where the wheels cut: the ruts, then the band between them, then
+        // a taper to the kerbs. Each is a threshold on one smooth noise
+        // field, so the worn cells come in patches that follow the gauge.
+        let (threshold, scale) = if (d - 1.5).abs() < 0.5 {
+            (0.86, 0.30) // the ruts: nearly unbroken, small breaks
+        } else if d < 1.5 {
+            (0.62, 0.45) // the centre band: worn bright between the ruts
         } else {
-            rng.unit() < 0.12
+            let t = (0.34 - 0.11 * (d - 1.5)).max(0.08);
+            (t, 0.55) // the taper: dust drifts back in at the kerbs
         };
-        if worn {
+        let n =
+            ((value_noise(wear_seed, p.x as f64 * scale, p.z as f64 * scale) + 1.0) * 0.5) as f32;
+        if n < threshold {
             p.block = hardpan;
         }
     }

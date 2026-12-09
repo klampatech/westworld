@@ -1341,6 +1341,63 @@ This spec is ready to be built when:
 
 Each decision is atomic: when, what, why, and what was rejected.
 
+**D98 — 2026-12-08 — The street wears a path, not a patchwork: the wear is a
+smooth noise field shaped by the wagon gauge — two nearly-unbroken rut
+columns straddling the midline, a bright worn band between them, and a taper
+to dusty kerbs — replacing the per-cell coin flips that made the road read as
+rectangular tiles.**
+
+The gap was the one measured gap the 2026-12-08 record correction left open:
+the street's read. In all three town frames the road surface read as a
+rectangular patchwork, not one worn surface — and the measurement said why:
+`road_dust`'s four atlas variants span luminance 175/203/175/212 and are
+hashed per block, and the wear swapped ~22% of the road's cells as **independent
+per-cell coin flips** (rut columns at 55%, everything else at 12%), so adjacent
+road cells stepped dark/light as 1 m tiles and 22% of the worn cells were
+isolated single cells — speckle. The fix is in the wear field, not the
+painter (the focus deprioritises re-tuning the painters, and the variant step
+under the wear is D95's deliberate weathering): `worn_ruts` now computes the
+wear from **one smooth value-noise field** (`crate::noise::value_noise`,
+stamped from the world's seed as D87 requires) thresholded by distance from
+the street's midline (x=36, D94's camera line). The two rut columns at
+midline ±1.5 blocks take a 0.86 threshold at a 0.30 noise scale — nearly
+unbroken, reading as lines with small breaks; the band between them takes
+0.62 — the bright centre the horses walked in; the kerb columns taper
+(0.34 down to 0.08) — the dust drifts back in at the edges, which is what a
+road worn by traffic actually looks like. Measured at the test seed: ruts
+90%/95% worn with a 33-block unbroken run, centre band 65–67%, taper 15/19%,
+kerbs 1–3%, isolated speckle **0 of 280** worn cells (was 31 of 140, 22%).
+
+**Rejected.** Reducing the `road_dust` variant spread (route (a)) — that
+re-tunes the painter the graphics focus deprioritises, and D95 kept the
+variant in the merge key deliberately: "the variants are the weathering." A
+mesher that flattened the variant on flat top faces (route (c)'s neighbour)
+would contradict D95. Keeping the per-cell rng but raising the probabilities:
+the speckle *is* the coin flip, and a higher rate of speckle is still
+speckle. Reshaping the wear into a clear path was the one route an agent could
+take without new direction (the 2026-12-08 record correction's own naming):
+the variant step under the wear remains, but the wear now reads as a path
+*over* it instead of competing with it.
+
+**Verified.** `cargo test --workspace` **479 passed / 0 failed / 2 ignored**,
+including the new 25-seed invariant `the_road_wears_a_path_not_a_patchwork`
+(rut columns worn ≥60% with runs ≥20, centre band ≥45%, kerbs ≤15%, isolated
+speckle ≤5% of worn cells — across seeds 0..=24). `cargo clippy --workspace
+--all-targets -- -D warnings` clean, `cargo fmt --check` clean, `asset-gen
+check` **136 checks, 0 failures** (atlas untouched — this is world geometry).
+`town.sh` re-shot on the rebuilt release server (client wasm untouched — no
+client file changed): all eight frames. `measure_street.py` on the new
+town-street with the same box (320,280,960,700): shadow ratio 8.1% (was
+7.6%), warm-lit 63.6% (was 63.8%) — the wear is ground, it casts nothing, so
+D94's coverage holds. A new closeup (`closeup-road-worn-path.png`, camera
+36,40 pitch −0.55) vision-read: "two parallel, dark, irregular wheel ruts",
+"a broad, pale, brightly worn band down the middle", the surface "reads as
+one continuous worn dirt surface", shadows "deep purplish-brown to violet".
+The town-street frame vision-read: "one largely continuous worn surface... not
+a clear rectangular patchwork", middle "almost alkali-white" against "dustier"
+edges. `horse.sh` and `craft.sh` re-run green. **Not verified:** a human
+playtest (Kyle's); the patchwork read at other times of day.
+
 **D97 — 2026-12-08 — The shadow-side row wears a storefront shelf: the
 ¼-block band at the window-head line that reading 09's ledges and reading
 10's awning are, applied to every facade that has no porch — and the porch's
