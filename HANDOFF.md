@@ -3,6 +3,62 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+## 2026-12-08 — The town proof was measuring the interface, not the world:
+## `town.sh` now shoots every frame with `--clean` (D99), the eight frames
+## were re-shot, and the patchwork read is confirmed REAL on clean pixels.
+
+- **What landed.** The graphics loop's step 1 ("render your own view and
+  look at it") had been compromised: `town.py` has a `--clean` flag that
+  hides the DOM overlays, its own docstring says measurement shots need it,
+  and `town.sh` never passed it — so all eight town frames carried the
+  "westworld" title wordmark, Play button, debug telemetry panel and
+  crafting prompts over the street. A vision audit of `town-approach.png`
+  and `town-street.png` found the overlays in both. `town.sh` now passes
+  `--clean` on all eight shots (four cameras × town/no-town). D99 in the
+  spec, with what was rejected and why.
+
+- **Re-audited on clean pixels.** The eight frames were re-shot on the
+  current release server (all green, negative controls included). Findings:
+  **the D98 residual (the road's rectangular patchwork read) is REAL — it
+  survives with the interface removed**, on both approach and street.
+  The lighting atmosphere holds: `measure_street.py` on the clean street
+  frame, D98's same box (320,280,960,700): plum 5.6%, warm-lit 70.5%,
+  shadow ratio **7.3%** vs concept 09's **10.3%** (D98's 8.1%/63.6% were
+  contaminated-frame numbers; the clean ones replace them). Violet-not-black
+  shadows, warm low sun, golden far-end haze, ochre/terracotta palette all
+  read correctly on clean frames. New vision critiques on the clean frames:
+  no wagon visible in the street view, the water tower reads plain, minimal
+  contact darkening under props — noted, not chased.
+
+- **How it was verified.** `bash tools/proofs/town.sh` exit 0, eight frames
+  written (19:30–19:31); vision audit via `minimax__understand_image` on
+  both clean frames and concept 09 with the same questions; `measure_street.py`
+  run on the clean street frame and concept 09 (numbers above). No code
+  changed — no cargo run needed; the server binary is the 18:57 release,
+  post-D98. No client wasm changed (the fix is in the proof harness only).
+
+- **What is NOT verified.** A human playtest (Kyle's). The other proofs
+  (horse, craft, climate…) were not re-run — nothing they measure changed.
+  The approach frame's patchwork read is still a vision call, now on clean
+  pixels.
+
+- **What was deliberately not done.** Routes (a)/(c) on the variant step —
+  still the decision the record correction reserved for Kyle, and the clean
+  frames are the honest evidence for it. The untracked
+  `docs/proofs/closeup-hotel-front-shelf.png` left as found. No new vision
+  critique (wagon, tower, AO) chased — one gap per turn, and the gap list's
+  measured item is the variant step.
+
+- **The ONE next task.** Unchanged and still Kyle's: the residual 1 m
+  variant step under the worn path — route (a) narrow the `road_dust`
+  variant spread (re-tunes the painter), or (c) accept it as D95's
+  deliberate weathering. The clean-frame evidence above is now the baseline
+  to put to him: patchwork confirmed real, shadow ratio 7.3% vs 10.3%.
+  Everything else on the graphics gap list is closed (lighting D92–D97,
+  atmosphere D88/D89, terrain W1–W3, architecture D86 + props, weathering
+  D87, cast D85/D90/D91, street read D98, and now the measurement pipeline
+  itself D99).
+
 ## 2026-12-08 — The street wears a path, not a patchwork: the wear is now a
 ## smooth noise field shaped by the wagon gauge (D98, route (b) of the record
 ## correction's own naming). The one measured gap is closed; what is left is

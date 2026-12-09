@@ -1341,6 +1341,52 @@ This spec is ready to be built when:
 
 Each decision is atomic: when, what, why, and what was rejected.
 
+**D99 — 2026-12-08 — The town proof measures the world, not the interface:
+`town.sh` now shoots every frame with `town.py --clean`, because the title
+screen, debug panel and HUD are DOM overlays and `town.py` clicks nothing —
+so every town frame up to now carried the interface over the world it was
+measuring.**
+
+The graphics loop's first step is "render your own view and look at it," and
+the town frames had been lying. `town.py` takes a `--clean` flag that hides
+every DOM overlay (`title`, `debug`, `hud`, `crosshair`, …) so a picture can
+be measured, and its own docstring says so — but `town.sh` never passed it.
+A vision audit of `town-approach.png` and `town-street.png` found the
+"westworld" wordmark, the Play button, the debug telemetry panel and the
+crafting prompts sitting over the street in both frames, so every town
+reading taken from those files — including the D98 entry's distance reads —
+was measured on a contaminated picture.
+
+The fix is one flag in the harness: `town.sh` now passes `--clean` on all
+eight shots (the four cameras, each with its `--no-town` negative control).
+The shipped screen keeps its overlays; only the measurement is cleaned.
+
+All eight frames were re-shot on the current release server and re-audited.
+The findings, on clean pixels:
+
+- **The patchwork read is real, not an overlay artifact.** The clean
+  approach and street frames still read as "a patchwork of rectangular
+  tiles/variants" — the D98 residual (the `road_dust` variant step under
+  the wear) survives with the interface removed. The decision on routes
+  (a)/(c) still wants Kyle; the clean frames are now the honest baseline
+  for it.
+- **The lighting atmosphere holds on clean pixels.** `measure_street.py`
+  on the clean street frame, same box as D98 (320,280,960,700): plum 5.6%,
+  warm-lit 70.5%, shadow ratio **7.3%** — against concept 09's full frame
+  plum 4.8%, shadow ratio **10.3%**. (D98's 8.1%/63.6% were measured on
+  the contaminated frame; the clean numbers replace them.)
+- Violet-not-black shadows, the warm low sun, the golden far-end haze and
+  the ochre/terracotta palette all read correctly on the clean frames.
+
+**Rejected.** Deleting the frames and re-shooting without keeping the old
+ones — the contaminated files are the evidence of what the audit found, and
+the re-shoot overwrote them in place; the finding is recorded here instead.
+Hiding only the title but keeping the debug panel: the panel is telemetry
+over the measured world, same defect, same fix. Changing the client so the
+title never shows for a scripted camera: that is a behaviour change to ship
+for a proof's convenience, and D38's rule (the proof clicks nothing and
+changes nothing) already provides the clean path.
+
 **D98 — 2026-12-08 — The street wears a path, not a patchwork: the wear is a
 smooth noise field shaped by the wagon gauge — two nearly-unbroken rut
 columns straddling the midline, a bright worn band between them, and a taper
