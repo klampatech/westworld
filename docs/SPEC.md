@@ -1350,6 +1350,73 @@ This spec is ready to be built when:
 
 Each decision is atomic: when, what, why, and what was rejected.
 
+**D115 — 2026-12-09 — The town's props wear their weathering at close range:
+every sun-side read says hand-painted and worn, the two "flat" reads were
+shadow-side confounds, and rule 5's last prop piece closes with no fix.**
+
+The task was the D111 entry's: the last unmeasured rule-5 piece — the
+weathering of the town's props at close range (barrels, crates, the wagon, the
+hitching rails), measured up close as D107–D110 measured the facades, before
+choosing any mechanism, and closed plainly if the reads found them already
+worn instead of inventing a fix. The corral was already measured under D87
+(rails sagging between settled posts); the rest is measured here.
+
+**What was measured.** Eight close-ups on fresh servers (`--no-world`,
+`--clean`, one port each, the new `tools/proofs/props-closeups.sh`): the east
+boardwalk's barrel and crate from the kerb, the wagon from the south, from the
+west, and three-quarter, the kerb cargo cluster (stacked crates, dark barrel)
+from the road, and the hitching rails from both faces. The reads (MiniMax
+vision, the same instrument D107–D111 used):
+
+- the barrel (lit, from the west): "weathered, hand-painted look" — uneven
+  stave shading, brown and grey stains, dark seams;
+- the crate (lit): "hand-painted weathered wood" — mottled brown/tan/near-
+  black, worn grain, staining, nail heads;
+- the cargo cluster (lit): "hand-painted or weathered game assets" — plank
+  grain, stains, grime;
+- the wagon (lit, west face): "weathered and hand-painted-looking" — mottled
+  fading, dark streaks, uneven staining, nail marks; the three-quarter read:
+  "hand-painted and weathered rather than clean", with the frame's shadows
+  "strongly purple/violet" — rule 4 holds at prop scale;
+- the hitching rail (lit, west face): "mottled, dirty surfaces with yellow-
+  brown and grey staining, faint blocky grain-like marks, uneven colour" —
+  "faded and weathered".
+
+**The confound, and the rule it became.** The first pass shot the wagon from
+the south and the rail from the east, and both read "flat, clean boxes". The
+sun is in the **west** (`mesh.rs`'s `Sun` default, `[-0.62, 0.42, 0.36]` —
+west, low, the long-violet-shadow sun), so those were the unlit faces: a
+shadow-side read over-reports flat, because the light that carries the tile's
+detail is not there, and the colour those faces *do* show is the violet rule 4
+asks for. Re-shot from the west, both props read weathered. The script now
+shoots **both faces** of each contested prop and keeps the shadow-side shot as
+the control; the lit side is the measurement. This is the same class of error
+D111 named for full-frame reads — the instrument lies when the camera is on
+the wrong side of the light.
+
+**Sub-findings, named and not fixed.** (1) The tin hoops read as "flat dark
+bands" at hoop scale: the `rusty_tin` tile's rust bleed (hex `0x8a6252`,
+"sheet metal with rust bleed") does not resolve on a 0.08-block band. The
+mechanism is already adjudicated — D87 rejected texture-level weathering and
+kept the rust-bleed at the material level ("the tin block's face *is* the
+rust-bleed material") — so this is a legibility observation at prop scale, not
+a missing mechanism; a fix would be geometry the box grammar does not have
+(thicker hoops) or accepting the read. (2) The wagon's running gear reads as
+"box-like supports" at one-to-two blocks; at street distance D101's read found
+the wagon. That is the box grammar's known trade (D36: detail boxes), named
+here, not chased.
+
+**What was rejected.** Any fix. The task's own instruction decided the shape:
+the reads find the props worn, so the piece closes and the fix is not invented.
+No atlas change — `asset-gen check` 146/0, the atlas byte-reproducible and
+untouched — and no client or world code change at all.
+
+**What it closes.** Rule 5's last prop piece: facades (D107–D110), geometry
+(D87), props (this). What remains named under rule 5 is the "boards sag / paint
+peels" grammar, carried "only partly open" since D108 without decomposition —
+the next unit measures it the way D111 measured the northend note before
+choosing any mechanism.
+
 **D111 — 2026-12-09 — The northend road's "tiling" is the one-metre block grid
 at a grazing angle, not a texture defect: the road reads as continuous worn
 when it is looked down at, and the one rendering lever — a mip chain — was
