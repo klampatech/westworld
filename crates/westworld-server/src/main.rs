@@ -179,10 +179,7 @@ async fn main() {
     // that needs a camera somewhere cannot move the client and hope it
     // stays: it asks the server to start the body there. The y is the
     // ground's own, so the body is placed standing rather than dropped.
-    let spawn_override: Option<(i32, i32)> = flag(&args, "--spawn").and_then(|s| {
-        let (x, z) = s.split_once(',')?;
-        Some((x.trim().parse().ok()?, z.trim().parse().ok()?))
-    });
+    let spawn_override = flag(&args, "--spawn").and_then(|s| parse_spawn(&s));
     let desync: f32 = flag(&args, "--desync")
         .and_then(|d| d.parse().ok())
         .unwrap_or(0.0);
@@ -482,6 +479,49 @@ fn flag(args: &[String], name: &str) -> Option<String> {
         .position(|a| a == name)
         .and_then(|i| args.get(i + 1))
         .cloned()
+}
+
+/// `--spawn x,z` parses as a point and lands on the **cell that contains
+/// it**: the body starts at that cell's centre, the column semantics the
+/// override has always had. Decimals used to fail the parse silently and
+/// the server fell back to its own spawn point — a proof that asked for a
+/// camera on the boardwalk got one in the country, and measured the wrong
+/// picture without a word of error (D116's first pass did exactly that).
+/// The parse is total over what a camera argument can be, and a value that
+/// is not two numbers is `None`, which the startup banner says is the
+/// world's own spawn.
+fn parse_spawn(s: &str) -> Option<(i32, i32)> {
+    let (x, z) = s.split_once(',')?;
+    let x = x.trim().parse::<f32>().ok()?.floor();
+    let z = z.trim().parse::<f32>().ok()?.floor();
+    Some((x as i32, z as i32))
+}
+
+#[cfg(test)]
+mod spawn_tests {
+    use super::parse_spawn;
+
+    #[test]
+    fn integers_keep_their_column() {
+        assert_eq!(parse_spawn("37,38"), Some((37, 38)));
+        assert_eq!(parse_spawn("-4, 9"), Some((-4, 9)));
+    }
+
+    #[test]
+    fn decimals_land_on_the_cell_that_contains_them() {
+        // The D116 trap: a decimal spawn used to parse as None and the
+        // server quietly started every player at its own spawn point.
+        assert_eq!(parse_spawn("40.5,56"), Some((40, 56)));
+        assert_eq!(parse_spawn("29.3,45.6"), Some((29, 45)));
+        assert_eq!(parse_spawn("-0.5,-0.5"), Some((-1, -1)));
+    }
+
+    #[test]
+    fn garbage_is_none_and_the_banner_says_so() {
+        assert_eq!(parse_spawn("thirty-seven"), None);
+        assert_eq!(parse_spawn("37"), None);
+        assert_eq!(parse_spawn("37,38,39"), None);
+    }
 }
 
 /// The time of day, as the HUD shows it.
