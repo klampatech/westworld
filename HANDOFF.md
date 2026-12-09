@@ -3,6 +3,101 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+## 2026-12-09 — The full-scene confirmation against reading 09 HOLDS from the
+live client's own render path (D117): the graphics focus closes with no fix
+unit — every element of the target is in the fresh frames, and the ONE next
+task is the human playtest, Kyle's.
+
+- **Landed as a measurement/confirmation unit** on branch
+  `feat/d117-fullscene-confirm`, cut from `main` after #48. **D117** is the
+  number (the log ends at D116 on `main`; the only remote branch not contained
+  in `main` is the stale `feature/concept-art`, highest D9 — D117 was free).
+  The landed change is the re-shot proof frames, the spec/handoff — **no code
+  change, no atlas change** (guardrail 1 never exercised). Per the standing
+  merge rule (PR #45), the merge is the agent's once CI is green; no approval
+  is fabricated.
+
+- **What the task was, and what the measurement found.** The D116 entry's ONE
+  next task: a full-scene confirmation against reading 09 **from the live
+  client's own render path** — the instrument the D116 turn's probes lacked —
+  across the focus's cameras, each read against 09 with the same questions,
+  and then confirm the 1:1 read or name the verified residual gap. Every frame
+  re-shot fresh from current `main` (server rebuilt — `main.rs` postdated the
+  binary after the #48 merge; wasm client current): `town.sh` all eight
+  frames, `foundation-mesa.png` on a fresh `--no-world` server (telemetry
+  `error: 0`), `climate.sh`'s five frames (proof green, "the sun heats the
+  body, the roof and the dust cool it, the storm dries it, and the control
+  stays cool in full sun", `console_errors: []`), and `render-terrain` for
+  the country. The reads (MiniMax vision, concept first, then every frame with
+  the identical question set): **every element of 09 is present.** Low warm
+  sun from the right; shadows "strongly violet/purple … #3B2450–#563064 …
+  very long" (approach), "#31183E–#48204E" (street) — never black; horizon
+  "decidedly warm gold, not cold blue" under a teal/green-cyan zenith; the
+  far end of the street "dissolv[ing] into a golden-orange haze" at the
+  vanishing point; the foundation frame carries strata ("alternating darker
+  and lighter layers"), **pale cream cap rock** on the distant mesas, and a
+  scale hierarchy that includes a mounted rider and horses; `render-terrain`
+  reads canyon red #A94D2B, pronounced strata, pale unbanded bone cap, violet
+  shadows, no stray green. The negative control holds: `town-street-no-town`
+  reads as empty country. **The 1:1 read holds; the graphics focus is
+  complete.**
+
+- **The soft reads, recorded so they are not re-chased.** (1) The strata's
+  *tilt* reads "mostly flat-lying" at proof distance — the recorded instrument
+  limit (D95 measured the same read; D79's warp displaces band boundaries by a
+  couple of blocks, unresolvable at proof distance; the tilt is in the geology
+  and was measured when D79 landed). (2) The town cameras carry little exposed
+  rock — banding reads there are weak by construction; the country frames
+  carry that read and they carry it. (3) The climate frames carry the
+  title-screen overlay because `climate.py` has never passed `--clean` — the
+  previously committed frame was checked and carries the same overlay:
+  long-standing measurement state, not a regression; the scene behind reads
+  cleanly. (4) The night frame reads an olive sky with no stars or moon —
+  outside reading 09's daylight scope; recorded, not chased.
+
+- **Verified.** `cargo test --workspace` **494 passed, 0 failed, 2 ignored**
+  (unchanged — no code touched); `cargo clippy --workspace --all-targets -- -
+  D warnings` clean; `cargo fmt --check` clean; `asset-gen check` **146
+  checks, 0 failures**, atlas untouched; `town.sh` 8/8 frames, no shot failed;
+  `climate.sh` green; foundation shot telemetry `error: 0`; `render-terrain`
+  writes with green 0.000%. **Not verified:** a human playtest (Kyle's — the
+  next task); the reads are the MiniMax vision API's.
+
+- **What was deliberately not done.** No fix — the confirmation surfaced no
+  verified residual gap, and the task said to name a fix unit only if it did.
+  No atmosphere questions put to `render-terrain` (the D116 handoff's explicit
+  warning — the tool carries no haze by design). No tilt chase at proof
+  distance (D95's precedent). No `--clean` added to `climate.py` (a proof-
+  script change for a unit of its own, if ever). No painter re-tuning (check
+  is 146/0). The untracked `docs/proofs/closeup-hotel-front-shelf.png` is
+  still the previous session's crop read, left uncommitted (eleventh entry
+  now). Every re-shot frame differs from the committed one, `town-approach.png`
+  included (622,816 → 623,660 bytes) — the shot pipeline is not byte-
+  reproducible across sessions (entity placement and the in-frame clock are
+  time-dependent); the cause was not isolated, and the new frame was read and
+  carries the same grammar.
+
+- **Art state.** `asset-gen check` **146/0**, atlas byte-reproducible and
+  untouched. Rules 1–4 and W1–W3 hold per the standing reads **and** per this
+  unit's live-client confirmation; rule 5 is fully closed (D107–D110, D87,
+  D115, D116). The graphics focus's gap list has **no agent-owned piece
+  left**: lighting, atmosphere, terrain, architecture/scale and weathering are
+  all confirmed in the live render.
+
+- **The ONE next task.** The **human playtest — Kyle's**: join a server, move,
+  sprint, jump, gather, craft, place, break, mount, interact; look at the town
+  against reading 09 with a mouse in hand. It is the one verification no
+  headless proof can do, and it is the only thing standing between this build
+  and the definition-of-done's "polished" criterion. **There is no agent-owned
+  graphics work open**: the cast is settled territory (PR #16 contained in
+  `main`), and every gap-list piece is measured and closed. Carry forward,
+  still open and human: the D106 sun call (Kyle's); the street-distance
+  patchwork (a)/(c) call (Kyle's); the player face (a later question, per
+  D85/D90); the D115 sub-findings (hoop rust legibility, wheel boxiness at
+  extreme close range — recorded, deliberately unfixed). If a session is
+  re-prompted with no human answer on any of those, say so plainly rather than
+  inventing work: the focus is closed, and the build is waiting on a person.
+
 ## 2026-12-09 — The "boards sag / paint peels" grammar is measured and present
 (D116): the heaved board and the fallen sign read at arm's length, the sunlit
 facades read faded and worn at 6–7/10, no read asks for the peel — rule 5

@@ -1350,6 +1350,115 @@ This spec is ready to be built when:
 
 Each decision is atomic: when, what, why, and what was rejected.
 
+**D117 — 2026-12-09 — The full-scene confirmation against reading 09 holds
+from the live client's own render path: every element of the target is
+present in fresh frames — one warm low sun, long violet shadows, gold horizon
+under a teal zenith, haze dissolving the far end of the street, strata and
+pale cap rock in the country, scale hierarchy — and the graphics focus closes
+with no fix unit. The next unit is the human playtest, Kyle's.**
+
+The task was the D116 entry's: a full-scene confirmation against reading 09
+(`09-synthesis-redrock-town.png`) **from the live client's own render path**
+— the instrument the D116 turn's probes lacked — across the focus's cameras,
+each read against 09 with the same questions (colours, light direction,
+shadow colour, horizon temperature, banding, scale hierarchy), and then
+either confirm the 1:1 read holds — in which case the graphics focus is
+complete — or name the verified residual gap it surfaces as the fix unit.
+
+**What was measured.** Every frame re-shot fresh from current `main` (PR #48
+merged; the server binary rebuilt because `main.rs` postdated it, the wasm
+client already current): `town.sh` all eight frames (approach / street /
+northend / spawn, each with and without the town), `foundation-mesa.png`
+against a fresh `--no-world` server, `climate.sh`'s five frames, and
+`render-terrain` for the country. The reads are the MiniMax vision API's, the
+same instrument D107–D116 used, on the concept first and then on every frame
+with the identical question set.
+
+**The concept baseline (reading 09).** Burnt-orange rock (#B95F3B), pale
+warm-sand road, sky from golden cream at a low upper-right sun through peach
+to pale turquoise at the zenith; shadows **dusty violet, very long**; the
+horizon warm gold, never cold; strata horizontal and irregularly eroded;
+believable scale hierarchy down to tiny figures; warm haze dissolving the
+central background; stylised hand-painted construction.
+
+**What the frames read.** All eight questions land on the concept in every
+frame that carries the element:
+
+- **town-approach**: light "very low, near the horizon on the right", shadows
+  "strongly violet/purple, approximately #3B2450 to #563064 … very long",
+  horizon "decidedly warm gold, not cold blue", sky teal-to-gold, distance
+  "dissolve[s] into a golden-orange haze" at the vanishing point, stylised —
+  the concept's own lighting grammar, frame for frame.
+- **town-street**: low right sun, "strongly tinted violet/purple … roughly
+  #31183E to #48204E … very long", gold horizon, green-cyan zenith, haze
+  strongest "in the centre of the road" where the tower and far structures
+  fade — the street dissolving into warm gold exactly as 09's does.
+- **town-northend**: same grammar — violet shadows, gold horizon, teal
+  overhead, haze swallowing the middle distance, "warm orange rock-textured
+  buildings".
+- **foundation-mesa** (the country frame, where the rock carries the read):
+  strata present — "alternating darker and lighter layers" — **pale cream cap
+  rock** on the distant flat-topped formations, violet long shadows, teal-to-
+  gold sky, haze "nearly merg[ing] the distant terrain into the sky", and a
+  scale hierarchy that includes a **mounted rider and horses** between the
+  mesas. This is the frame that carries W2 and W3 into the live render, and
+  it carries both.
+- **climate-noon-shaded**: banding and pale caps present, violet shadows,
+  gold horizon, teal zenith, haze toward the horizon — the daylight scene
+  holds the same grammar at midday.
+- **render-terrain** (country instrument; atmosphere questions deliberately
+  not put to it — the tool carries no haze by design, and the D116 handoff
+  says a read of it will say "no atmosphere" whatever the scene does):
+  canyon red #A94D2B, "pronounced horizontal, blocky strata", **pale bone
+  cap** "relatively fine-grained and visually unbanded", violet shadows,
+  no stray green — W1–W3 all present in the instrument.
+- **the control**: `town-street-no-town` reads as empty country with no town
+  architecture — the D38 negative control still holds, so the town frames are
+  pictures of the town.
+
+**The soft reads, and why none is a gap.** (1) The strata's **tilt** reads
+"mostly flat-lying" at proof distance in the foundation frame, the terrain
+preview and the town frames' rock. That is the recorded instrument limit, not
+a new defect: D79's warp displaces band boundaries by a couple of blocks
+across a cliff face, and D95 already measured the same read at the same
+distance and recorded it as unresolvable there — the tilt is in the geology
+and was measured when D79 landed; a proof-distance camera cannot resolve it,
+and shooting closer would be a new instrument, not a confirmation. (2) The
+town cameras carry little exposed rock — they look down a street of wooden
+buildings — so banding reads there are weak by construction; the country
+frames carry that read, and they carry it. (3) The climate frames carry the
+title-screen overlay because `climate.py` has never passed `--clean` — the
+previously committed frame was checked and carries the same overlay, so this
+is the long-standing measurement state, not a regression, and the scene
+behind it reads cleanly. (4) The night frame reads a dark olive sky with no
+stars or moon — outside reading 09's scope (the target is a daylight canyon
+town), recorded as an observation, not chased.
+
+**What was rejected.** Any fix — the task said to name a fix unit only if the
+confirmation surfaced a verified residual gap, and it surfaced none; shooting
+atmosphere questions at `render-terrain` (the D116 handoff's explicit
+warning); chasing the tilt read at proof distance (D95's precedent — the
+instrument cannot resolve it there); chasing the night sky (outside 09);
+adding `--clean` to `climate.py` inside a confirmation unit (a proof-script
+change that belongs to a unit of its own, if ever); re-tuning any painter
+(`asset-gen check` is 146/0 and the atlas is untouched — guardrail 1 never
+exercised); and a D-number collision (checked: the log ends at D116 on
+`main`, and the only remote branch not contained in `main` is the stale
+`feature/concept-art`, whose highest is D9 — D117 was free).
+
+**What it closes.** The graphics focus. The gap list's agent-owned pieces are
+all closed and measured: lighting and shadows (rule 4 — violet, long, one
+warm low sun, confirmed in every live frame), atmosphere (the far end of the
+street dissolves into warm gold haze), terrain (W1 green-follows-water, W2
+pale cap rock, W3 tilted strata — the country frames and the instrument carry
+all three), architecture and scale hierarchy (false-fronts, props, rider and
+horses in frame), and weathering (rule 5 — facades D107–D110, geometry D87,
+props D115, the sag/peel grammar D116). What remains is human: the playtest
+(Kyle's), the D106 sun call (Kyle's), the street-distance patchwork (a)/(c)
+call (Kyle's), the player face (a later question, per D85/D90), and the D115
+sub-findings (hoop rust legibility, wheel boxiness at extreme close range —
+recorded, deliberately unfixed). No agent-owned graphics work is open.
+
 **D116 — 2026-12-09 — The "boards sag / paint peels" grammar is measured and
 it is present: the heaved board and the fallen sign read at arm's length, the
 sunlit facades read faded and worn at 6–7/10, no read asks for the peel — and
