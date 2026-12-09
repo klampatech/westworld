@@ -3,6 +3,77 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+## 2026-12-08 — The street wears a path, not a patchwork: the wear is now a
+## smooth noise field shaped by the wagon gauge (D98, route (b) of the record
+## correction's own naming). The one measured gap is closed; what is left is
+## the 1 m variant step under the wear, and that wants Kyle.
+
+- **What landed.** The ONE next task the 2026-12-08 record correction named —
+  route (b), reshape the wear into a clear worn path — and nothing else.
+  `worn_ruts` in `crates/westworld-world/src/weathering.rs` no longer flips
+  per-cell coins (rut columns at 55%, everything else at 12% — 22% of worn
+  cells were isolated speckle, and the road read as rectangular tiles). The
+  wear is now **one smooth value-noise field** (`crate::noise::value_noise`,
+  seeded from the world's seed per D87) thresholded by distance from the
+  street's midline (x=36, D94's camera line): two rut columns at midline ±1.5
+  blocks take a 0.86 threshold at a 0.30 noise scale — nearly unbroken lines
+  with small breaks; the band between them takes 0.62 — the bright centre;
+  the kerb columns taper 0.34→0.08 — the dust drifts back in at the edges.
+  New 25-seed invariant `the_road_wears_a_path_not_a_patchwork` (rut columns
+  ≥60% worn with runs ≥20, centre band ≥45%, kerbs ≤15%, isolated speckle
+  ≤5% — across seeds 0..=24). D98 in the spec, with what was rejected and
+  why.
+
+- **Measured, before and after.** World level, at the test seed: worn 22.2%
+  → **44.3%** of road cells; isolated speckle 31/140 (22.1%) → **0/280
+  (0%)**; longest unbroken rut run 8 → **33** blocks; column shares now
+  kerbs 1–3%, taper 15–19%, centre band 65–67%, ruts 90/95%. Frame level,
+  `measure_street.py` same box (320,280,960,700): shadow ratio 7.6% → 8.1%,
+  warm-lit 63.8% → 63.6% — the wear is ground, it casts nothing, D94's
+  coverage holds. Vision reads: town-street "one largely continuous worn
+  surface... not a clear rectangular patchwork", middle "almost alkali-white"
+  against dustier edges; the new closeup (`closeup-road-worn-path.png`,
+  camera 36,40 pitch −0.55) "two parallel, dark, irregular wheel ruts", "a
+  broad, pale, brightly worn band down the middle", shadows "deep
+  purplish-brown to violet". town-northend: continuous with the pale path.
+  **town-approach still reads "rectangular patchwork" at distance** — that
+  is the 1 m atlas-variant step under the wear (road_dust's four variants span
+  luminance 175/203/175/212), not the wear; see the next task.
+
+- **How it was verified.** `cargo test --workspace` **479 passed, 0 failed,
+  2 ignored**; `cargo clippy --workspace --all-targets -- -D warnings`
+  clean; `cargo fmt --check` clean; `asset-gen check` **136 checks, 0
+  failures** (atlas untouched — this is world geometry, no painter change).
+  `town.sh` re-shot on the rebuilt release server (client wasm untouched —
+  no client file changed; the 16:59 wasm postdates the last client edit),
+  all eight frames green. `horse.sh` and `craft.sh` re-run green (exit 0).
+
+- **What is NOT verified.** A human playtest (Kyle's). The patchwork read at
+  other times of day (the frames are all day). The approach frame's distance
+  read is a vision call, not a number.
+
+- **What was deliberately not done.** Routes (a) and (c) — reducing the
+  `road_dust` variant spread re-tunes the painter the focus deprioritises, and
+  a mesher that flattens the variant contradicts D95; both are decisions, and
+  the record correction said they want Kyle. The D87 weathering (corral, signs,
+  roofs, heaved boards) is untouched.
+
+- **The ONE next task.** The residual 1 m variant step under the worn path —
+  the approach frame's distance read. It is a **decision, not an agent build**:
+  (a) reduce the `road_dust` variant spread in `tools/asset-gen/src/materials.rs`
+  (re-tunes the painter; the focus deprioritises it), or (c) accept the step as
+  D95's deliberate weathering, or a mesher change that contradicts D95. Put the
+  numbers above to Kyle and get the call. If Kyle says (a), the unit is: narrow
+  the four variants' luminance spread, re-run `asset-gen check` + `check` on the
+  atlas, re-shoot town.sh, and re-measure with the same box and vision audit.
+  Everything else on the graphics gap list is closed (lighting D92–D97,
+  atmosphere D88/D89, terrain W1–W3, architecture D86 + props, weathering D87,
+  cast D85/D90/D91, and now the street's read D98).
+
+- **Loose end:** `docs/proofs/closeup-hotel-front-shelf.png` is untracked in
+  the tree — a D97-session artifact that never got committed. Left as found;
+  whoever next touches proofs may commit or delete it.
+
 ## 2026-12-08 — The ONE next task (weathering as geometry) was already landed
 ## by D87; the graphics gap list is closed, and the street's patchwork read is
 ## the one measured gap left — a D95-vs-reading-09 tension. No code changed:
