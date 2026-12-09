@@ -3,6 +3,106 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+## 2026-12-09 — The joinery now wears frame by frame (D110): rule 5's last
+facade piece is closed. The window and door frames — the facade's last
+uniformly clean surface — now step to the stone the base course already wears,
+`weathered_stone`, frame by frame from the world's seed. No new tile, no atlas
+change, no new block.
+
+- **Landed as PR #43**, **stacked on #42 (D109), which is stacked on #41
+  (D108)** — D110 reuses D109's `weathered_stone` material, so it will not
+  compile against `main` until #41 and #42 land. CI is pending on the branch;
+  per `AGENTS.md` and the standing pattern in #41/#42, **the merges are
+  Kyle's** — the agent does not merge its own PR. Review #43 after #42 is
+  merged.
+
+- **What landed.** D110, the weathering unit the last handoff named. The
+  measurement came first, as the handoff required: two closeups of the hotel
+  front (a doorstep read at x=37 and a street read at x=34, both yaw −π/2 at
+  the hotel's door) agreed on the diagnosis — the frames are "uniformly dark
+  and relatively clean," "straight and clean, with no visible chips, stains,
+  cracks, fading, or uneven weathering" against walls D107 faded and bases
+  D109 stained. The fix: the builder now records every frame as built
+  (`TownPlan::joinery`, one entry per window/door frame, the same record
+  pattern the signs and the corral wear), and a new weathering pass
+  `worn_joinery` rolls one die per frame from the world's seed (WEAR_SHARE
+  0.45) and swaps a worn frame's whole members dark_stone → `weathered_stone`
+  — the material D109 gave the base course, because the joinery is the same
+  dark stone and wears by the same language: chip and stain, not fade. The
+  frame is the unit of coherence (D98's lesson): every member wears together
+  or none does. The pass runs last and consumes its own stream tail, so the
+  plank, adobe and stone zones are byte-for-byte what D107/D108/D109
+  committed. **The unit chose the per-frame-variant route over D87-style
+  geometry and over a new joinery-specific material, and said why** (the same
+  measured reasons D108/D109 gave for material over geometry; a second
+  material would invent a second wear language for the same rock without a
+  measurement demanding it — if a later close read shows frames reading as
+  "base course" rather than "worn joinery," splitting the material is a
+  follow-up unit with its own measurement). Guardrail 1 holds without even
+  being exercised: the atlas is untouched. New test
+  `the_joinery_wears_frame_by_frame_not_member_by_member` (25-seed sweep:
+  every frame all-or-nothing, no member vanishes, no non-joinery box picks up
+  the stain, the record never holds a box twice, the share sits in 25–65%,
+  and the wear is reproducible across two builds of the same seed). One
+  existing test helper was updated, not broken: `is_eighth_joinery` now
+  accepts dark stone *or* its worn form, because the test holds the frame's
+  geometry, not its weather.
+
+- **Measured.** The data first, the picture second: a probe of the generated
+  town at the server's seed (20261203) counts **11 of 29 frames worn (37.9%)**,
+  every worn frame all-or-nothing, the hotel carrying a worn/clean mix (4 of
+  its 9 frames). After the change the same street-distance camera reads
+  "several window and door frames are noticeably darker, mottled, and
+  weathered … other frames are slightly lighter and cleaner" — the mixed
+  facade is the aged read, and the stained frames "resemble the mottled stone
+  texture more than the cleaner upper boards," i.e. one wear story across the
+  facade. `cargo test --workspace` **491 passed, 0 failed, 2 ignored** (was
+  490, +1 the new test); clippy and fmt clean; `asset-gen check` **146
+  checks, 0 failures** (unchanged — no new material, no new rules); the atlas
+  is byte-reproducible (two builds, one sha256) and the diff against the
+  previous unit is two `.rs` files plus the pictures; `town.sh` re-shot all
+  eight frames, no shot failed, and the street frame shows nothing broken at
+  distance (the joinery is a doorstep-and-street read by construction). The
+  closeup `docs/proofs/closeup-d110-hotel-front.png` is committed.
+
+- **What is NOT verified.** No human playtest (Kyle's), as always. The close
+  reads are the MiniMax vision API's, on the hotel — the building the seed
+  happens to mix most visibly; the other facades were verified in the data
+  (the 25-seed sweep), not individually photographed. The wear at hours other
+  than the morning the shots were taken was not shot. The "sparse or slightly
+  misaligned" distant trim the street-frame read mentioned was not chased —
+  it is the northend tiling note's territory, below.
+
+- **What was deliberately not done.** No new joinery material (the unit's own
+  reasoning above — one wear story until a measurement splits it). No
+  geometry chip pass (D108's measured finding, unchanged). The plank and adobe
+  facades and the stone bases were not re-touched — D107–D109 closed them and
+  the streams prove it. The sun did not move (D106's call is Kyle's). The
+  untracked `docs/proofs/closeup-hotel-front-shelf.png` is still the previous
+  session's crop read, left uncommitted (seventh entry now).
+
+- **Art state.** `asset-gen check` **146/0**, atlas byte-reproducible, and
+  this unit changed no tile at all. Rule 5's facade pieces are now all closed
+  — plank fades (D107), adobe chalk (D108), stone stain (D109), joinery wear
+  (D110). Rule 5's remaining pieces are the "boards sag / paint peels"
+  grammar that is only partly geometry (D87) and the weathering of the town's
+  props at close range, unmeasured. Rules 1–4 and W1–W3 are untouched by this
+  unit and hold. The northend road's "repeated / stretched stone textures"
+  note (D101) is still open, not yet measured.
+
+- **The ONE next task.** Measure the **northend road tiling note** (D101):
+  the last handoff before D107 named "repeated / stretched stone textures" at
+  the north end of the road, and it has now been carried unmeasured for six
+  entries. Shoot the northend camera close (as D108–D110 did — the town.sh
+  northend frame plus a doorstep-distance read), have it vision-read against
+  the rulebook, and only then choose a mechanism; if the read finds no
+  tiling, say so plainly and close the note instead of inventing a fix. Carry
+  forward, still open: the D106 sun call is Kyle's (adopt the ~22.7° mesher
+  sun globally or keep 30.4°) — do not move the sun without his answer; the
+  street distance-patchwork (a)/(c) call is Kyle's; PRs #41, #42 and #43 are
+  stacked and awaiting Kyle's merges — branch D111 from this branch only if
+  it needs `weathered_stone`, otherwise from `main` once #41–#43 land.
+
 ## 2026-12-09 — The stone base courses now wear coherent water-stain zones
 (D109): the last rule-5 facade gap is closed. D108's premise held up under the
 close read — dark stone does not bleach — so the base course got the zone

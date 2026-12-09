@@ -301,6 +301,22 @@ pub struct TownPlan {
     /// sag and settle. Empty after the pass has run.
     pub corral_rails: Vec<DetailBox>,
     pub corral_posts: Vec<DetailBox>,
+    /// Every window and door frame as built, one entry per frame, with the
+    /// building it stands on. The weathering pass wears the joinery frame
+    /// by frame (D110): a frame is the unit of coherence, so the pass needs
+    /// to know which members belong together — the builder is the only one
+    /// who knows, the same reason the signs and the corral are recorded.
+    pub joinery: Vec<JoineryFrame>,
+}
+
+/// One frame of dark-stone joinery — a window's jambs, sill and head, or a
+/// door's jambs and head — as built, with the building it stands on.
+#[derive(Clone, Debug, PartialEq)]
+pub struct JoineryFrame {
+    /// Index into `TownPlan::buildings`.
+    pub building: usize,
+    /// The frame's own boxes, in build order.
+    pub boxes: Vec<DetailBox>,
 }
 
 impl TownPlan {
@@ -720,6 +736,7 @@ impl Builder {
         // hold the town to its own rules with, and a building that is drawn
         // but not listed is a building nothing checks.
         self.plan.buildings.push(b.clone());
+        let here = self.plan.buildings.len() - 1;
         let plank = block_id("plank");
         let glass = block_id("glass");
         let (x0, x1) = (b.x0(), b.x1());
@@ -771,7 +788,14 @@ impl Builder {
             // either place would be buried in the roof or interpenetrate
             // the shelf, so it is left off.
             let head = !((b.porch || b.wears_storefront_shelf()) && storey == 0);
+            // The frame is recorded whole: the weathering pass wears a
+            // frame or leaves it, never a member of it (D110).
+            let start = self.plan.boxes.len();
             self.window_frame(b, sill, z, head);
+            self.plan.joinery.push(JoineryFrame {
+                building: here,
+                boxes: self.plan.boxes[start..].to_vec(),
+            });
         }
         for storey in 0..b.storeys {
             let sill = ground + storey * 4 + 1;
@@ -781,7 +805,12 @@ impl Builder {
                 self.set(mid, sill + 1, side_z, glass);
             }
         }
+        let start = self.plan.boxes.len();
         self.door_frame(b);
+        self.plan.joinery.push(JoineryFrame {
+            building: here,
+            boxes: self.plan.boxes[start..].to_vec(),
+        });
         self.cornice(b);
         if b.wears_storefront_shelf() {
             self.storefront_shelf(b);
@@ -2443,6 +2472,8 @@ mod tests {
     /// Is this box dark-stone joinery standing proud of the building's face,
     /// by at most ⅛ of a block? The ⅛ rule is the point: frame members are
     /// thin, and a frame that is a block thick is a wall with a hole in it.
+    /// The joinery is dark stone clean or worn (D110), so both materials
+    /// count: the test holds the frame's geometry, not its weather.
     fn is_eighth_joinery(b: &Building, bx: &DetailBox) -> bool {
         const EPS: f32 = 1e-3;
         let face = b.face_x();
@@ -2452,7 +2483,8 @@ mod tests {
         } else {
             (face - EIGHTH, face)
         };
-        bx.material == block_id("dark_stone")
+        (bx.material == block_id("dark_stone")
+            || bx.material == block_id("weathered_stone"))
             && (bx.size[0] - EIGHTH).abs() < 0.01 // proud by ⅛, not more
             && bx.centre[0] - bx.size[0] * 0.5 >= lo - EPS
             && bx.centre[0] + bx.size[0] * 0.5 <= hi + EPS
@@ -3166,8 +3198,9 @@ mod tests {
         // D109: rule 5 on the base course. A dark-stone base carries coherent
         // water-stain zones — patches blocks across the course, grown from
         // their own neighbours — and nothing else moves: the walls above stay
-        // their own material, the joinery stays dark stone, and no stained
-        // cell stands alone (speckle is the patchwork read, D98).
+        // their own material, and no stained cell stands alone (speckle is
+        // the patchwork read, D98). The joinery's own weather is a box-level
+        // story (D110 wears it frame by frame), never a block-level one.
         let stone = block_id("dark_stone");
         let stained = block_id("weathered_stone");
         let plank = block_id("plank");
@@ -3255,13 +3288,132 @@ mod tests {
                 "seed {seed}: the town's stone bases changed"
             );
             // And the stain lives on the base course only: no weathered stone
-            // stands at any other height (the joinery is dark stone still).
+            // stands at any other height. (The joinery wears its own weather
+            // — D110 — but that is boxes, not blocks, and this map is the
+            // block store.)
             for (&(x, y, z), &v) in map.iter() {
                 if v == stained {
                     assert_eq!(y, ground, "stain floats at {x},{y},{z}");
                 }
             }
         }
+    }
+
+    #[test]
+    fn the_joinery_wears_frame_by_frame_not_member_by_member() {
+        // D110: rule 5's last facade piece. The window and door frames wear
+        // frame by frame: every member of a worn frame wears together, and
+        // no member wears alone (speckle is the patchwork read, D98). The
+        // wear is the base course's own dark-stone language (D109):
+        // dark_stone -> weathered_stone, stamped from the world's seed, one
+        // roll per frame, so the same world weathers the same way.
+        let clean = block_id("dark_stone");
+        let worn = block_id("weathered_stone");
+        let mut total_frames = 0usize;
+        let mut total_worn = 0usize;
+        for seed in 0..=24u64 {
+            let plan = Town::new(seed).plan().clone();
+            // The frames were recorded as built, and the pass has since
+            // changed the material of the worn ones, so membership is read
+            // off the member's place and size — the things weathering never
+            // touches — not off the whole box.
+            // The record and the plan hold the same f32 bits (the record is
+            // a copy of the plan's own boxes), so exact equality on place
+            // and size is the match — and f32 does not hash.
+            let same_place = |a: &westworld_core::DetailBox, b: &westworld_core::DetailBox| {
+                a.centre == b.centre && a.size == b.size
+            };
+            let material_at = |bx: &westworld_core::DetailBox| -> Option<westworld_core::BlockId> {
+                plan.boxes
+                    .iter()
+                    .find(|b| same_place(b, bx))
+                    .map(|b| b.material)
+            };
+            assert!(
+                !plan.joinery.is_empty(),
+                "seed {seed}: the town recorded no joinery"
+            );
+            let mut worn_frames = 0usize;
+            for frame in &plan.joinery {
+                assert!(
+                    !frame.boxes.is_empty(),
+                    "seed {seed}: building {} wears an empty frame",
+                    frame.building
+                );
+                let mut clean_n = 0;
+                let mut worn_n = 0;
+                for bx in &frame.boxes {
+                    // Nothing removes a frame's members: the builder
+                    // recorded them as built and the weathering passes
+                    // retain signs, rails and boards, never joinery.
+                    let material = material_at(bx).unwrap_or_else(|| {
+                        panic!("seed {seed}: a joinery member vanished from the plan")
+                    });
+                    if material == clean {
+                        clean_n += 1;
+                    } else if material == worn {
+                        worn_n += 1;
+                    } else {
+                        panic!("seed {seed}: a joinery member wears material {material}");
+                    }
+                }
+                // All or nothing: a frame wears together or not at all.
+                assert!(
+                    clean_n == 0 || worn_n == 0,
+                    "seed {seed}: a frame of {} wears {} members — speckle",
+                    frame.boxes.len(),
+                    worn_n
+                );
+                if worn_n > 0 {
+                    worn_frames += 1;
+                }
+            }
+            total_frames += plan.joinery.len();
+            total_worn += worn_frames;
+            // The wear is the world's, not the run's: the same seed wears
+            // the same frames, every time.
+            let again = Town::new(seed).plan().clone();
+            assert_eq!(
+                plan.joinery, again.joinery,
+                "seed {seed}: the joinery wear is not reproducible"
+            );
+            // And the wear lives on the joinery only: every dark-stone and
+            // weathered-stone box in the town is a frame member — no
+            // non-joinery box picked up the stain, and no joinery stands
+            // outside the record.
+            let recorded: Vec<&westworld_core::DetailBox> =
+                plan.joinery.iter().flat_map(|f| f.boxes.iter()).collect();
+            for bx in &plan.boxes {
+                if bx.material == clean || bx.material == worn {
+                    assert!(
+                        recorded.iter().any(|r| same_place(r, bx)),
+                        "seed {seed}: a {} box stands outside the joinery",
+                        bx.material
+                    );
+                }
+            }
+            // The record does not overlap itself: no box stands in two
+            // frames, so wearing a frame never double-wears a member.
+            for (i, a) in recorded.iter().enumerate() {
+                for b in &recorded[i + 1..] {
+                    assert!(
+                        !same_place(a, b),
+                        "seed {seed}: the joinery record holds the same box twice"
+                    );
+                }
+            }
+        }
+        // The share: roughly half the frames wear. A town where every frame
+        // wears is as uniform as a town where none does, and a town where
+        // no frame wears leaves the facade's last clean surface — the gap
+        // D110 measured. The band is headroom over the measured share, the
+        // same bar D107 set for the wall zones.
+        let share = total_worn as f64 / total_frames as f64;
+        assert!(
+            (0.25..=0.65).contains(&share),
+            "the joinery wear share is {:.0}% over the 25-seed sweep",
+            share * 100.0
+        );
     }
 
     #[test]

@@ -71,6 +71,7 @@ pub fn weather(plan: &mut TownPlan, seed: u64) {
     sun_faded_facades(plan, &mut rng);
     chalked_adobe_facades(plan, &mut rng);
     stained_stone_bases(plan, &mut rng);
+    worn_joinery(plan, &mut rng);
 }
 
 /// The street is worn by wheels and hooves into a **path**, not a
@@ -340,8 +341,9 @@ fn chalked_adobe_facades(plan: &mut TownPlan, rng: &mut Rng) {
 /// carried by the rock painter's own crack network and dark runs; the stain
 /// read is the hex step down (luminance 77 -> 57), as far as a dark stone
 /// goes before the stain reads as a hole. The zones run on the base course
-/// ring only — the joinery (window and door frames) is a later question, not
-/// forced onto a mechanism that grows patches.
+/// ring only — the joinery (window and door frames) does not wear by zones,
+/// because a zone mechanism grows patches over a surface and a frame is one
+/// block tall and ⅛ deep: D110 wears it frame by frame instead.
 ///
 /// The pass runs after the two fades and consumes its own stream tail, so
 /// the plank and adobe zones are byte-for-byte what D107 and D108 committed.
@@ -420,6 +422,56 @@ fn stained_stone_bases(plan: &mut TownPlan, rng: &mut Rng) {
     for p in plan.blocks.iter_mut() {
         if p.block == stone && stain.contains(&(p.x, p.y, p.z)) {
             p.block = stained;
+        }
+    }
+}
+
+/// The joinery wears **frame by frame**, not member by member (D110): rule
+/// 5's last facade piece. The window and door frames stand in dark stone,
+/// the darkest board on the lot, and a close read of the street found them
+/// uniformly clean against the faded walls and stained bases — the one
+/// surface on the facade with no weather of its own.
+///
+/// The mechanism is the material, not geometry, for the reasons D108 and
+/// D109 measured: a ⅛-block member cannot carry a chip that reads without
+/// holeing its own silhouette, and sub-member features do not survive the
+/// walk down the street. What reads is the frame's own tone stepping to the
+/// stone the water and the years have already stained — the same
+/// `weathered_stone` the base course wears (D109), because the joinery is
+/// the same dark stone and wears by the same language: chip and stain, not
+/// fade. One material, one wear story, no new tile.
+///
+/// The frame is the unit of coherence (D98's lesson): every member of a
+/// frame wears together or none of it does, so a worn frame reads as a worn
+/// frame, not as speckle down its jambs. Which frames wear is rolled from
+/// the world's seed, one roll per frame, in the plan's own order — the same
+/// world weathers the same way every time the server starts.
+///
+/// The pass runs last and consumes its own stream tail, so the plank, adobe
+/// and stone zones are byte-for-byte what D107, D108 and D109 committed.
+fn worn_joinery(plan: &mut TownPlan, rng: &mut Rng) {
+    let worn = block_id("weathered_stone");
+    // Roughly half the frames wear: a town where every frame is worn is as
+    // uniform as a town where none is, and the mixed facade is the aged
+    // read — some joinery sheltered, some exposed, all of it the same wood
+    // and stone.
+    const WEAR_SHARE: f32 = 0.45;
+    for frame in &plan.joinery {
+        if rng.unit() >= WEAR_SHARE {
+            continue;
+        }
+        for bx in &frame.boxes {
+            // The frame was recorded as built and nothing removes its
+            // members (no earlier pass retains joinery), so every member is
+            // found and worn whole.
+            let found = plan.boxes.iter_mut().find(|b| **b == *bx);
+            match found {
+                Some(b) => b.material = worn,
+                None => panic!(
+                    "D110: joinery member of building {} missing from the plan",
+                    frame.building
+                ),
+            }
         }
     }
 }
