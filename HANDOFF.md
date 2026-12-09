@@ -63,7 +63,8 @@ passes is fixed in the server.
   and lands on the cell that contains it (`parse_spawn`, column semantics
   kept, three new tests) — the unit's only code change; the script header
   records both traps, and each shot's eye telemetry is the check that the
-  camera is where the shot thinks it is.
+  camera is where the shot thinks it is. `horse.sh`'s spawn comment — which
+documented the old quiet fallback — is corrected to the new behaviour.
 
 - **Verified.** `tools/proofs/sag-peel-closeups.sh` ran end to end, 10/10
   shots, every eye on its spawn cell; `cargo test --workspace` **494 passed,
