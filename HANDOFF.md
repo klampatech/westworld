@@ -3,6 +3,76 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+## 2026-12-08 — The ONE next task (weathering as geometry) was already landed
+## by D87; the graphics gap list is closed, and the street's patchwork read is
+## the one measured gap left — a D95-vs-reading-09 tension. No code changed:
+## the clean fix wants Kyle, a partial in-scope route is named below.
+
+- **What landed.** A record correction, and nothing else — no code changed,
+  because there was nothing to change. The D97 entry named "weathering as
+  geometry" as the ONE next task and called it "still one sign, not a
+  grammar: no worn path, no sagging board, no patched roof in the town's
+  geometry." **That overstates the gap.** D87 (PR #19, merged
+  2026-12-08T06:33Z) already delivered exactly that, in
+  `crates/westworld-world/src/weathering.rs`, run as the last pass over the
+  town plan from the world's seed: `worn_ruts` (the street worn through to
+  alkali hardpan in two wheel-gauge columns and patches elsewhere),
+  `patched_roofs` (scrap-tin patches sunk into seeded roofs), `fallen_sign`
+  (one seeded sign off its false front, lying clear of its doorway on the
+  boardwalk), `sagging_corral` (rails sag in overlapping segments, posts
+  settle), `heaved_boards` (boards heave proud of the walk). It is tested
+  (`the_street_is_a_road_and_the_walks_are_planks`,
+  `the_corral_weathers_but_stands`, `the_roofs_wear_their_patches`, a
+  25-seed invariant sweep) and proven (`closeup-ruts.png`,
+  `closeup-corral.png`, `closeup-fallen-sign.png`; a vision read confirms the
+  sagging corral and the worn street). The D97 entry's own tree already
+  carried D87 — `git ls-tree decec6b` shows `weathering.rs` — so the gap it
+  named was closed before it was written. The next session must not re-do it.
+
+- **What was verified, and how.** On `main` at f7523ba: `cargo fmt --check`
+  clean; `cargo clippy --workspace --all-targets -- -D warnings` clean;
+  `cargo test --workspace` **478 passed, 0 failed, 2 ignored**; `asset-gen
+  check` **136 checks, 0 failures**. The graphics gap list is closed item by
+  item: lighting (D92/D93/D94/D96/D97), atmosphere (D88/D89), terrain — W1
+  juniper-follows-water (D80), W2 pale cap rock, W3 tilted strata
+  (**re-confirmed this turn**: a fresh `render-terrain` and a cliff-face crop
+  read as tilted, stepped, displaced geology, not a level layer cake),
+  architecture (D86 joinery + the props; the flat tin roof behind the
+  parapet matches reading 10, which shows no shingles), weathering (D87),
+  cast (D85/D90/D91). Also this turn: spec §10's "still open" list carried
+  two settled questions as open (the character treatment — D81/D85; the sky —
+  D67); marked settled so the next session does not re-open them.
+
+- **The one measured gap left, and why it is not this turn's.** The street
+  surface reads as a rectangular patchwork, not one worn surface — flagged in
+  all three town frames. Measured: `road_dust`'s four atlas variants span
+  luminance 175/203/175/212 (a 21% spread) and are hashed per block, so
+  adjacent road cells step dark/light as 1 m tiles; the hardpan wear swaps
+  ~23% of the road's cells. That is **atlas/variant territory** — the focus
+  says a turn spent re-tuning the painters is the wrong thing — and the two
+  non-painter routes both have a cost: reshaping the wear into a clear worn
+  path would help but leaves the 1 m variant step under it, and a mesher that
+  flattened the variant on flat top faces would contradict D95, which kept
+  the variant in the merge key deliberately because "the variants are the
+  weathering." So the street's read is a real tension between D95 (variants
+  as weathering) and reading 09's smooth worn road. It wants a decision, not
+  a speculative edit.
+
+- **What is NOT verified.** A human playtest (Kyle's). The browser proofs
+  were not re-run (no code changed; D97 ran them green). The road patchwork
+  is measured from the committed frames and the atlas, not a new shoot.
+
+- **The ONE next task.** The street's read. The one route an agent can take
+  without new direction is **(b): reshape the wear into a clear worn path** —
+  a bright central band and legible wheel ruts in `weathering.rs`, less
+  random speckle — accepting the 1 m variant step under it. It is a partial
+  fix by design: measure before/after with `measure_street.py` and a vision
+  audit, and if the patchwork read survives, stop and put (a)/(c) to Kyle
+  rather than forcing it. (a) reduces the `road_dust` variant spread, which
+  re-tunes the painter the focus deprioritizes, and (c) is an accept-as-is
+  call; both want Kyle. Do **not** re-open the weathering — it is landed and
+  proven.
+
 ## 2026-12-08 — The west row wears its storefront: the ¼-block shelf at the
 ## window-head line on every porch-less facade, the porch's own head trick one
 ## storey down. The saloon closeup's "no clear horizontal ledge" is gone —
