@@ -110,6 +110,12 @@ void main() {
     vec2 uv = v_tile + c * u_tile_uv;
     vec3 tex = texture(u_atlas, uv).rgb;
     float ambient = 0.35 + 0.65 * clamp(v_ambient, 0.0, 1.0);
+    // D118: how much light actually reaches this fragment, kept raw — the
+    // cast shadow's colour is weighed by it, because a shadow's colour IS
+    // the sky light that fills it. The clamps must equal the Rust clamps
+    // in render/mod.rs, or the two backends drift.
+    float reaches = clamp(v_ambient, 0.0, 1.0);
+    ambient = 0.35 + 0.65 * reaches;
     float s = clamp(v_sun, 0.0, 1.0);
     float sh = clamp(v_shadow, 0.0, 1.0);
     float tn = clamp(v_turned, 0.0, 1.0);
@@ -131,7 +137,15 @@ void main() {
     // shadow is carried toward the shade violet, so red sandstone in shadow
     // reads plum and never black. The carry is weighed by the shadow alone:
     // a turned-away face takes no carry (D93), its warm dark is the read.
-    vec3 col = mix(tex * light, u_shade, 0.6 * sh);
+    // D118: and weighed by the light that FILLS it — a shadow's colour is
+    // the sky light it stands in, so a shadow in the open keeps its plum
+    // and an interior keeps its material instead of going flat violet.
+    // The 0.6 must equal SHADE_MIX in render/mod.rs.
+    vec3 col = mix(tex * light, u_shade, 0.6 * sh * reaches);
+    // D118: a shadow is never void — a fragment with no light at all still
+    // carries the shade's own faint plum. The 0.10 must equal SHADE_FLOOR
+    // in render/mod.rs.
+    col = max(col, u_shade * 0.10);
     float haze = smoothstep(u_haze.x, u_haze.y, v_dist);
     // The distance dissolves into the sky at the fragment's own angle from the
     // sun and its elevation, so the far country goes gold toward the sun and
