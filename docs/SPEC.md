@@ -1341,6 +1341,58 @@ This spec is ready to be built when:
 
 Each decision is atomic: when, what, why, and what was rejected.
 
+**D109 — 2026-12-09 — The dark-stone base courses now wear coherent
+water-stain zones, through a new `weathered_stone` material, because stone
+wears the way D108's handoff said it would — by chip and stain, not by fade —
+and D108 left the base course deliberately un-bleached on exactly that
+premise.** The gap was the one the last handoff named: rule 5 still broke on
+the stone base course. The close read confirmed the premise rather than
+contradicting it — the base course's own tile mottling already read "worn and
+soiled," but the stone-plank junction was "intentionally regular," with no
+chip, no fracture, no stain. A bleach mechanism would have been the wrong
+answer twice over: bleach is what the sun does to a *pale* surface, and dark
+stone has no pale surface to chalk. So this unit runs the same zone mechanism
+D107/D108 proved — coherent patches grown from the world's seed, swapped to a
+material of the same surface — but with the surface stain belongs to: a new
+`weathered_stone` material, the rock painter's own tile at a darker, iron-run
+hex, swapped into the base-course ring of every building whose base is the
+dark stone. The plank and adobe passes run first and consume their streams
+identically to D107/D108, so those zones are byte-for-byte what those units
+committed; the stone pass runs last.
+
+The unit had to choose and say which, as the handoff required: a weathered-
+stone **material** (an atlas change under guardrail 1), or geometry chip/stain
+the way D87 did. This unit chose the material, for the same measured reasons
+D108 gave and because the box grammar has not changed since: stone spall on a
+flat block wall cannot be expressed without holeing the collision and the
+mesher, and sub-zone features do not read at street distance. The chip read is
+carried by the rock painter's own crack network and dark vertical runs; the
+stain read is the hex step **down** (dark_stone luminance 77 → weathered_stone
+57), as far as a dark stone goes before the stain reads as a hole rather than
+as weather. Guardrail 1 is not broken: `weathered_stone` is *painted* from
+`materials.rs`, the atlas stays byte-reproducible (two builds, one sha256:
+`660bd5…`), CI diffs it, and the diff is **purely additive** — only
+`weathered_stone` is added, no existing tile moves or changes pixel. The check
+goes 141 → **146 checks, 0 failures** (the five new per-material rules on
+`weathered_stone`: green 0.00%, variation 0.147, structure 0.615, saturation
+0.413, seam 0.20). Workspace tests 489 → **490 passed, 0 failed, 2 ignored**
+(+ `the_stone_bases_wear_stain_zones_not_speckle`, a 25-seed sweep: only base-
+course stone cells change, the wall above stays its own material, the joinery
+stays dark stone, the floor stays plank, no stained cell stands alone, the
+share sits in D107's 5–65% band). Atlas 112 → **116 tiles**.
+
+**What was rejected.** A darker "stained" hex that reads as near-black: the
+step down is capped at luminance 57 because past that the stain stops reading
+as weather and starts reading as a hole in the wall. A per-cell speckle of
+stain: that is the patchwork read D98 measured and rejected, so the stain is
+zones, grown from their own neighbours, dropped below three cells. Forcing the
+stone through D108's bleach mechanism: bleach is sun on a pale surface, and
+this is a dark one. And a front-bias on the zone seed: the random walk is D107's
+mechanism unchanged, and a bias would depart from it. The dark-stone **joinery**
+(window and door frames) is deliberately left for a later unit — the zone
+mechanism grows patches on the base-course ring, and the joinery is not that
+ring, so it is not forced onto a mechanism that does not fit it.
+
 **D108 — 2026-12-09 — The adobe facades now wear coherent sun-chalk zones, the
 D107 zone mechanism run on plaster through a new `bleached_adobe` material,
 because D107 set adobe aside on a premise this unit corrects: bleach is not
