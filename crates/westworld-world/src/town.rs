@@ -1331,9 +1331,15 @@ impl Builder {
             );
         }
 
-        // The wagon, parked in front of the livery: a bed on four wheels.
-        let wx = 33.2f32;
-        let (wz0, wz1) = (48.0f32, 51.2f32);
+        // The wagon, parked on the street where the street camera reads it
+        // (D101): reading 09's wagon sits in its lower-left foreground, on
+        // the street and not against a building, and the street camera
+        // stands on the midline (x=36, D94) at z=50 looking north. So the
+        // wagon stands ahead of that camera, on the east wheel track — the
+        // rut column at x=37.5 that weathering.rs cuts — with the worn ruts
+        // running right up to its wheels. A bed on four wheels.
+        let wx = 37.5f32;
+        let (wz0, wz1) = (55.5f32, 58.7f32);
         self.span([wx - 0.8, y + 0.75, wz0], [wx + 0.8, y + 1.0, wz1], plank);
         self.span([wx - 0.8, y + 1.0, wz0], [wx - 0.72, y + 1.45, wz1], plank);
         self.span([wx + 0.72, y + 1.0, wz0], [wx + 0.8, y + 1.45, wz1], plank);
@@ -1347,14 +1353,73 @@ impl Builder {
             [wx + 0.8, y + 1.45, wz1],
             plank,
         );
+        // The tongue points back down the street, towards the camera, so the
+        // frame carries it: an unhitched wagon with its shaft leading out of
+        // the bed reads as a wagon from behind, where a tongue on the far end
+        // is hidden by the bed itself. It wears the bed's own dark plank, not
+        // bleached wood: the road is pale dust (#dcc09a) and alkali hardpan
+        // (#e2d0b2), and a pale pole on a pale road is invisible at street
+        // distance — the crop read of the first shot proved it.
         self.span(
-            [wx - 0.06, y + 0.7, wz1],
-            [wx + 0.06, y + 0.8, wz1 + 2.2],
-            wood,
+            [wx - 0.06, y + 0.7, wz0 - 2.2],
+            [wx + 0.06, y + 0.8, wz0],
+            plank,
         );
-        for (sx, sz) in [(-0.86f32, 0.5f32), (0.86, 0.5), (-0.86, 2.7), (0.86, 2.7)] {
+        // The stance is wide enough that the wheels stand clear of the bed's
+        // silhouette: edge-on from the street, a wheel that does not reach
+        // past the bed reads as part of the undercarriage, not as a wheel.
+        for (sx, sz) in [(-0.92f32, 0.5f32), (0.92, 0.5), (-0.92, 2.7), (0.92, 2.7)] {
             self.wheel(wx + sx, y + 0.5, wz0 + sz);
         }
+
+        // The wagon's cargo, spilled at the kerb: a readable cluster of
+        // crate and barrel between the street camera and the wagon (D101).
+        // Reading 09's clutter sits along the left-hand storefronts; the
+        // street camera's left is the street's east side, so the cluster
+        // stands at the east kerb, in the sun on the worn road's edge,
+        // where the camera reads it — and its boxes stay west of x=39.3 so
+        // the fallen sign's boardwalk lane (x=40.5, weathering.rs) does not
+        // count them as occupied.
+        let (kx, kz) = (39.0f32, 53.2f32);
+        self.span(
+            [kx - 0.4, y, kz - 0.4],
+            [kx + 0.4, y + 0.8, kz + 0.4],
+            plank,
+        );
+        self.span(
+            [kx - 0.4, y + 0.8, kz - 0.4],
+            [kx + 0.4, y + 0.86, kz + 0.4],
+            plank,
+        );
+        // A smaller crate stacked on the big one, off-centre, so the stack
+        // reads as worked cargo and not as a moulded block.
+        self.span(
+            [kx - 0.34, y + 0.86, kz - 0.3],
+            [kx + 0.14, y + 1.34, kz + 0.18],
+            plank,
+        );
+        // And a barrel beside it, in the boardwalk barrels' own vocabulary:
+        // bleached staves wearing two tin hoops.
+        // The barrel's staves wear the dark plank, not the boardwalk barrels'
+        // bleached wood: on the boardwalk the pale staves read against dark
+        // planks, but on the pale road they vanish — the first shot's crop
+        // read found no barrel. The tin hoops band a dark stave.
+        let (bx, bz) = (38.9f32, 54.6f32);
+        self.span(
+            [bx - 0.35, y, bz - 0.35],
+            [bx + 0.35, y + 0.95, bz + 0.35],
+            plank,
+        );
+        self.span(
+            [bx - 0.37, y + 0.3, bz - 0.37],
+            [bx + 0.37, y + 0.38, bz + 0.37],
+            tin,
+        );
+        self.span(
+            [bx - 0.37, y + 0.62, bz - 0.37],
+            [bx + 0.37, y + 0.7, bz + 0.37],
+            tin,
+        );
 
         // A corral behind the sheriff's: posts and two rails. It stands clear
         // of the west boardwalk, which moved out with the front line (D94).
@@ -1429,18 +1494,24 @@ impl Builder {
     /// A wheel: three boxes make an octagon, which is the roundest thing a
     /// list of axis-aligned boxes can be. The wheel's axle runs along x.
     fn wheel(&mut self, x: f32, y: f32, z: f32) {
-        let wood = block_id("bleached_wood");
+        // The rim wears the dark plank, not bleached wood: the wheel stands
+        // against the pale road, and a pale rim on pale dust reads as part of
+        // the undercarriage shadow, not as a wheel (measured, not guessed —
+        // the first shot's crop read called the bleached rims "support pieces").
+        let wood = block_id("plank");
         let tin = block_id("tin");
+        // The rim is a hair thicker than a bare slab: at street distance an
+        // edge-on wheel that is too thin disappears into the bed's shadow.
         for (half, thick) in [(0.5f32, 0.42f32), (0.42, 0.5), (0.35, 0.35)] {
             self.span(
-                [x - 0.06, y - half, z - thick],
-                [x + 0.06, y + half, z + thick],
+                [x - 0.08, y - half, z - thick],
+                [x + 0.08, y + half, z + thick],
                 wood,
             );
         }
         self.span(
-            [x - 0.1, y - 0.09, z - 0.09],
-            [x + 0.1, y + 0.09, z + 0.09],
+            [x - 0.12, y - 0.09, z - 0.09],
+            [x + 0.12, y + 0.09, z + 0.09],
             tin,
         );
     }
@@ -2130,6 +2201,102 @@ mod tests {
         assert!(
             upper >= 4,
             "the frame has {upper} upper-ring members, it needs 4"
+        );
+    }
+
+    #[test]
+    fn the_wagon_stands_where_the_street_camera_sees_it() {
+        // D101: reading 09's wagon sits in its lower-left foreground, on
+        // the street and not against a building. The street camera stands on
+        // the midline (x=36, D94) at z=50 looking north. The old wagon sat
+        // beside that camera at (33.2, 48–51.2), so the frame showed a sliver
+        // and an empty foreground. This test pins the fix: the wagon stands
+        // *ahead* of that camera, on the east wheel track — the rut column
+        // at x=37.5 that weathering.rs cuts, so the worn ruts run right up
+        // to its wheels — with its cargo cluster between camera and wagon.
+        let plan = town();
+        let plank = block_id("plank");
+        let tin = block_id("tin");
+
+        // The bed: the only plank slab 1.6 wide and 3.2 long.
+        let bed = plan
+            .boxes
+            .iter()
+            .find(|b| {
+                b.material == plank
+                    && (b.size[0] - 1.6).abs() < 0.01
+                    && (b.size[2] - 3.2).abs() < 0.01
+            })
+            .expect("the town has no wagon bed");
+        // On the east rut, so the ruts lead up to it.
+        assert!(
+            (bed.centre[0] - 37.5).abs() < 0.05,
+            "the wagon's bed sits at x={}, not on the east rut (37.5)",
+            bed.centre[0]
+        );
+        // On the street: between the kerbs, not on a boardwalk.
+        assert!(
+            bed.centre[0] - bed.size[0] * 0.5 >= STREET_X0 as f32
+                && bed.centre[0] + bed.size[0] * 0.5 <= (STREET_X1 + 1) as f32,
+            "the wagon's bed is not on the street"
+        );
+        // Ahead of the street camera (36, 50): at least four blocks north,
+        // so the frame carries it instead of the camera standing beside it.
+        assert!(
+            bed.centre[2] - 50.0 > 4.0,
+            "the wagon's bed sits at z={}, beside the street camera",
+            bed.centre[2]
+        );
+        // And on the street's length, short of the tower.
+        assert!(
+            bed.centre[2] > STREET_Z0 as f32 && bed.centre[2] < STREET_Z1 as f32,
+            "the wagon's bed is not on the street's length"
+        );
+
+        // Four wheels under the bed: the tin hubs beside it. The hoops are
+        // shorter than the hubs and the boardwalk barrels stand outside the
+        // window, so neither counts.
+        let hubs = plan
+            .boxes
+            .iter()
+            .filter(|b| {
+                b.material == tin
+                    && b.size[0] <= 0.25
+                    && b.size[1] > 0.1
+                    && b.size[1] < 0.25
+                    && b.centre[2] > bed.centre[2] - 2.0
+                    && b.centre[2] < bed.centre[2] + 2.0
+                    && (b.centre[0] - bed.centre[0]).abs() < 1.5
+            })
+            .count();
+        assert_eq!(hubs, 4, "the wagon has {hubs} wheels, it needs 4");
+
+        // The cargo cluster: a plank crate and a banded barrel at the east
+        // kerb, between the camera and the wagon (z 52–55.5). The boardwalk
+        // clutter at x≥40 is not the cluster; the kerb cluster is. The barrel
+        // wears dark staves like the crate — pale bleached wood on the pale
+        // road does not read (D101's own measurement) — so the barrel is
+        // pinned by its stave height and its tin hoops, not by its colour.
+        let in_kerb_window = |b: &DetailBox| {
+            b.centre[0] > 38.0 && b.centre[0] < 39.5 && b.centre[2] > 52.0 && b.centre[2] < 55.5
+        };
+        assert!(
+            plan.boxes
+                .iter()
+                .any(|b| b.material == plank && in_kerb_window(b)),
+            "the wagon's cargo crate is not at the east kerb"
+        );
+        assert!(
+            plan.boxes.iter().any(|b| {
+                b.material == plank && (b.size[1] - 0.95).abs() < 0.01 && in_kerb_window(b)
+            }),
+            "the wagon's cargo barrel is not at the east kerb"
+        );
+        assert!(
+            plan.boxes
+                .iter()
+                .any(|b| b.material == tin && b.size[1] <= 0.1 && in_kerb_window(b)),
+            "the wagon's cargo barrel wears no hoops"
         );
     }
 
