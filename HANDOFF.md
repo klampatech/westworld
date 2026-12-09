@@ -3,6 +3,86 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+## 2026-12-09 — The street's shadow depth is the hour, not a missing
+population (D106): the sun probe walks the ratio from 5.5% up through the
+concept's 9.2% — which falls inside a one-cell quantization step at 22.6° —
+and the shadow population is sufficient. The shipped sun does not move; the
+lower mesher sun is a global lighting finding for Kyle.
+
+- **What landed.** The probe D105 named, run as one experiment. The mesher's
+  sun elevation was lowered temporarily across a sweep (software frame,
+  `street_attribution`, then the canonical browser frame at the landing), the
+  street box re-measured with `measure_street.py` on D98's box
+  (320,280,960,700), and the sun put back — `mesh.rs` is byte-identical to
+  `main` (0.42, ~30.4°). Committed: the probe itself
+  (`tools/proofs/sun-probe.sh <elev> [--software]` — parameterised, exit-trap
+  restores the sun, frame lands in /tmp), the `WW_PROBE=1` skip of
+  `street_attribution`'s fidelity anchor (pinned to the shipped sun; default
+  run unchanged), the landing frame as evidence
+  (`docs/proofs/probe-street-sun-22.7deg.png`), and D106 in the spec.
+
+- **Measured.** Software ratio curve (full town, street box): 30.4° 5.0% →
+  26.5° 6.6% → 25° 7.2% → 23° 8.5% → **22.7° 8.5% (flat plateau 22.7–23°)**
+  → 22.6° 11.4% → 22° 12.2% → 20° 19.8%. Browser confirmation at the
+  landing: **22.7° → ratio 8.6%, plum 6.4%**; 22.6° → 11.2%, 8.3%. Concept:
+  9.2%, 5.8%. The software and browser frames agree to a tenth of a point at
+  the landing (the baseline's 0.5-point offset is gone). The concept's 9.2%
+  falls *inside* the 22.7°→22.6° step, and the plum share at the landing
+  (6.4%) already exceeds the concept's (5.8%) — the population is sufficient;
+  what the street lacked was the hour. The step is one coherent 10,699-px
+  band, lower-right of frame (west kerb near the camera), a shadow edge
+  moving one mesher cell — the kerb-touch D104 decomposed. At the landing the
+  wagon contributes 9.5% of the frame's plum and the telegraph 0.2% (at 30.4°
+  they were 49% and 4%). Vision read of the concept puts its sun at 15–25°
+  ("about 20"), the probe's band; the 22.7° frame reads as the concept's
+  shadow language — long violet shadows across the road, warm hazy horizon,
+  scale hierarchy intact, no speckle. `cargo test --workspace` **487 passed,
+  0 failed, 2 ignored** (unchanged); clippy and fmt clean; `asset-gen check`
+  **136 checks, 0 failures** (atlas untouched); `sun-probe.sh 22.7
+  --software` re-run through the committed script reproduces 8.5%.
+
+- **The honest tension, stated plainly.** The vision estimate (~20°) and the
+  measurement disagree on *which* elevation the concept wears: at 20° the
+  street box overshoots to 19.8%, so the concept's visibly longer shadows
+  reach beyond the measured box or come from its canyon walls. The box's own
+  shadow is done at the 22.7–23° plateau; the plateau is flat, so the landing
+  is not knife-edge, but the step below it means a 0.1° further drop doubles
+  the plum. If Kyle adopts the lower sun, 22.7° is the elevation to adopt and
+  22.6° must not be crossed by any later change without re-measuring.
+
+- **What is NOT verified.** Whether the other seven town frames read correctly
+  at 22.7° — only the street frame was shot and measured at the probe
+  elevation; a global sun change lengthens every shadow in the game, and the
+  approach/northend/spawn frames plus the no-town controls were not re-shot.
+  A human playtest (Kyle's) remains outstanding, as always. The probe frame
+  was shot at clock 09:14 against the software test's 9.0 hour — the palette
+  differs slightly, part of the known software/browser offset.
+
+- **What was deliberately not done.** The shipped sun was not changed: its
+  direction is D25's territory and a global lighting change is Kyle's call
+  (the handoff that named this task said so, and the probe's exit trap makes
+  the same point structurally). No re-adding of over-cast, no darkening to
+  land 9.2%, no pole-thinning or wagon re-parking (D101/D102 rejections
+  stand). The 22.6° frame was not committed — one landing frame is the
+evidence; the curve is in D106. The untracked
+  `docs/proofs/closeup-hotel-front-shelf.png` is still the previous session's
+  crop read, left uncommitted.
+
+- **Art state.** `asset-gen check` 136/0, atlas byte-reproducible. The street
+  render at the shipped sun satisfies rules 1–4; at the probe's 22.7° it also
+  satisfies the concept's shadow-length read. It still breaks **rule 5
+  (weathering)**: the surfaces read clean and low-poly — boards un-sagged,
+  paint unfaded, no rust-bleed at street distance.
+
+- **The ONE next task.** Put D106 to Kyle and get the call: adopt the ~22.7°
+  mesher sun globally or keep 30.4°. If he adopts it, the unit is a
+  one-constant change in `Sun::default()` (y 0.42 → 0.299902), a re-shoot of
+  all eight town frames, a re-measure on D98's box, a re-based fidelity
+  anchor, and the D-number for the adoption; if he keeps 30.4°, the street's
+  shadow depth is closed at 5.5% against the concept's 9.2% and the next
+  graphics gap is the next item on the focus list (weathering is the rule the
+  render still breaks). Do not move the sun without his answer.
+
 ## 2026-12-09 — The mesher's shadow ray now tests the detail boxes' own AABBs,
 not the voxel cells their rasterisation touched (D105). A box's shadow ends
 where the box ends: the west row's kerb-touch loses its cell of over-cast
