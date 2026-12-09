@@ -614,6 +614,43 @@ impl Builder {
         self.bx(centre, size, material);
     }
 
+    /// A diagonal brace, as a flight of steps: the mesher's boxes are
+    /// axis-aligned, so a diagonal is joinery built the way a voxel town
+    /// builds it — steps up close, a diagonal at street distance. The
+    /// treads overlap along the run and nearly touch across it, so the
+    /// flight reads as one member; the thin axis keeps the treads' faces
+    /// off each other's, because coincident faces z-fight.
+    fn brace(&mut self, from: [f32; 3], to: [f32; 3], material: BlockId) {
+        let d = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
+        let reach = d[0].abs().max(d[1].abs()).max(d[2].abs());
+        let steps = ((reach / 0.5).ceil() as usize).max(1);
+        let sf = 1.0 / steps as f32;
+        for i in 0..steps {
+            let tm = (i as f32 + 0.5) * sf;
+            let centre = [
+                from[0] + d[0] * tm,
+                from[1] + d[1] * tm,
+                from[2] + d[2] * tm,
+            ];
+            let mut size = [0.0f32; 3];
+            for k in 0..3 {
+                size[k] = if d[k].abs() > f32::EPSILON {
+                    let step = (d[k] * sf).abs();
+                    // Across the run the treads overlap; along the rise
+                    // they nearly touch, so the flight reads as one member.
+                    if k == 1 {
+                        step * 0.92
+                    } else {
+                        step * 1.12 + 0.06
+                    }
+                } else {
+                    0.16
+                };
+            }
+            self.bx(centre, size, material);
+        }
+    }
+
     /// The street and the two boardwalks, laid on the pad's own ground.
     fn street_and_walks(&mut self) {
         let road = block_id("road_dust");
@@ -1070,8 +1107,18 @@ impl Builder {
         }
     }
 
-    /// The water tower: four legs, a braced frame, a plank tank and a tin
-    /// cap, closing the north end of the street.
+    /// The water tower: four legs on a timber base, a lattice frame, and a
+    /// plank tank wearing hoops, corner framing and a projecting rim —
+    /// closing the north end of the street.
+    ///
+    /// The tank's vocabulary is the point (D100): reading 09's tower is a
+    /// boxy tank banded near its top, middle and bottom, with lighter
+    /// corner framing, a projecting rim, a flat cap with a raised fitting,
+    /// and spindly lattice legs. A plain box under a stepped cap read as a
+    /// chimney — which is what the old tower read as. Everything here is a
+    /// detail box except the tank itself: the tank is blocks, because it is
+    /// a thing you can stand on and bump into, and the ground is the
+    /// collision (D34).
     fn water_tower(&mut self) {
         let plank = block_id("plank");
         let tin = block_id("tin");
@@ -1083,6 +1130,15 @@ impl Builder {
         let ground = (TOWN_GROUND + 1) as f32;
         let leg_top = TOWN_GROUND + 9;
         let tank_top = leg_top + 4;
+        let cx = (x0 + x1) as f32 * 0.5 + 0.5;
+
+        // The base: the tower rises from a small square timber platform,
+        // as reading 09's does.
+        self.span(
+            [x0 as f32 - 0.4, ground, z0 as f32 - 0.4],
+            [x1 as f32 + 1.4, ground + 0.28, z1 as f32 + 1.4],
+            wood,
+        );
 
         for (lx, lz) in [
             (x0 as f32 + 0.3, z0 as f32 + 0.3),
@@ -1118,32 +1174,106 @@ impl Builder {
             [x1 as f32 + 0.8, mid + 0.18, z1 as f32 + 0.7],
             wood,
         );
+        // The lattice: an upper ring just under the tank, an X on the
+        // street face, and one diagonal a side, opposite hands. The two
+        // arms of the X sit at different depths, so their faces never
+        // coincide — coincident faces z-fight.
+        let ring = leg_top as f32 - 0.5;
+        self.span(
+            [x0 as f32 + 0.3, ring, z0 as f32 + 0.2],
+            [x1 as f32 + 0.7, ring + 0.22, z0 as f32 + 0.4],
+            wood,
+        );
+        self.span(
+            [x0 as f32 + 0.3, ring, z1 as f32 + 0.6],
+            [x1 as f32 + 0.7, ring + 0.22, z1 as f32 + 0.8],
+            wood,
+        );
+        self.span(
+            [x0 as f32 + 0.2, ring, z0 as f32 + 0.3],
+            [x0 as f32 + 0.4, ring + 0.22, z1 as f32 + 0.7],
+            wood,
+        );
+        self.span(
+            [x1 as f32 + 0.6, ring, z0 as f32 + 0.3],
+            [x1 as f32 + 0.8, ring + 0.22, z1 as f32 + 0.7],
+            wood,
+        );
+        let brace_y0 = ground + 0.4;
+        let brace_y1 = mid - 0.15;
+        let sx0 = x0 as f32 + 0.5;
+        let sx1 = x1 as f32 + 0.5;
+        self.brace(
+            [sx0, brace_y0, z0 as f32 + 0.28],
+            [sx1, brace_y1, z0 as f32 + 0.28],
+            wood,
+        );
+        self.brace(
+            [sx0, brace_y1, z0 as f32 + 0.36],
+            [sx1, brace_y0, z0 as f32 + 0.36],
+            wood,
+        );
+        self.brace(
+            [x0 as f32 + 0.3, brace_y0, z0 as f32 + 0.5],
+            [x0 as f32 + 0.3, brace_y1, z1 as f32 + 0.5],
+            wood,
+        );
+        self.brace(
+            [x1 as f32 + 0.7, brace_y1, z0 as f32 + 0.5],
+            [x1 as f32 + 0.7, brace_y0, z1 as f32 + 0.5],
+            wood,
+        );
 
         // The tank: blocks, because it is a thing you can stand on and bump
         // into, and the ground is the collision (D34).
         self.fill(x0, leg_top, z0, x1, tank_top, z1, plank);
-        // The cap, stepped.
-        let cx = (x0 + x1) as f32 * 0.5 + 0.5;
-        let cz = (z0 + z1) as f32 * 0.5 + 0.5;
+
+        // The tank's vocabulary: iron hoops near the bottom and middle,
+        // lighter corner framing, and a projecting rim at the top — flat,
+        // not the old stepped pyramid, which read as a chimney cap.
+        let tx0 = x0 as f32;
+        let tx1 = x1 as f32 + 1.0;
+        let tz0 = z0 as f32;
+        let tz1 = z1 as f32 + 1.0;
+        for hoop_y in [leg_top as f32 + 0.25, leg_top as f32 + 2.1] {
+            self.span(
+                [tx0 - 0.15, hoop_y, tz0 - 0.15],
+                [tx1 + 0.15, hoop_y + 0.25, tz1 + 0.15],
+                tin,
+            );
+        }
+        for (px, pz) in [(tx0, tz0), (tx1, tz0), (tx0, tz1), (tx1, tz1)] {
+            self.span(
+                [px - 0.12, leg_top as f32, pz - 0.12],
+                [px + 0.12, tank_top as f32 + 1.0, pz + 0.12],
+                wood,
+            );
+        }
         self.span(
-            [cx - 2.4, tank_top as f32 + 1.0, cz - 2.4],
-            [cx + 2.4, tank_top as f32 + 1.25, cz + 2.4],
-            tin,
+            [tx0 - 0.25, tank_top as f32 + 1.0, tz0 - 0.25],
+            [tx1 + 0.25, tank_top as f32 + 1.28, tz1 + 0.25],
+            wood,
+        );
+        // A raised fitting on the flat cap, and a small pipe beside it.
+        self.span(
+            [tx0 + 1.2, tank_top as f32 + 1.28, tz0 + 1.2],
+            [tx1 - 1.2, tank_top as f32 + 1.95, tz1 - 1.2],
+            wood,
         );
         self.span(
-            [cx - 1.5, tank_top as f32 + 1.25, cz - 1.5],
-            [cx + 1.5, tank_top as f32 + 1.55, cz + 1.5],
+            [tx1 - 1.1, tank_top as f32 + 1.28, tz0 + 1.85],
+            [tx1 - 0.75, tank_top as f32 + 1.8, tz0 + 2.15],
             tin,
         );
-        self.span(
-            [cx - 0.6, tank_top as f32 + 1.55, cz - 0.6],
-            [cx + 0.6, tank_top as f32 + 1.85, cz + 0.6],
-            tin,
-        );
-        // The spout, reaching out over the street.
+        // The spout, reaching out over the street, with its elbow down.
         self.span(
             [cx - 0.1, leg_top as f32 + 0.6, z0 as f32 - 1.6],
             [cx + 0.1, leg_top as f32 + 0.8, z0 as f32 + 0.2],
+            tin,
+        );
+        self.span(
+            [cx - 0.12, leg_top as f32 + 0.15, z0 as f32 - 1.62],
+            [cx + 0.12, leg_top as f32 + 0.62, z0 as f32 - 1.38],
             tin,
         );
 
@@ -1893,6 +2023,114 @@ mod tests {
             })
             .count();
         assert_eq!(legs, 4, "the tower stands on {legs} legs");
+    }
+
+    #[test]
+    fn the_water_tower_wears_its_water_tower_vocabulary() {
+        // D100: reading 09's tower is a tank banded near its top, middle
+        // and bottom, with lighter corner framing, a projecting rim, a
+        // raised fitting on a flat cap, and lattice legs. The old plain
+        // box under a stepped cap read as a chimney. This test pins the
+        // vocabulary so the tower cannot regress to the box.
+        let plan = town();
+        let t = plan.tower.expect("the town has a water tower");
+        let tin = block_id("tin");
+        let wood = block_id("bleached_wood");
+        let ground = (TOWN_GROUND + 1) as f32;
+        let leg_top = t.leg_top as f32;
+        let tank_top = t.tank_top as f32;
+        let near = |b: &DetailBox| {
+            b.centre[0] >= t.x0 as f32 - 0.5
+                && b.centre[0] <= t.x1 as f32 + 1.5
+                && b.centre[2] >= t.z0 as f32 - 0.5
+                && b.centre[2] <= t.z1 as f32 + 1.5
+        };
+        let boxes: Vec<&DetailBox> = plan.boxes.iter().filter(|b| near(b)).collect();
+
+        // Hoops: at least two protruding iron bands on the tank body.
+        let hoops = boxes
+            .iter()
+            .filter(|b| {
+                b.material == tin
+                    && b.centre[1] > leg_top
+                    && b.centre[1] < tank_top + 1.0
+                    && b.size[1] <= 0.35
+                    && b.size[0] >= 4.2
+            })
+            .count();
+        assert!(hoops >= 2, "the tank wears {hoops} hoops, it needs 2");
+
+        // Corner framing: at least four light vertical posts on the tank.
+        let posts = boxes
+            .iter()
+            .filter(|b| {
+                b.material == wood && b.size[0] <= 0.3 && b.size[2] <= 0.3 && b.size[1] >= 4.0
+            })
+            .count();
+        assert!(
+            posts >= 4,
+            "the tank wears {posts} corner posts, it needs 4"
+        );
+
+        // The rim: a projecting cap-like edge around the top, flat.
+        let rim = boxes
+            .iter()
+            .filter(|b| {
+                b.material == wood
+                    && b.centre[1] >= tank_top + 0.95
+                    && b.centre[1] <= tank_top + 1.35
+                    && b.size[0] >= 4.4
+            })
+            .count();
+        assert!(rim >= 1, "the tank has no projecting rim");
+
+        // A raised fitting on the flat cap.
+        let fitting = boxes
+            .iter()
+            .filter(|b| b.centre[1] > tank_top + 1.3 && b.size[1] >= 0.5)
+            .count();
+        assert!(fitting >= 1, "the cap has no raised fitting");
+
+        // No chimney: the old cap was wide tin above the tank; the only
+        // tin up there now is the small vent pipe.
+        let chimney = boxes
+            .iter()
+            .filter(|b| b.material == tin && b.size[0] >= 2.0 && b.centre[1] > tank_top + 1.0)
+            .count();
+        assert_eq!(chimney, 0, "the tower still wears a chimney cap");
+
+        // The lattice: the stepped braces in the lower frame. Each tread
+        // is thin on one horizontal axis and taller than the rings; the
+        // legs are 0.4 thick and the rings are short, so neither counts.
+        let treads = boxes
+            .iter()
+            .filter(|b| {
+                b.centre[1] > ground + 0.2
+                    && b.centre[1] < leg_top - 0.2
+                    && b.size[1] > 0.35
+                    && (b.size[0] <= 0.2 || b.size[2] <= 0.2)
+            })
+            .count();
+        assert!(
+            treads >= 24,
+            "the frame has {treads} brace treads, it needs a lattice"
+        );
+
+        // The upper ring under the tank: four long members, one a side.
+        let upper = boxes
+            .iter()
+            .filter(|b| {
+                b.material == wood
+                    && b.centre[1] > leg_top - 0.7
+                    && b.centre[1] < leg_top - 0.3
+                    && b.size[1] <= 0.3
+                    && b.size[0].max(b.size[2]) >= 3.0
+            })
+            .count();
+        assert!(
+            upper >= 4,
+            "the frame has {upper} upper-ring members, it needs 4"
+        );
     }
 
     #[test]

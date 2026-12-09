@@ -1341,6 +1341,71 @@ This spec is ready to be built when:
 
 Each decision is atomic: when, what, why, and what was rejected.
 
+**D100 — 2026-12-08 — The water tower wears its water-tower vocabulary:
+hoops, corner framing, a projecting rim, a raised fitting on a flat cap,
+lattice legs and a timber base — replacing the plain box under a stepped
+tin pyramid, which read as a chimney.**
+
+The graphics gap list's architecture-and-scale item names the water tower
+beside the poles, crates, barrels and wagon. D99's vision audit called the
+tower "plain"; a crop read of the clean street frame confirmed the defect:
+the tower "reads more like an industrial tower, chimney, or rooftop
+utility structure than an unmistakable traditional water tower," with "no
+clearly visible tank bands." Reading 09's tower, by contrast, is a boxy
+tank banded near its top, middle and bottom, with lighter corner framing,
+a projecting rim, a flat cap with a raised fitting, and spindly lattice
+legs on a small timber base. The shape vocabulary was the whole gap — the
+tower's footprint, its four legs and its block tank (D34's collision, D94's
+"closes the north end, does not span it") were never in question.
+
+The rebuild is all detail boxes over the unchanged tank: a timber base
+platform; an upper leg ring under the tank to join the mid-ring; an X on
+the street face and one diagonal a side, opposite hands, as stepped flights
+(a new `brace` helper — the mesher's boxes are axis-aligned and a
+`DetailBox` rotation is yaw-only, so a diagonal is joinery built the way a
+voxel town builds it: steps up close, a diagonal at street distance; the
+treads overlap along the run and nearly touch across it, and the two arms
+of the X sit at different depths because coincident faces z-fight); two
+protruding tin hoops on the tank; four lighter corner posts; a projecting
+rim replacing the stepped pyramid; a raised fitting and a small vent pipe
+on the flat cap; and the spout's elbow turned down. The tank itself is
+untouched: same four-block width, same plank, same collision.
+
+Measured. New test `the_water_tower_wears_its_water_tower_vocabulary`
+pins the vocabulary so the tower cannot regress to the box: ≥2 hoops,
+≥4 corner posts, a projecting rim, a raised fitting, ≥24 brace treads,
+≥4 upper-ring members, and zero wide tin above the tank (the chimney
+cap). `cargo test --workspace` 480 passed, 0 failed, 2 ignored; clippy
+`-D warnings` clean; `cargo fmt --check` clean; `asset-gen check` 136
+checks, 0 failures — the atlas is untouched, no painter change. `town.sh`
+re-shot all eight frames, all green. The crop read of the new street frame:
+"the tall background structure does read as a water tower … four narrow
+legs with clear diagonal cross-bracing, forming an open lattice-like
+support frame. This is the strongest water-tower cue." The full-frame audit
+finds no z-fighting and no new artifact anywhere. `measure_street.py` on
+the new street frame, D98's box (320,280,960,700): plum 5.6%, warm-lit
+70.5%, shadow ratio **7.3%** — identical to D99's clean baseline to the
+pixel; the tower stands outside the measured box and its shadow does not
+reach the street. The negative controls are unchanged (±1/255 rounding).
+
+**Rejected.** A darker tank (juniper bark): reading 09's tower is dark
+chocolate, but the town's lumber is weathered planks and a juniper tank
+would make the tower the only structure in town wearing a different wood;
+the silhouette is carried by shape, not by material. A cylindrical tank:
+reading 09's is boxy too, and a cylinder does not exist on the block grid.
+True diagonals (rotated geometry): the mesher's boxes are axis-aligned and
+`DetailBox.rotation` is yaw-only — the stepped flight is the honest
+joinery, and at 40 blocks it reads as a diagonal. Widening the tank to
+span more of the street's end: D94's rule stands, the tower closes the
+north end, it does not span it. Keeping the stepped pyramid under a new
+rim: the pyramid is the chimney read, and it is gone.
+
+**What remains.** The tower's silhouette is still soft at street distance —
+it dissolves into the golden haze, which is the atmosphere's business
+(D88/D89), not this unit's. The full-frame audit's other asks (more
+readable barrels and crates in the street view, a wagon in the frame) are
+the architecture-and-scale item's remainder and are named as the next gap.
+
 **D99 — 2026-12-08 — The town proof measures the world, not the interface:
 `town.sh` now shoots every frame with `town.py --clean`, because the title
 screen, debug panel and HUD are DOM overlays and `town.py` clicks nothing —
