@@ -3,6 +3,82 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+## 2026-12-09 — The interior stops being one flat violet field (D118): a
+cast shadow's colour is the light that FILLS it, so the violet carry is
+weighed by the light that reaches the fragment. The street does not move
+(0.9% of pixels); the interior moves a lot (37.3%) and the saturated-violet
+share goes 5.1% → 0.0%.
+
+- **Landed on branch `feat/fix-interior-shadow-carry`**, cut from `origin/main`
+  at ab38868 (PR #48). **D118** is the number: D117 is left as a **gap for
+  the art track in `~/Development/westworld`**, which may be claiming it.
+  Per the standing merge rule (PR #45), the merge is the agent's once CI is
+  green; no approval is fabricated.
+
+- **What the defect was.** Kyle, 2026-12-09: *"there are issues with
+  shadows from poles and various glitchy shadow shading things inside
+  buildings."* Reproduced at 11:00 in the hotel: the floor was **one flat
+  saturated violet field** and one wall a flat violet slab, with a hard
+  black seam at the base course. The cause was the shader's law, not the
+  art: `shade()` carried every shadowed fragment 60% toward the flat shade
+  violet, and indoors the sky light is near zero, so the material survived
+  at 40% and the room read as one purple field.
+
+- **The fix.** `mix = SHADE_MIX * shadow * reaches` — `reaches` is how much
+  light actually arrives at the fragment (the corner's ambient occlusion
+  times the sky light). A cast shadow's colour IS the sky light it stands
+  in, so a shadow in the open keeps its plum (D66) and an interior keeps
+  its material. The GLSL in `render/webgl2.rs` mirrors it, and a new
+  `SHADE_FLOOR` (0.10) keeps D66's "a shadow is never void" at a smaller
+  share. Two tests: the updated floor test and a new one,
+  `an_interior_keeps_its_material_and_a_street_shadow_keeps_its_plum`.
+
+- **Verified.** `cargo test --workspace` **496 passed, 0 failed, 2 ignored**
+  (was 494); `cargo clippy --workspace --all-targets -- -D warnings` clean;
+  `cargo fmt --check` clean; `cargo build --release` and the wasm release
+  build clean. **The pictures**, same camera, same hour (11), same client
+  harness, only the wasm different: `docs/proofs/d118-interior-before.png`
+  vs `docs/proofs/d118-interior-after.png` — interior **343,367 pixels
+  changed (37.3%)**, saturated-violet share **5.1% → 0.0%**;
+  `docs/proofs/d118-street-before.png` vs `d118-street-after.png` — street
+  **8,691 pixels changed (0.9%)**, and the mesher's own channels measure
+  the street's corners at an ambient of 0.933–1.000, which is why. **Not
+  verified:** a human playtest (Kyle's); the reads are the MiniMax vision
+  API's.
+
+- **What is still open, and is the next unit.** The **teal windows** (the
+  sky gradient through the glass, too cold against the warm palette); the
+  shadow **edge** stair-stepping on the 1 m grid (the west row's shadow
+  boundary on the dirt is a visible staircase); the **blown-out sunlit
+  road** (near-white) against flat magenta shadow; and the **facades still
+  reading as a grid of identical 1 m panels** with nail heads, which is
+  rule 3 (scale hierarchy) not landing on walls. Also still open and
+  **Kyle's**: the D106 sun call, the street distance-patchwork (a)/(c)
+  call, the player face, D115's sub-findings.
+
+- **The bigger change, and it is not a code change.** The last three units
+  (D115, D116 and the one before) each ended *"rule N closes with no
+  fix"* — three units of the build's time for no visible change, which is
+  exactly what Kyle reported. **The harness's per-turn contract has been
+  rewritten** (`~/.hermes/prompts/westworld-continue.md`): a unit must now
+  land something a human can SEE, and a unit that ends with a measurement
+  and no change is a FAILED unit. The art track's focus is now the visible
+  defects first, then art at volume (the Blender 3D pipeline at volume,
+  the hero overlay, the UI/HUD/icon art), with the western features on a
+  **second agent in its own worktree** (`~/Development/westworld-features`,
+  branch `feat/phase-1b-ui-foundation`).
+
+- **THE ONE next task.** **The shadow EDGE.** The pole shadows themselves
+  are the good part — long soft violet bands with the wire shadows as thin
+  lines — but their boundary is quantised to the 1 m cell grid and reads as
+  a staircase, and the lit road is blown out to near-white against a flat
+  magenta shadow, so the edge reads as a glitch rather than as a shadow.
+  Fix the READ: warm and calm the sunlit road, let the shadow keep its
+  texture, soften the edge. **Then** the teal windows, then the facades'
+  1 m grid (rule 3). Ship a before/after picture per unit. Do not chase
+  the plum-share ratios — the numbers were how the last units proved they
+  had not broken anything, and they are not the goal.
+
 ## 2026-12-09 — The "boards sag / paint peels" grammar is measured and present
 (D116): the heaved board and the fallen sign read at arm's length, the sunlit
 facades read faded and worn at 6–7/10, no read asks for the peel — rule 5
