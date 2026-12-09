@@ -3,6 +3,98 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+## 2026-12-08 — The mesher's shadow ray sees detail boxes for the first time:
+a telegraph pole, a wagon, its cargo, the tower's legs, a sign or a cornice
+casts into the world (D102) — but the street's shadow coverage overshoots the
+concept's, because the gap was never "too little shadow": the game's road is
+raked by a wide wedge while reading 09's road is sunlit with thin bands.
+
+- **What landed.** The mesher's DDA shadow ray (`Padded::sunlit`) tested
+  blocks only — detail boxes were drawn but cast nothing, which is why the
+  street carried the one broad wedge D94's rake throws and none of reading
+  09's banding. The mesher now rasterises each chunk's opaque detail boxes
+  onto a shadow grid (allocated lazily — empty outside town, so the open
+  country keeps its fast path) and the ray blocks on a box voxel as it
+  blocks on a block. A box's own faces ignore their own box (nothing
+  shadows itself); interpenetrating boxes (a hoop around a barrel) do not
+  shadow the box they are part of; glass lets the sun through, as glass does
+  as a block. The quarter rule (`BOX_SHADOW_MIN = 0.25`, the town's own
+  heavy-trim line): a box thinner than a quarter is trim, not mass, and does
+  not cast — the mesher's 0.02 corner nudge sits inside a thin protrusion,
+  so its shadow lands a whole cell wide, up to ten times the hairline the
+  physics gives. The ⅛ grammar (frames, sills, rails, brackets) and the
+  light joinery (porch posts 0.24, hitching posts 0.2) are out; the ¼ grammar
+  (cornices, corbels, signs, shelves), the poles at 0.3, the tower legs at
+  0.4 and the wagon and its cargo cast. Four new mesher tests (a box casts
+  onto the ground; glass casts nothing; a box does not shadow its own top
+  face; a box's shadow reaches across a chunk border, with a negative
+  control); D40's five-quad pin re-expressed by position. D102 in the spec,
+  with the measured caveat and what was rejected.
+
+- **Measured.** `cargo test --workspace` **485 passed, 0 failed, 2 ignored**
+  (481 before; +4 the new mesher tests); `cargo clippy --workspace
+  --all-targets -D warnings` clean; `cargo fmt --check` clean; `asset-gen
+  check` **136 checks, 0 failures** (atlas untouched). `town.sh` re-shot all
+  eight frames, green — but only after `tools/build-wasm.sh`: the first
+  shoot of the session ran against the stale D101 wasm and measured nothing
+  (plum delta −11 px), which is worth remembering for every graphics unit.
+  Street frame, D98's box (320,280,960,700): plum **19.1%**, warm-lit 40.2%,
+  shadow ratio **32.2%** — up from D101's 8.2%, and this is the honest
+  headline: the ratio moved *away* from the concept's 9.2%, not toward it.
+  Full-frame plum 15.0% (concept 4.8%). Approach camera ratio 11.3%;
+  northend 3.6%; spawn 0.0%; the no-town controls are still empty sunlit
+  plains (plum ≤0.3%). The breakdown, by ray-tracing every one of the 624
+  road cells: the D94 rake (blocks) already shadows 159 (25%); detail boxes
+  add **95 new** shadowed cells (15%) — of which ~80 are the nine telegraph
+  poles each raking a full-width band, and the 0.24 porch posts (now out by
+  the quarter rule) had raked another 127 cells, almost all of it overlapping
+  the rake. A crop-read of reading 09 this session: its road is **80–85%
+  sunlit** with 10–12 *thin* bands (each 1/20 to 1/10 of the road width), and
+  the buildings' shadows "lie mainly off the road or only touch its edges
+  rather than forming large wedges across the roadway." The game's street is
+  now ~60–75% shadowed in broad wedges plus bands. The gap is structural:
+  wide rake + dense poles, versus sunlit road + thin bands.
+
+- **What is NOT verified.** A human playtest (Kyle's). The committed street
+  frame shows the mechanism's raw effect — an over-shadowed street — and is
+  *not* the target look; the target look needs the rake narrowed (the next
+  task). The facade-trim shadows (signs/cornices/corbels at 0.25 casting on
+  the facades) measure ~net-zero on the road but are not crop-verified.
+
+- **What was deliberately not done.** Reducing the telegraph-pole density or
+  narrowing D94's rake inside this unit — both are town-geometry changes that
+  deserve their own decision and measurement loop (one task per turn), and
+  D102 is the mesher's unit. Raising `BOX_SHADOW_MIN` above the poles (0.3)
+  to hold the ratio near target — rejected in D102: it exempts the one prop
+  reading 09 explicitly shows casting, and treats the symptom (the ratio)
+  instead of the cause (the wide rake). Keeping all nine poles rather than
+  thinning them to land the number: the town's silhouette matches reading
+  09's "row of poles"; only the shadow *number* is off, and that is the
+  rake's fault, named above.
+
+- **Art state.** `asset-gen check` 136/0. Rule 4's coverage: the mechanism is
+  in place (props cast), but the street's *structure* is the remaining gap —
+  the road must read sunlit with thin bands, which means narrowing the west
+  row's rake (and possibly thinning the pole bands), not adding shadow. Rules
+  1, 2 (atlas level), 3, 5 and W1–W3 hold. The northend road's "repeated /
+  stretched stone textures" note from D101 is still open, not yet measured.
+
+- **The ONE next task.** Rule 4's shadow coverage, structural half: **narrow
+  the west row's rake so the road reads sunlit with thin pole bands, the way
+  reading 09 does.** D94's test pins "rakes, does not fill" (coverage ≤ 0.75
+  of the street's width); the concept wants the buildings' shadows to "only
+  touch the road's edges" — a rake far smaller than the current allowance.
+  The lever is the west row's height above the road (shadow edge = 28 +
+  1.476 × height): reading 09's buildings' shadows barely reach the road, so
+  the rake must shrink — by lowering the west row's false fronts, setting
+  them back, or both — until the road is mostly sunlit, at which point D102's
+  pole bands become reading 09's thin bands instead of stacking on a wedge.
+  Do not flip `the_sun_side_row_rakes_the_street_and_does_not_fill_it`
+  (narrowing the rake keeps it passing). Re-shoot `town.sh` (rebuild the wasm
+  client first), re-run `measure_street.py` on D98's box, and the target is
+  the ratio landing near 9.2% **with the road reading sunlit in the frame,**
+  not just in the number.
+
 ## 2026-12-08 — The wagon moves onto the street, onto the east wheel track,
 ## ahead of the street camera, with its cargo at the kerb — and the running
 gear, tongue and barrel staves turn dark plank, because pale props on the

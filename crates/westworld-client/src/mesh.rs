@@ -11,6 +11,16 @@
 //!   a chunk meshed in isolation has a line of missing light down the middle
 //!   of the world. `mesh_chunk` therefore reads a padded region around the
 //!   chunk, not the chunk alone.
+//! - **Detail boxes stand in the sun's way** (D102). The shadow ray sees the
+//!   padded region's blocks *and* its opaque detail boxes, rasterised into a
+//!   shadow grid: a telegraph pole, a hitching post or a wagon rakes the
+//!   street with a long thin band exactly as a false front does, which is
+//!   what reading 09's banded street is made of. A box's own faces ignore
+//!   their own box's voxels, so nothing shadows itself; glass lets the sun
+//!   through, as glass does as a block; and a box thinner than a quarter of
+//!   a block is trim, not mass, and does not cast — the shadow grid is a
+//!   voxel grid, and a sub-quarter caster's shadow would render up to ten
+//!   times wider than its physics (see `BOX_SHADOW_MIN`).
 //! - **A face is wound counter-clockwise seen from outside**, because a
 //!   GPU's default front face is counter-clockwise and a mesh wound the other
 //!   way is culled away, leaving the player looking at the inside of the
@@ -46,12 +56,28 @@
 //! possible at all when every block hashes to its own tile variant.
 
 use westworld_core::atlas::{AtlasManifest, Tile};
-use westworld_core::{block_def, is_opaque, BlockId, DetailBox, CHUNK_H, CHUNK_W};
+use westworld_core::{block_def, is_opaque, BlockId, Chunk, DetailBox, CHUNK_H, CHUNK_W};
 
 use crate::world::ChunkStore;
 
 /// Floats in one vertex.
 pub const VERTEX_FLOATS: usize = 11;
+
+/// The thinnest a detail box may be and still cast (D102): a quarter of a
+/// block, the town's own heavy-trim line. The shadow grid is a voxel grid,
+/// and a caster under this thickness is trim, not mass — the ⅛ grammar
+/// (window frames, sills, rails, brackets) and the light joinery (porch
+/// posts at 0.24, hitching posts at 0.2) — and the grid cannot render its
+/// shadow honestly. The mesher's own corner nudge is 0.02, so a face with a
+/// thin protrusion on it casts from a ray origin *inside* the protrusion,
+/// and the shadow lands a whole cell wide — up to ten times the hairline
+/// the physics gives. Measured on the street frame: the 0.24 porch posts
+/// alone raked a fifth of the road cells into cast shadow, where reading
+/// 09 wears its post shadows under the porch and not as bands across the
+/// street. The ¼ grammar (cornices, corbels, signs, shelves), the poles at
+/// 0.3, the tower legs at 0.4 and the wagon and its cargo are mass and
+/// cast; the ⅛ grammar and the light joinery do not.
+const BOX_SHADOW_MIN: f32 = 0.25;
 /// Bytes in one vertex.
 pub const VERTEX_BYTES: usize = VERTEX_FLOATS * 4;
 
@@ -149,6 +175,11 @@ struct Padded {
     d: usize,
     blocks: Vec<BlockId>,
     light: Vec<u8>,
+    /// One byte per cell, 1 where an **opaque detail box** occupies the
+    /// cell: the shadow ray's view of the props (D102). Allocated lazily —
+    /// empty means no box anywhere in the padded region, which is the common
+    /// case outside town, and such a region pays nothing for the grid.
+    box_solid: Vec<u8>,
 }
 
 impl Padded {
@@ -194,10 +225,88 @@ impl Padded {
         }
     }
 
+    /// Is this cell occupied by an opaque detail box? Empty grid means no
+    /// box anywhere in the region (D102), which is the fast path outside
+    /// town.
+    fn box_solid_at(&self, x: i32, y: i32, z: i32) -> bool {
+        if self.box_solid.is_empty() {
+            return false;
+        }
+        match self.index(x, y, z) {
+            Some(i) => self.box_solid[i] != 0,
+            None => false,
+        }
+    }
+
+    /// Mark one cell as occupied by an opaque detail box, growing the grid
+    /// on first use.
+    fn mark_box_cell(&mut self, x: i32, y: i32, z: i32) {
+        let Some(i) = self.index(x, y, z) else {
+            return;
+        };
+        if self.box_solid.is_empty() {
+            self.box_solid = vec![0; self.w * self.d * CHUNK_H];
+        }
+        self.box_solid[i] = 1;
+    }
+
+    /// Rasterise one chunk's detail boxes into the region's shadow grid.
+    ///
+    /// A box occludes the sun's ray through every cell its AABB overlaps —
+    /// the same half-open interval overlap the rasteriser's own cell range
+    /// marks, so a box lying exactly on a cell boundary marks the cells it
+    /// actually fills and nothing beside them. A quarter turn about the
+    /// vertical axis swaps the box's x and z extents, as `mesh_detail_box`'s
+    /// `rot` does to its corners. Only opaque materials rasterise: the
+    /// telegraph's glass wires and insulators are drawn but let the sun
+    /// through, as glass does as a block.
+    fn rasterize_boxes(&mut self, chunk: &Chunk) {
+        for b in &chunk.boxes {
+            if !is_opaque(b.material) {
+                continue;
+            }
+            // Trim, not mass (D102): the thinnest dimension decides. A
+            // box under `BOX_SHADOW_MIN` in any axis is a ⅛-block detail
+            // whose shadow the voxel grid would render ten times too wide.
+            if b.size[0].min(b.size[1]).min(b.size[2]) < BOX_SHADOW_MIN {
+                continue;
+            }
+            let (ex, ez) = if matches!(b.rotation % 4, 1 | 3) {
+                (b.size[2], b.size[0])
+            } else {
+                (b.size[0], b.size[2])
+            };
+            let x0 = (b.centre[0] - ex * 0.5).floor() as i32;
+            let x1 = (b.centre[0] + ex * 0.5).ceil() as i32 - 1;
+            let y0 = (b.centre[1] - b.size[1] * 0.5).floor() as i32;
+            let y1 = (b.centre[1] + b.size[1] * 0.5).ceil() as i32 - 1;
+            let z0 = (b.centre[2] - ez * 0.5).floor() as i32;
+            let z1 = (b.centre[2] + ez * 0.5).ceil() as i32 - 1;
+            for x in x0..=x1 {
+                for y in y0..=y1 {
+                    for z in z0..=z1 {
+                        self.mark_box_cell(x, y, z);
+                    }
+                }
+            }
+        }
+    }
+
     /// Does the sun reach this point? A voxel traversal from the point
     /// toward the sun, stepping from cell boundary to cell boundary rather
     /// than sampling along the ray and hoping to hit something thin.
-    fn sunlit(&self, origin: [f32; 3], sun: &Sun) -> bool {
+    ///
+    /// The ray sees **blocks and detail boxes** (D102): a telegraph pole, a
+    /// hitching post or a wagon stands in the sun's way exactly as a wall
+    /// does, and reading 09's street is raked by the props' long thin
+    /// shadows as much as by the buildings'. `ignore` is the world AABB of
+    /// the detail box whose face is being tested: box voxels overlapping it
+    /// are not occluders for that box's own faces, so a box never shadows
+    /// itself — a ray leaving the top face of a wide box would otherwise
+    /// climb straight into its own voxel column — and interpenetrating
+    /// boxes (a hoop around a barrel) do not shadow the box they are part
+    /// of. Blocks inside the AABB still occlude: terrain is part of no box.
+    fn sunlit(&self, origin: [f32; 3], sun: &Sun, ignore: Option<([f32; 3], [f32; 3])>) -> bool {
         let d = sun.dir;
         let mut cell = [
             origin[0].floor() as i32,
@@ -256,11 +365,25 @@ impl Padded {
             }
             cell[axis] += step[axis];
             t_max[axis] += t_delta[axis];
-            if self.opaque(cell[0], cell[1], cell[2]) {
+            let box_here = self.box_solid_at(cell[0], cell[1], cell[2]);
+            let own_voxel =
+                box_here && ignore.is_some_and(|(lo, hi)| cell_overlaps_aabb(cell, lo, hi));
+            if own_voxel {
+                continue;
+            }
+            if self.opaque(cell[0], cell[1], cell[2]) || box_here {
                 return false;
             }
         }
     }
+}
+
+/// Does the cell `[x, x+1) × [y, y+1) × [z, z+1)` overlap the AABB? The
+/// same half-open interval test the rasteriser marks cells with, so a cell
+/// the rasteriser marked always overlaps the AABB that caused it — which is
+/// what lets a box's own faces skip it.
+fn cell_overlaps_aabb(cell: [i32; 3], lo: [f32; 3], hi: [f32; 3]) -> bool {
+    (0..3).all(|a| lo[a] < cell[a] as f32 + 1.0 && hi[a] > cell[a] as f32)
 }
 
 /// One cell of a greedy mask. Two cells merge when everything about their
@@ -327,8 +450,15 @@ fn pad(store: &ChunkStore, cx: i32, cz: i32, sun: &Sun) -> Padded {
     let z1 = (cz + 1) * CHUNK_W as i32 + margin(sun.dir[2] > 0.0);
     let w = (x1 - x0) as usize;
     let d = (z1 - z0) as usize;
-    let mut blocks = vec![0u16; w * d * CHUNK_H];
-    let mut light = vec![15u8; w * d * CHUNK_H];
+    let mut padded = Padded {
+        x0,
+        z0,
+        w,
+        d,
+        blocks: vec![0u16; w * d * CHUNK_H],
+        light: vec![15u8; w * d * CHUNK_H],
+        box_solid: Vec::new(),
+    };
 
     let first_cx = x0.div_euclid(CHUNK_W as i32);
     let last_cx = (x1 - 1).div_euclid(CHUNK_W as i32);
@@ -354,22 +484,19 @@ fn pad(store: &ChunkStore, cx: i32, cz: i32, sun: &Sun) -> Padded {
                         // The wire format is y-outermost; the padded region
                         // is column-major, so this is a strided copy.
                         let src = y * CHUNK_W * CHUNK_W + lz * CHUNK_W + lx;
-                        blocks[dst + y] = c.blocks[src];
-                        light[dst + y] = c.light[src];
+                        padded.blocks[dst + y] = c.blocks[src];
+                        padded.light[dst + y] = c.light[src];
                     }
                 }
             }
+            // The props are the shadow casters too (D102): every box of
+            // every chunk in the region rasterises into the shadow grid,
+            // whichever chunk the box's centre belongs to.
+            padded.rasterize_boxes(c);
         }
     }
 
-    Padded {
-        x0,
-        z0,
-        w,
-        d,
-        blocks,
-        light,
-    }
+    padded
 }
 
 /// The number of cells along each axis of a face's own plane.
@@ -433,7 +560,7 @@ fn mesh_face_direction(
                     let ao = corner_occlusion(padded, air, face, cu, cv);
                     let lit = if face_sun > 0.0 {
                         let origin = corner_point(cell, face, cu, cv);
-                        padded.sunlit(origin, sun)
+                        padded.sunlit(origin, sun, None)
                     } else {
                         false
                     };
@@ -645,6 +772,30 @@ fn mesh_detail_box(
     };
     let sky = padded.sky(cell[0], cell[1], cell[2]);
 
+    // The box's own world AABB, passed to the shadow ray as `ignore` (D102):
+    // box voxels overlapping it are not occluders for this box's faces, so
+    // the box never shadows itself and interpenetrating boxes (a hoop around
+    // a barrel) do not shadow the box they are part of. The AABB follows the
+    // rotation — an odd quarter turn swaps the x and z extents, as in
+    // `rasterize_boxes`.
+    let (ex, ez) = if matches!(b.rotation % 4, 1 | 3) {
+        (b.size[2], b.size[0])
+    } else {
+        (b.size[0], b.size[2])
+    };
+    let ignore = (
+        [
+            b.centre[0] - ex * 0.5,
+            b.centre[1] - b.size[1] * 0.5,
+            b.centre[2] - ez * 0.5,
+        ],
+        [
+            b.centre[0] + ex * 0.5,
+            b.centre[1] + b.size[1] * 0.5,
+            b.centre[2] + ez * 0.5,
+        ],
+    );
+
     for face in FACES.iter() {
         let n = rot([face.n[0] as f32, face.n[1] as f32, face.n[2] as f32]);
         let face_sun = (n[0] * sun.dir[0] + n[1] * sun.dir[1] + n[2] * sun.dir[2]).max(0.0);
@@ -661,7 +812,7 @@ fn mesh_detail_box(
                 + n[2] * (half[0] * n[0].abs() + half[1] * n[1].abs() + half[2] * n[2].abs())
                 + n[2] * 0.02,
         ];
-        let lit = face_sun > 0.0 && padded.sunlit(centre, sun);
+        let lit = face_sun > 0.0 && padded.sunlit(centre, sun, Some(ignore));
         let sun_term = if lit { face_sun } else { 0.0 };
         // D93: the split, as above — a turned-away face is not a cast shadow.
         let turned_away = face_sun <= 0.0;
@@ -973,6 +1124,125 @@ mod tests {
     }
 
     #[test]
+    fn a_detail_box_casts_a_shadow_onto_the_ground() {
+        // D102: the telegraph-pole case. Reading 09's street is raked by the
+        // props' long thin shadows, so a detail box must stand in the sun's
+        // way exactly as a wall does. The pole stands on the ground at
+        // x=8.5; the sun is in the west, so the ground east of it falls into
+        // its cast shadow — where before D102 the ray saw only blocks and
+        // the pole cast nothing at all.
+        let mut c = flat(0, 0, 40);
+        c.boxes.push(DetailBox {
+            centre: [8.5, 45.0, 8.5],
+            size: [0.3, 8.0, 0.3],
+            material: block_id("bleached_wood"),
+            rotation: 0,
+        });
+        let store = store_of(vec![c]);
+        let mesh = mesh_chunk(&store, 0, 0, &atlas(), &Sun::default());
+        // A ground quad with a corner in cast shadow, east of the pole.
+        let shadowed = flat_quads(&mesh, 41.0)
+            .iter()
+            .filter(|q| {
+                (0..4).any(|k| q[k * VERTEX_FLOATS + 9] > 0.0 && q[k * VERTEX_FLOATS] > 8.5)
+            })
+            .count();
+        assert!(shadowed > 0, "the detail box casts no shadow on the ground");
+    }
+
+    #[test]
+    fn a_glass_detail_box_casts_no_shadow() {
+        // D102's material rule: the telegraph's wires are glass spans —
+        // drawn, but the sun passes through them as it does through glass
+        // blocks. Only opaque materials rasterise into the shadow grid.
+        let mut c = flat(0, 0, 40);
+        c.boxes.push(DetailBox {
+            centre: [8.5, 45.0, 8.5],
+            size: [0.3, 8.0, 0.3],
+            material: block_id("glass"),
+            rotation: 0,
+        });
+        let store = store_of(vec![c]);
+        let mesh = mesh_chunk(&store, 0, 0, &atlas(), &Sun::default());
+        let shadowed = flat_quads(&mesh, 41.0)
+            .iter()
+            .filter(|q| (0..4).any(|k| q[k * VERTEX_FLOATS + 9] > 0.0))
+            .count();
+        assert_eq!(
+            shadowed, 0,
+            "a glass box cast a shadow — only opaque materials may"
+        );
+    }
+
+    #[test]
+    fn a_detail_box_does_not_shadow_itself() {
+        // D102's guard: the mesher passes each box's own world AABB to the
+        // shadow ray, so a ray leaving a face never climbs into the box's
+        // own voxel column. A wide flat box — a wagon bed — is the case:
+        // without the guard the ray from its top face steps straight into
+        // the bed's own voxels one cell west, and the bed reads unlit.
+        let mut c = flat(0, 0, 40);
+        c.boxes.push(DetailBox {
+            centre: [8.5, 41.2, 8.5],
+            size: [3.0, 0.4, 2.0],
+            material: block_id("bleached_wood"),
+            rotation: 0,
+        });
+        let store = store_of(vec![c]);
+        let mesh = mesh_chunk(&store, 0, 0, &atlas(), &Sun::default());
+        // The bed's top face, the only quad flat at y = 41.4 (the side
+        // faces' top *edges* lie there too, but their quads are not flat):
+        // every corner must see the sun, the sun being in the west and the
+        // face looking up.
+        let tops = flat_quads(&mesh, 41.4);
+        assert_eq!(tops.len(), 1, "the box's top face is not drawn once");
+        for q in &tops {
+            for k in 0..4 {
+                assert!(
+                    q[k * VERTEX_FLOATS + 7] > 0.0,
+                    "the box shadows its own top face"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_box_shadow_reaches_across_a_chunk_border() {
+        // D26's seam test, for the prop case: the pole stands in the chunk
+        // to the **west**, hard by the border; the sun is in the west, so
+        // its shadow falls east, into the chunk being meshed. The shadow
+        // grid rasterises from the neighbour's boxes, so the ground in this
+        // chunk is raked by the pole — and a chunk meshed without the
+        // neighbour has no pole to rasterise and stays lit.
+        let mut west = flat(-1, 0, 40);
+        west.boxes.push(DetailBox {
+            centre: [-0.3, 45.0, 8.5],
+            size: [0.3, 8.0, 0.3],
+            material: block_id("bleached_wood"),
+            rotation: 0,
+        });
+        let with = store_of(vec![west, flat(0, 0, 40)]);
+        let alone = store_of(vec![flat(0, 0, 40)]);
+        let shadowed = |m: &Mesh| {
+            flat_quads(m, 41.0)
+                .iter()
+                .filter(|q| (0..4).any(|k| q[k * VERTEX_FLOATS + 9] > 0.0))
+                .count()
+        };
+        let meshed_with = mesh_chunk(&with, 0, 0, &atlas(), &Sun::default());
+        let meshed_alone = mesh_chunk(&alone, 0, 0, &atlas(), &Sun::default());
+        assert!(
+            shadowed(&meshed_with) > 0,
+            "the neighbour's detail box casts no shadow across the border"
+        );
+        assert_eq!(
+            shadowed(&meshed_alone),
+            0,
+            "a chunk meshed without the neighbour should not know the pole"
+        );
+    }
+
+    #[test]
     fn a_turned_away_face_is_not_a_cast_shadow() {
         // D93: reading 09 keeps two shadow populations, and the mesher keeps
         // them apart. A face the sun looks at with the ray to it blocked is
@@ -1094,16 +1364,30 @@ mod tests {
         });
         let store = store_of(vec![c]);
         let with = mesh_chunk(&store, 0, 0, &atlas(), &Sun::default());
-        let without = mesh_chunk(
-            &store_of(vec![flat(0, 0, 40)]),
-            0,
-            0,
-            &atlas(),
-            &Sun::default(),
-        );
         // Five, not six: the box stands exactly on the ground, and a face
-        // lying on a solid block's boundary is left out (D40).
-        assert_eq!(with.quads(), without.quads() + 5);
+        // lying on a solid block's boundary is left out (D40). The box's own
+        // faces are counted by position — the only quads wholly inside its
+        // AABB that are not the ground plane at y = 41 — because since D102
+        // the box also splits the ground's shadow into extra quads, and the
+        // whole-mesh delta is no longer exactly five.
+        let box_faces = with
+            .indices
+            .chunks(6)
+            .filter(|quad| {
+                let inside = (0..6).all(|k| {
+                    let o = quad[k] as usize * VERTEX_FLOATS;
+                    let (x, y, z) = (with.vertices[o], with.vertices[o + 1], with.vertices[o + 2]);
+                    (8.0..=9.0).contains(&x)
+                        && (41.0..=43.0).contains(&y)
+                        && (8.0..=9.0).contains(&z)
+                });
+                let ground_plane = (0..6).all(|k| {
+                    (with.vertices[quad[k] as usize * VERTEX_FLOATS + 1] - 41.0).abs() < 1e-4
+                });
+                inside && !ground_plane
+            })
+            .count();
+        assert_eq!(box_faces, 5, "the box wears five faces, not six (D40)");
     }
 
     #[test]
