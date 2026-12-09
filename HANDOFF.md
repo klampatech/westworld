@@ -3,6 +3,79 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+## 2026-12-09 — The northend road's "tiling" is measured, and it is the one-metre
+block grid at a grazing angle, not a texture defect (D111): the note is closed,
+and the one rendering lever (a mip chain) is measured and rejected so it is not
+re-run.
+
+- **Landed as a measurement unit** on branch `feat/d111-northend-road`, cut from
+  `main` after #41–#45 all merged. **D111** is the number (D111 was left free
+  for this agent by the D112–D114 entry; the log now ends at D114, so D111 was
+  the gap). The landed change is a **comment** at `webgl2.rs` `upload_atlas`
+  recording the measured finding, plus the two closeups and the spec/handoff —
+  **no behaviour change**. Per the standing merge rule (PR #45), the merge is
+  the agent's once CI is green; no approval is fabricated.
+
+- **What the task was, and what the measurement found.** The note — "repeated /
+  stretched stone textures and visible tiling seams" on the northend road, first
+  recorded under D101 and carried unmeasured for six entries — was shot close on
+  a fresh server + wasm: the northend camera (36,88) at its shipped pitch 0 (the
+  grazing read the note is about) **and** at pitch −0.55 (the same place looked
+  down at), plus a midstreet camera and five isolated road crops. The reads split
+  by angle: **grazing → "a grid of large rectangular slabs with clear straight
+  seams"; looked down at → "one continuous dirt surface … no visible grid."**
+  The isolated surface crops all read continuous; the full-frame reads are the
+  unreliable ones (the model reads "tiles" into any blocky scene). So the note is
+  real as a read but **not northend-specific and not a texture defect**: it is
+  the world's 1 m voxel grid + the deliberate variant spread (road_dust's four
+  variants span luminance 176/204/176/212; D95/D98 kept them as "the
+  weathering"), compressed into bands where the ground is seen edge-on.
+
+- **The one lever, measured and rejected.** The atlas uploads linear with **no
+  mip chain**, the obvious suspect for grazing banding. Tried
+  `generate_mipmap` + `LINEAR_MIPMAP_LINEAR`, rebuilt, re-shot: it did **not**
+  move the grazing read (still "rectangular slabs" — the read is the block grid,
+  not texel aliasing) and it **blurred** the look-down view (the shader's `fract`
+  tiling makes the UV derivative large, so a mip chain samples a level or two too
+  low: high-frequency energy 1.77 → 1.69, vision "noticeably blurry … loss of
+  fine texture"). Reverted; the finding is recorded at the upload site so the
+  experiment is not re-run. **Rejected also:** reducing the variant spread (D98 +
+  the focus deprioritise painter re-tuning) and UV scaling (the mechanism that
+  would thin the slab read, but a mesher+shader change contradicting D95 — named
+  in D111 as the mechanism if it is ever pursued, not this unit).
+
+- **Verified.** `cargo test --workspace` **491 passed, 0 failed, 2 ignored**
+  (unchanged — the landed change is a comment); `cargo clippy --workspace
+  --all-targets -- -D warnings` clean; `cargo fmt --check` clean; both closeup
+  shots ran against a fresh server + `build-wasm.sh` client with telemetry
+  `error: 0`. **Not verified:** a human playtest (Kyle's); the reads are the
+  MiniMax vision API's, and full-frame reads are known to over-read tiles.
+
+- **What was deliberately not done.** No mipmaps (measured above). No variant-
+  spread change, no UV scaling, no wear-field change — the unit's finding is that
+  there is no in-scope defect to fix. The untracked
+  `docs/proofs/closeup-hotel-front-shelf.png` is still the previous session's
+  crop read, left uncommitted (eighth entry now).
+
+- **Art state.** `asset-gen check` untouched (no texture change this unit — the
+  atlas is byte-reproducible and unchanged). Rules 1–4 and W1–W3 hold. Rule 5's
+  facade pieces are closed (D107–D110); its remaining pieces are the "boards sag
+  / paint peels" grammar that is only partly geometry (D87) and the **weathering
+  of the town's props at close range, unmeasured**. The northend road note (D101)
+  is now **closed** (D111). The D106 sun call remains Kyle's — do not move the
+  sun without his answer.
+
+- **The ONE next task.** The last unmeasured rule-5 piece: **the weathering of
+  the town's props at close range** (barrels, crates, the wagon, the hitching
+  rails, the corral — measured up close, as D108–D110 measured the facades,
+  before choosing any mechanism; if the close read finds them already worn, say
+  so plainly and close the piece instead of inventing a fix). Carry forward,
+  still open: the D106 sun call is Kyle's; the street distance-patchwork (a)/(c)
+  call is Kyle's; the "boards sag / paint peels" geometry grammar (D87) is
+  partly open. If weathering is judged done, the next big decided unit is the
+  **cast** (D85: treatment C on rig B — build the townsman, riders and drifters
+  from `tools/props/character-prototype.py`).
+
 ## 2026-12-09 — The merge rule, said once and plainly: **if a PR's CI is
 green, the agent merges it. No approval review is required in this repo.**
 
