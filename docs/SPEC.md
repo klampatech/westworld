@@ -1362,14 +1362,14 @@ What is true today: the town builds door **openings**, not doors.
 wall, and the builder lays the jambs, the head and the doorstep outside it, so
 every building in town has a hole you can walk through and nothing that fills
 it. There is no door block, no door entity and no hinged body anywhere in the
-game: the only bodies the simulation owns are the player and the horse, and
-the physics crate (`rapier3d`, D12) is used by the player alone. So this is a
-new mechanism, and the mechanism is **Layer 1** by the boundary rule — a
-hinged door would feel at home in any generic survival game, so it is built
-once and stays generic. What makes it western is the **instance**: the
-saloon's *double doors*, two leaves hanging on two jambs, swinging **both
-ways**, because a saloon door hangs on a pin and was never meant to swing one
-way only.
+game: the only rigid body the physics owns is the **player's** (`rapier3d`,
+D12), the horse is a model with a height, and the animals are server-owned
+entities. So this is a new mechanism, and the mechanism is **Layer 1** by the
+boundary rule — a hinged door would feel at home in any generic survival
+game, so it is built once and stays generic. What makes it western is the
+**instance**: the saloon's *double doors*, two leaves hanging on two jambs,
+swinging **both ways**, because a saloon door hangs on a pin and was never
+meant to swing one way only.
 
 The rules, plainly:
 

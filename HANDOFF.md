@@ -25,9 +25,10 @@ that flows (D112–D114).
   **openings**, not doors — `TownPlan::door_cells` returns the empty cells of
   the opening, and the builder lays the jambs, the head and the doorstep, and
   nothing that fills the hole. There is no door block, no door entity and no
-  hinged body: the only bodies the simulation owns are the player and the
-  horse, and `rapier3d` (D12) is used by the player alone. `glass` is block
-  18 — solid, **not opaque**, so it already culls its neighbours' faces and
+  hinged body: the only rigid body the physics owns is the player's
+  (`rapier3d`, D12) — the horse is a model with a height and the animals are
+  server-owned entities. `glass` is block 18 — solid, **not opaque**, so it
+  already culls its neighbours' faces and
   lets the sun through (D102) — but `render/mod.rs` computes an opaque RGB
   per fragment and the WebGL2 path does no blending, so the pane is drawn
   opaque and the atlas's `paint_glass` (dust bands, a diagonal glint, grime
