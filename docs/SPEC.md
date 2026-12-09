@@ -1341,6 +1341,57 @@ This spec is ready to be built when:
 
 Each decision is atomic: when, what, why, and what was rejected.
 
+**D107 — 2026-12-09 — The plank facades now wear coherent sun-bleach zones,
+stamped from the world's seed, because the tile's own fade and the per-block
+variant hash both fail at street distance. Rule 5's gap was measured, not
+guessed: a close read of a hotel front put its weathering at 6/10 but called
+the surface "clean and stylized," and the full-frame reads put the town at
+3/10 — the tile-level fade is a 32 px feature and does not survive the walk
+down the street, and the position hash that picks the tile variants is
+per-block speckle, the same mechanism that made the road read as a patchwork
+(D98) makes a wall read as confetti, not as weather. What reads at street
+distance is a **zone**: a patch of wall, blocks across, where the sun has
+bleached the wood pale. So the bleach is stamped the way D98 stamped the road
+— grown from its own neighbours, coherent by construction, from the world's
+seed. The pass (`sun_faded_facades`, in the weathering grammar D87
+established) swaps seeded coherent patches of the plank wall ring and the
+parapet's front column to `bleached_wood`: one to two zones per facade, each
+sized to the facade it lands on (together about half the wall, split between
+them), so a small office does not wear the hotel's patches and the hotel does
+not wear speckle. The zones are read off the *effective* blocks — last
+placement wins, the way the mesher reads them — so a zone walks around
+windows and doorways instead of through them; the candidates are sorted so
+the same seed weathers the same way on every run (D87's contract); and zones
+thinner than three cells are dropped, so every bleached cell stands in a
+patch. The scale was measured at both ends and the middle. A zone of a few
+cells reads as texture noise up close and vanishes at street distance — the
+pixel diff of the street frame against `main` showed no change at all. The
+whole wall bleached reads as a rebuilt facade. One to two large zones covering
+~28–38% of the plank walls is the band that reads from both the doorstep and
+across the street, and the A/B of the street frame confirms it: the bleach is
+visible at street distance, reads as coherent broad sun-bleaching rather than
+confetti, and is an improvement — "convincingly adds age, sun bleaching, and
+variation... not obviously artifactual." The closeup reads 6/10, "broad
+coherent weathered patches... sun-bleached wood." The block count is
+unchanged — the bleach is a material swap, the ruts' own mechanism (D98) —
+the detail count is untouched, and the atlas is untouched (guardrail 1: the
+bleach is `bleached_wood`, a material the atlas already carries, not a new
+tile; `asset-gen check` stays 136/0 and the atlas diffs clean).
+
+Rejected: bleaching the floor or the counters — the bleach is what the street
+sees, not the room under it, so the floor stays plank; per-cell or many small
+zones — they read as speckle and confetti, the patchwork read D98 removed;
+a new "weathered" tile or any atlas change — the atlas is byte-reproducible
+and CI-diffed, and the bleach uses the `bleached_wood` material the atlas
+already carries; bleaching the adobe or stone walls — adobe is plaster and
+stone is stone, and the bleach is sun on *wood* (those buildings wear their
+own weathering: D87's geometry and the tile's own mottling); turning a whole
+plank building to `bleached_wood` — that is the livery and undertaker's look,
+a building built pale, while the plank buildings are wood that is *weathering*;
+and softening to a subtler share — the A/B read called the current share
+"somewhat strong" but "not obviously artifactual," and softening risks the
+zones vanishing at distance again, the very failure the small zones had.
+
 **D106 — 2026-12-09 — The street's shadow depth is the hour, not a missing
 population: the mesher's sun probe converges. D105 left the street reading
 5.5% shadow ratio against the concept's 9.2% and named the question — is the
