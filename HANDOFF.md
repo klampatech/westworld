@@ -3,6 +3,62 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+## 2026-12-09 — Three features added to the plan, and nothing built: the
+swinging saloon door with its squeak, the translucent frosted pane, and water
+that flows (D112–D114).
+
+- **What landed.** A **spec-only** change from a second session — the plan and
+  nowhere else. `docs/SPEC.md` gains three decisions: **D112** (the swinging
+  door — a server-owned hinged body, pushed by the body that walks through
+  it, spring-returned, with a *synthesized* squeak whose level and pitch
+  track the leaf's angular speed; the saloon's double doors are the western
+  instance of a Layer 1 mechanism), **D113** (the frosted pane is translucent
+  — the renderer carries an alpha, only the `glass` material carries one, the
+  alpha belongs to the material so the mesher's merge key is untouched), and
+  **D114** (water is a level-carrying fluid the server ticks — source, flow,
+  spread, dry; the source is the groundwater table and the well). The Layer 1
+  table in § 2 gains three rows, Phase 1 in § 8 records the three as
+  **planned and unbuilt**, and `docs/WESTERN-LAYER.md` § 3.7 gains the
+  saloon's doors.
+
+- **What is true today, read from the code.** The town builds door
+  **openings**, not doors — `TownPlan::door_cells` returns the empty cells of
+  the opening, and the builder lays the jambs, the head and the doorstep, and
+  nothing that fills the hole. There is no door block, no door entity and no
+  hinged body: the only bodies the simulation owns are the player and the
+  horse, and `rapier3d` (D12) is used by the player alone. `glass` is block
+  18 — solid, **not opaque**, so it already culls its neighbours' faces and
+  lets the sun through (D102) — but `render/mod.rs` computes an opaque RGB
+  per fragment and the WebGL2 path does no blending, so the pane is drawn
+  opaque and the atlas's `paint_glass` (dust bands, a diagonal glint, grime
+  at the bottom) is a picture of a window nobody can see through. `water` is
+  block 15: not solid, and **static** — no level, no flow, no fluid state
+  anywhere in the simulation; the server's drink is a voxel lookup for water
+  "in reach", and the climate model has rain with no cistern to put it in.
+
+- **What was NOT verified, and what was deliberately not done.** No code was
+  written, no build was run, no browser proof was executed — this change is
+  the plan, and the three units are unbuilt by definition. The facts above
+  were read out of the source (`blocks.rs`, `town.rs`, `mesh.rs`,
+  `render/mod.rs`, `main.rs`, `tools/asset-gen/src/sound.rs`), not measured
+  in a running game. No material, no tile and no atlas change: D113 reuses
+  the existing `glass` material. **D111 was left free** for the concurrent
+  build agent, whose D110 is still in flight on PR #43 — the numbers here are
+  D112, D113 and D114.
+
+- **Where this branch sits.** Cut from `feat/d110-joinery-wear` (PR #43),
+  because this change is additive to the decisions log and the log is where
+  every branch collides. It carries D110's commits until #43 merges, then
+  GitHub shrinks it to just the spec change. **This is a stacked PR: its base
+  is `feat/d110-joinery-wear`, not `main`.** The merges are Kyle's — the
+  agent does not merge its own PR.
+
+- **The ONE next task.** **Unchanged**, and it belongs to the build loop, not
+  to this change: **measure the northend road tiling note (D101)** — shoot the
+  northend camera close, vision-read it against the rulebook, and only then
+  choose a mechanism. The entry below names it in full. Nothing in this
+  spec change alters it.
+
 ## 2026-12-09 — The joinery now wears frame by frame (D110): rule 5's last
 facade piece is closed. The window and door frames — the facade's last
 uniformly clean surface — now step to the stone the base course already wears,

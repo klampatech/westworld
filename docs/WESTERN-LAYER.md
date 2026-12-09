@@ -278,7 +278,9 @@ something to argue about.
 
 - **The saloon** — poker, drinks, a room to rent, a board in the back, and
   a fight that breaks out. The social centre of every western town, and it
-  has **no spec line** today.
+  has **no spec line** today. Its **double doors** swing both ways on a pin
+  and squeak (**D112**) — the western's instance of a Layer 1 mechanism, and
+  the town's one piece that moves when you walk through it.
 - **Strangers on the road** — RDR2's best content is a person with a
   problem. In voxels: a traveller whose problem is solvable with the
   systems that already exist.
