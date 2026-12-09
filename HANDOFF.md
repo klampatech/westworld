@@ -3,6 +3,86 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+## 2026-12-09 — The town's props are weathered at close range — measured, and
+rule 5's last prop piece closes with no fix (D115): every sun-side read says
+hand-painted and worn; the two "flat" reads were shadow-side confounds, and
+the sun-side rule is now in the script.
+
+- **Landed as a measurement unit** on branch `feat/d115-props-weathering`, cut
+  from `main` after #41–#46 all merged. **D115** is the number (the log ends at
+  D114; no in-flight branch claims D115 or beyond — checked every remote
+  branch's `docs/SPEC.md`). The landed change is `tools/proofs/props-closeups.sh`
+  (the eight shots, reproducible), the eight closeups, and the spec/handoff —
+  **no behaviour change, no atlas change**. Per the standing merge rule (PR
+  #45), the merge is the agent's once CI is green; no approval is fabricated.
+
+- **What the task was, and what the measurement found.** The D111 entry's ONE
+  next task: the last unmeasured rule-5 piece — the weathering of the town's
+  props at close range (barrels, crates, the wagon, the hitching rails), before
+  choosing any mechanism; close plainly if the reads find them already worn.
+  The corral was already measured under D87. Eight close-ups ran on fresh
+  servers (`--no-world`, `--clean`), and the reads (MiniMax vision) all say
+  **worn** on the lit side: the barrel "weathered, hand-painted look" with
+  uneven staves and stains; the crate "hand-painted weathered wood" with nail
+  heads and mottling; the cargo cluster "hand-painted or weathered game
+  assets"; the wagon (west face) "weathered and hand-painted-looking", the
+  three-quarter read "hand-painted and weathered rather than clean" with
+  "strongly purple/violet" shadows in frame (rule 4 holds at prop scale); the
+  hitching rail "mottled, dirty surfaces … faded and weathered".
+
+- **The confound, recorded so it is not re-made.** The first pass shot the
+  wagon from the south and the rail from the east, and both read "flat, clean
+  boxes" — those are the **shadow faces**. The sun is in the west (`mesh.rs`
+  `Sun` default `[-0.62, 0.42, 0.36]`), so a shadow-side read over-reports
+  flat: the light that carries the tile's detail is not there, and the colour
+  those faces do show is the violet rule 4 wants. Re-shot from the west, both
+  read weathered. The script now shoots **both faces** of each contested prop
+  and keeps the shadow side as the control. Same class of instrument error
+  D111 named for full-frame reads.
+
+- **Sub-findings, named and deliberately not fixed.** (1) The tin hoops read
+  as flat dark bands at hoop scale — the `rusty_tin` rust bleed does not
+  resolve on a 0.08-block band; D87 already adjudicated the mechanism (rust
+  stays at the material level), so this is legibility, not a missing fix. (2)
+  The wagon's running gear reads as "box-like supports" at 1–2 blocks; at
+  street distance D101 found the wagon — the box grammar's known trade (D36).
+
+- **Verified.** `tools/proofs/props-closeups.sh` ran end to end twice, 8/8
+  shots, telemetry clean; `cargo test --workspace` **491 passed, 0 failed, 2
+  ignored** (unchanged — no code touched); `cargo clippy --workspace
+  --all-targets -- -D warnings` clean; `cargo fmt --check` clean; `asset-gen
+  check` **146 checks, 0 failures**, atlas byte-reproducible and untouched.
+  **Not verified:** a human playtest (Kyle's); the reads are the MiniMax
+  vision API's.
+
+- **What was deliberately not done.** No fix — the reads found the props worn,
+  and the task said to close the piece plainly instead of inventing one. No
+  tile change, no sun move (D106's call is Kyle's), no street-patchwork change
+  (the (a)/(c) call is Kyle's). The untracked
+  `docs/proofs/closeup-hotel-front-shelf.png` is still the previous session's
+  crop read, left uncommitted (ninth entry now).
+
+- **Art state.** `asset-gen check` **146/0**, atlas unchanged (no tile touched
+  this unit). Rules 1–4 and W1–W3 hold. Rule 5: facades closed (D107–D110),
+  geometry (D87), **props closed (D115)**; the one remaining named piece is the
+  "boards sag / paint peels" grammar, carried "only partly open" since D108
+  without decomposition. The D106 sun call remains Kyle's — do not move the
+  sun without his answer.
+
+- **The ONE next task.** Measure the **"boards sag / paint peels" grammar** —
+  the last carried rule-5 piece, unmeasured since it was named at D108, the
+  pattern D111 called out ("carried unmeasured for six entries") and closed by
+  measuring. Decompose first: D87's heaved boards are the sag geometry and
+  D107's plank fades are the paint fade, so say what specifically remains;
+  then shoot the boardwalk boards and the facade planks at the distance those
+  two claim to work at (close range, sun-side, as D108–D110 and D115 measured),
+  read for sag and peel, and if the reads find the grammar present, say so
+  plainly and close it instead of inventing a fix. Carry forward, still open:
+  the D106 sun call (Kyle's); the street distance-patchwork (a)/(c) call
+  (Kyle's); the player face (a later question, per D85/D90); the D115 sub-
+  findings (hoop rust legibility at prop scale, wheel boxiness at extreme
+  close range).
+
 ## 2026-12-09 — The northend road's "tiling" is measured, and it is the one-metre
 block grid at a grazing angle, not a texture defect (D111): the note is closed,
 and the one rendering lever (a mip chain) is measured and rejected so it is not
