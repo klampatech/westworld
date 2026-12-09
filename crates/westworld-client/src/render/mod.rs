@@ -254,6 +254,13 @@ pub fn haze_amount(distance: f32, start: f32, end: f32) -> f32 {
 /// corner at the shade itself, so a shadow is never black.
 pub const SHADE_MIX: f32 = 0.6;
 
+/// How much of the shade a fragment with **no light at all** still carries
+/// (D118). A shadow is a colour, not the absence of one — but the share is
+/// small, because a shadow's colour is the light that FILLS it, and where
+/// no light reaches there is almost none of it. The GLSL in
+/// `render/webgl2.rs` must carry the same number.
+pub const SHADE_FLOOR: f32 = 0.10;
+
 /// How warm the warm dark is (D93): the share of the sun's colour a face
 /// turned away from the sun reads at full light. Reading 09's own dark
 /// warm pixels measure a median of (82,31,24) — deep reddish-brown — and
@@ -311,7 +318,12 @@ pub fn shade(
     palette: &Palette,
 ) -> [f32; 3] {
     let sky = sky_at(sun_dot, elev, palette);
-    let ambient = 0.35 + 0.65 * ambient.clamp(0.0, 1.0);
+    // **D118 — the violet carry is weighed by the light that FILLS the
+    // shadow.** `reaches` is how much light actually arrives at this
+    // fragment: the corner's own ambient occlusion times the sky light. It
+    // is kept raw because the cast shadow's colour is weighed by it below.
+    let reaches = ambient.clamp(0.0, 1.0);
+    let ambient = 0.35 + 0.65 * reaches;
     let sun = sun.clamp(0.0, 1.0);
     let shadow = shadow.clamp(0.0, 1.0);
     let turned = turned.clamp(0.0, 1.0);
@@ -335,9 +347,20 @@ pub fn shade(
         // D66: the cast shadow's own colour, weighed by the shadow alone —
         // a shadow is a colour, not an absence, and never black. A turned-
         // away face takes no carry (D93): its warm dark is the read.
-        let mix = SHADE_MIX * shadow;
+        // **D118: and weighed by the light that FILLS it.** A cast
+        // shadow's colour IS the sky light it stands in, so a shadow in the
+        // open keeps its plum (D66 unchanged) and an interior — where
+        // almost no sky light reaches — keeps its MATERIAL instead of
+        // going flat violet. Indoors, `shadow` is 1 and the sky light is
+        // near zero, so the old flat 60% carry crushed every interior floor
+        // and wall to one saturated purple field with the texture at 40%.
+        let mix = SHADE_MIX * shadow * reaches;
         let shaded = lit * (1.0 - mix) + palette.shade[i] * mix;
-        out[i] = shaded * (1.0 - haze) + sky[i] * haze;
+        // D118: a shadow is never void. A fragment with no light at all still
+        // carries the shade's own faint plum — the floor is the shade, not
+        // the absence of it.
+        let floored = shaded.max(palette.shade[i] * SHADE_FLOOR);
+        out[i] = floored * (1.0 - haze) + sky[i] * haze;
     }
     out
 }
@@ -546,16 +569,41 @@ mod tests {
     #[test]
     fn a_shadow_is_never_black_even_on_a_black_texture() {
         let p = Palette::default();
-        // The floor of the darkest corner is SHADE_MIX of the shade itself,
-        // whatever the texture: a shadow is a colour, not the absence of one.
+        // D118 changed the floor: the cast shadow's colour is the light that
+        // FILLS it, so a fragment with no light at all carries only
+        // SHADE_FLOOR of the shade — but it carries it, so a shadow is a
+        // colour and never the absence of one.
         let c = shade([0.0, 0.0, 0.0], 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, &p);
         for i in 0..3 {
             assert!(
-                (c[i] - p.shade[i] * SHADE_MIX).abs() < 1e-6,
-                "the shadow floor is not the shade times the mix: {c:?}"
+                (c[i] - p.shade[i] * SHADE_FLOOR).abs() < 1e-6,
+                "the shadow floor is not the shade times the floor: {c:?}"
             );
             assert!(c[i] > 0.0, "a shadow went black");
         }
+    }
+
+    #[test]
+    fn an_interior_keeps_its_material_and_a_street_shadow_keeps_its_plum() {
+        // D118: the violet carry is weighed by the light that FILLS the
+        // shadow. A cast shadow's colour IS the sky light it stands in, so a
+        // shadow in the open keeps its plum (D66 unchanged) and an interior
+        // — where the sky light is gone — keeps its MATERIAL instead of
+        // going flat violet. The old law carried both to the same flat
+        // purple field with the texture at 40%.
+        let p = Palette::default();
+        let wood = [0.45f32, 0.32, 0.22];
+        // In the open: the plum is still there.
+        let open = shade(wood, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, &p);
+        // Indoors: no sky light reaches, so the carry is gone and the wood
+        // keeps its own warm hue.
+        let inside = shade(wood, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, &p);
+        assert!(
+            inside[0] > inside[2],
+            "the interior has gone cool: {inside:?} vs the open {open:?}"
+        );
+        assert!(open[2] > open[1], "the open shadow lost its plum: {open:?}");
+        assert!(inside[0] > 0.0, "the interior went void: {inside:?}");
     }
 
     #[test]

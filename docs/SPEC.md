@@ -1350,6 +1350,84 @@ This spec is ready to be built when:
 
 Each decision is atomic: when, what, why, and what was rejected.
 
+**D118 — 2026-12-09 — A cast shadow's colour is the light that FILLS it, so
+the violet carry is weighed by the light that reaches the fragment: a
+shadow in the open keeps its plum, and an interior keeps its MATERIAL
+instead of going flat violet.**
+
+Kyle looked at the game and said two things about the look: *"there are
+issues with shadows from poles and various glitchy shadow shading things
+inside buildings"* and *"I don't see a TON of visual differences every time
+I check the game."* The second half of that is the harness's own doing —
+three consecutive units (D115, D116 and the one before) ended *"rule N
+closes with no fix"*, which is three units of the build's time for no
+visible change. This decision is the first unit that ends with something a
+human can see.
+
+**The defect, reproduced.** At 11:00 in the hotel: the floor is **one flat
+saturated violet field** and one wall is a flat violet slab, with a hard
+black seam where the stone base course meets the floor. The cause is exact
+and it is in the shader's law, not in the art:
+
+- `render/mod.rs::shade()` carried every shadowed fragment **60% toward the
+  flat shade violet** (`SHADE_MIX`), and `render/webgl2.rs` mirrors it.
+- Indoors, `shadow` is 1 (the sun is blocked) and the **sky light is low** —
+  the mesher's own channels measure the hotel's shadowed corners at an
+  ambient of **0.000–0.933**, and the deep interior's at **0**. So the
+  material's own light (`tex × shade × the ambient floor`) is nearly black
+  and the flat 60% violet is all that is left: the texture survives at 40%
+  and the room reads as one purple field.
+
+**The law now.** `mix = SHADE_MIX * shadow * reaches`, where `reaches` is how
+much light actually arrives at the fragment (the corner's ambient occlusion
+times the sky light). The reasoning is the physical one: **a cast shadow's
+colour IS the sky light it stands in**, so a shadow in the open keeps its
+plum (D66 unchanged) and a room, where almost no sky light reaches, keeps
+its material. The ambient floor is kept: `0.35 + 0.65 * reaches`.
+
+**The street does not move, and that is the point.** The mesher's own
+channels measure the **street**'s corners at an ambient of **0.933–1.000**
+in every case, shadowed or not — so the street's carry goes from 0.600 to
+0.560 and the plum it has measured since D103 is intact. Measured on the
+same cameras, the same hour and the same client harness, only the wasm
+different:
+
+| Frame | Pixels changed | Saturated-violet share |
+|---|---|---|
+| hotel interior | **343,367 (37.3%)** | **5.1% → 0.0%** |
+| town street | **8,691 (0.9%)** | unchanged |
+
+The interior's flat violet is gone and the plank lines, the wood grain and
+the stone base course read; the street is the street it was.
+
+**"A shadow is never void" is kept, at a smaller share.** D66 floored the
+darkest corner at `SHADE_MIX` of the shade. Under the new law a fragment
+with *no* light at all would carry nothing, so the floor becomes
+`SHADE_FLOOR` (0.10) of the shade — a faint plum, so a shadow is still a
+colour and never the absence of one. The test that pinned the old floor
+(`a_shadow_is_never_black_even_on_a_black_texture`) is updated to the new
+number, and a new one pins the law itself:
+`an_interior_keeps_its_material_and_a_street_shadow_keeps_its_plum`.
+
+**Rejected.** Raising the ambient floor so interiors are brighter — it lifts
+every dark corner in the game, and the interior's job is to be dim. Making
+the interior's light the sky's colour — it would change the street's plum,
+which is the concept's signature (D66/D92). A separate sky-light channel
+in the vertex layout so the carry is weighed by the sky light alone and not
+by the occlusion — it is a bigger change for a difference the street cannot
+show (the street's occlusion-darkened corners lose a little violet, which
+is *right*: a corner in shadow has less sky light reaching it). **What is
+still open, and is the next unit, not this one:** the teal windows (the sky
+gradient showing through the glass, too cold against the warm palette),
+the shadow **edge** stair-stepping on the 1 m grid, the blown-out sunlit
+road, and the facades still reading as a grid of identical 1 m panels.
+
+**Measured.** `cargo test --workspace` 496 passed, 0 failed, 2 ignored (was
+494, +1 the new law test and +1 the updated floor test); `cargo clippy
+--workspace --all-targets -- -D warnings` clean; `cargo fmt --check` clean;
+`cargo build --release` and the wasm release build clean. **Not verified:** a
+human playtest (Kyle's); the reads are the MiniMax vision API's.
+
 **D116 — 2026-12-09 — The "boards sag / paint peels" grammar is measured and
 it is present: the heaved board and the fallen sign read at arm's length, the
 sunlit facades read faded and worn at 6–7/10, no read asks for the peel — and
