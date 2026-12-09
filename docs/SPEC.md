@@ -1311,18 +1311,15 @@ Two, and neither blocks Phase 0:
    Phase 0 settles them by proof-of-concept rather than by preference. If
    neither survives its PoC, we write both from scratch — which is a budget
    fact for Phase 0, not a reason to decide it now.
-3. **How the player character is rendered.** Voxelised minifig, a non-voxel
-   rigged figure, or a stylised low-poly one? The concept renders say a
-   voxelised human reads as a minifig no matter what the prompt asks for, so
-   this needs a **prototype render of all three side by side**, not a
-   decision by argument. It is the last big "looks like Minecraft" leak.
-   **This is where Blender/MCP becomes necessary** (**D21**).
-4. **The sky itself.** The **fog is decided** (D28): the far country
-   washes toward the sky colour, in the shader, over a smooth ramp. What
-   is still open is the sky *behind* the world — the client has a flat
-   teal, and the art direction's renders have a gradient. A gradient
-   sky, a sun, and a horizon band are all candidates, and none of them
-   is blocked by anything else; they are simply not the next thing.
+3. **How the player character is rendered.** — **Settled.** D81 rendered
+   the three candidates side by side; D85 settled it on that evidence:
+   **C, the faceted low-poly figure, with B's rig** (Kyle's call). The
+   cast is built (D90, D91). The face is the one sub-question left, and
+   it is a later one. (Was: voxelised minifig, a non-voxel rigged figure,
+   or a stylised low-poly one? — D21's prototype render settled it.)
+4. **The sky itself.** — **Settled.** D67: the sky is a vertical gradient
+   with a warm horizon band and golden atmospheric perspective, not a
+   flat teal. (The fog was already decided, D28.)
 
 ---
 
