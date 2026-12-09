@@ -9,38 +9,65 @@ unit — every element of the target is in the fresh frames, and the ONE next
 task is the human playtest, Kyle's.
 
 - **Landed as a measurement/confirmation unit** on branch
-  `feat/d117-fullscene-confirm`, cut from `main` after #48. **D117** is the
-  number (the log ends at D116 on `main`; the only remote branch not contained
-  in `main` is the stale `feature/concept-art`, highest D9 — D117 was free).
-  The landed change is the re-shot proof frames, the spec/handoff — **no code
-  change, no atlas change** (guardrail 1 never exercised). Per the standing
-  merge rule (PR #45), the merge is the agent's once CI is green; no approval
-  is fabricated.
+  `feat/d117-fullscene-confirm`, cut from `main` after #48, and merged with
+  `origin/main` mid-unit after **PR #49 (D118)** landed (docs-only conflicts).
+  **D117** is the number (checked at claim time: the log ended at D116 on
+  `main`, and the only remote branch not contained in `main` was the stale
+  `feature/concept-art`, highest D9 — D117 was free). D118 merged
+  concurrently; D117 keeps its number — a merged number is never renumbered —
+  and its entry sits above D118's per the D111 precedent (newest record on
+  top). The landed change is the re-shot proof frames, the spec/handoff —
+  **no code change, no atlas change** (guardrail 1 never exercised). Per the
+  standing merge rule (PR #45), the merge is the agent's once CI is green; no
+  approval is fabricated.
+
+- **Why every frame was shot twice.** D118 (PR #49) is a client-side fix that
+  weighs the violet shadow-carry by the light reaching the fragment — it
+  changes the very element this unit confirms (shadow colour), so the
+  confirmation had to be measured against it, not assumed. The first pass shot
+  against the pre-D118 client and read the same grammar (approach shadows
+  #3B2450–#563064, street #31183E–#48204E); `origin/main` was then merged, the
+  wasm client rebuilt, and **every frame re-shot and re-read against the
+  post-D118 client** — the frames committed here are that second set. The
+  grammar held frame for frame (post-D118 hexes: approach #4A2858–#63336B,
+  street #4B315F–#67436F — still strongly violet, never black), agreeing with
+  D118's own measurement that the street moved 0.9% of pixels. One soft read
+  appeared and was resolved by magnification, not assumed: the foundation
+  frame's full-frame cap-rock read said "no distinct pale cap rock" where the
+  pre-D118 frame had read "pale cream cap" — a 2× crop of the middle-distance
+  and far-right plateau tops reads "a pale bone/cream-coloured cap layer …
+  contrasting with the warmer orange-tan banded cliff rock below" (one far
+  formation's cap "partly washed out by haze" — the haze doing its job).
+  D118 weights the *shadow* carry; the cap rock is lit surface — the full-
+  frame read was a distance-margin read, the D95 class, not a scene change.
 
 - **What the task was, and what the measurement found.** The D116 entry's ONE
   next task: a full-scene confirmation against reading 09 **from the live
   client's own render path** — the instrument the D116 turn's probes lacked —
   across the focus's cameras, each read against 09 with the same questions,
   and then confirm the 1:1 read or name the verified residual gap. Every frame
-  re-shot fresh from current `main` (server rebuilt — `main.rs` postdated the
-  binary after the #48 merge; wasm client current): `town.sh` all eight
-  frames, `foundation-mesa.png` on a fresh `--no-world` server (telemetry
-  `error: 0`), `climate.sh`'s five frames (proof green, "the sun heats the
-  body, the roof and the dust cool it, the storm dries it, and the control
-  stays cool in full sun", `console_errors: []`), and `render-terrain` for
-  the country. The reads (MiniMax vision, concept first, then every frame with
-  the identical question set): **every element of 09 is present.** Low warm
-  sun from the right; shadows "strongly violet/purple … #3B2450–#563064 …
-  very long" (approach), "#31183E–#48204E" (street) — never black; horizon
+  re-shot fresh from `main` (server rebuilt — `main.rs` postdated the binary
+  after the #48 merge), then re-shot again against the post-D118 client (the
+  bullet above): `town.sh` all eight frames, `foundation-mesa.png` on a fresh
+  `--no-world` server (telemetry `error: 0`), `climate.sh`'s five frames
+  (proof green, "the sun heats the body, the roof and the dust cool it, the
+  storm dries it, and the control stays cool in full sun", `console_errors:
+  []`), and `render-terrain` for the country. The reads (MiniMax vision,
+  concept first, then every frame with the identical question set): **every
+  element of 09 is present.** Low warm sun from the right; shadows "strongly
+  tinted violet/purple … #4A2858–#63336B" (approach, post-D118), "#4B315F–
+  #67436F" (street, post-D118) — never black; horizon
   "decidedly warm gold, not cold blue" under a teal/green-cyan zenith; the
   far end of the street "dissolv[ing] into a golden-orange haze" at the
-  vanishing point; the foundation frame carries strata ("alternating darker
-  and lighter layers"), **pale cream cap rock** on the distant mesas, and a
-  scale hierarchy that includes a mounted rider and horses; `render-terrain`
+  vanishing point; the foundation frame carries strata ("clear horizontal
+  strata banding"), the pale cap rock (full-frame read soft, 2× crop confirms
+  the bone/cream cap layer), and a scale hierarchy that includes small human
+  figures and a horse in the midground; `render-terrain`
   reads canyon red #A94D2B, pronounced strata, pale unbanded bone cap, violet
-  shadows, no stray green. The negative control holds: `town-street-no-town`
-  reads as empty country. **The 1:1 read holds; the graphics focus is
-  complete.**
+  shadows, no stray green. The negative control, re-shot and re-read on the
+  post-D118 client: "Empty country — there are no visible buildings, porches,
+  signs, water towers, or telegraph poles" — the D38 control still holds. **
+  The 1:1 read holds on both passes; the graphics focus is complete.**
 
 - **The soft reads, recorded so they are not re-chased.** (1) The strata's
   *tilt* reads "mostly flat-lying" at proof distance — the recorded instrument
@@ -55,13 +82,16 @@ task is the human playtest, Kyle's.
   cleanly. (4) The night frame reads an olive sky with no stars or moon —
   outside reading 09's daylight scope; recorded, not chased.
 
-- **Verified.** `cargo test --workspace` **494 passed, 0 failed, 2 ignored**
-  (unchanged — no code touched); `cargo clippy --workspace --all-targets -- -
-  D warnings` clean; `cargo fmt --check` clean; `asset-gen check` **146
-  checks, 0 failures**, atlas untouched; `town.sh` 8/8 frames, no shot failed;
-  `climate.sh` green; foundation shot telemetry `error: 0`; `render-terrain`
-  writes with green 0.000%. **Not verified:** a human playtest (Kyle's — the
-  next task); the reads are the MiniMax vision API's.
+- **Verified** (all against the merged tree, post-D118). `cargo test
+  --workspace` **495 passed, 0 failed, 2 ignored** (494 before the merge, +1
+  D118's new law test; this unit touches no code of its own); `cargo clippy
+  --workspace --all-targets -- -D warnings` clean; `cargo fmt --check` clean;
+  `asset-gen check` **146 checks, 0 failures**, atlas untouched; `town.sh`
+  8/8 frames, no shot failed — run twice, once pre-D118 and once post;
+  `climate.sh` green on the post-D118 client; foundation shot telemetry
+  `error: 0`; `render-terrain` writes with green 0.000%. **Not verified:** a
+  human playtest (Kyle's — the next task); the reads are the MiniMax vision
+  API's.
 
 - **What was deliberately not done.** No fix — the confirmation surfaced no
   verified residual gap, and the task said to name a fix unit only if it did.
@@ -71,11 +101,10 @@ task is the human playtest, Kyle's.
   script change for a unit of its own, if ever). No painter re-tuning (check
   is 146/0). The untracked `docs/proofs/closeup-hotel-front-shelf.png` is
   still the previous session's crop read, left uncommitted (eleventh entry
-  now). Every re-shot frame differs from the committed one, `town-approach.png`
-  included (622,816 → 623,660 bytes) — the shot pipeline is not byte-
-  reproducible across sessions (entity placement and the in-frame clock are
-  time-dependent); the cause was not isolated, and the new frame was read and
-  carries the same grammar.
+  now). Every frame in the commit is from the second (post-D118) pass; each
+  shot differs from the last session's committed frame (entity placement and
+  the in-frame clock are time-dependent) — the cause was not isolated, and
+  each new frame was read and carries the same grammar.
 
 - **Art state.** `asset-gen check` **146/0**, atlas byte-reproducible and
   untouched. Rules 1–4 and W1–W3 hold per the standing reads **and** per this
@@ -97,6 +126,7 @@ task is the human playtest, Kyle's.
   extreme close range — recorded, deliberately unfixed). If a session is
   re-prompted with no human answer on any of those, say so plainly rather than
   inventing work: the focus is closed, and the build is waiting on a person.
+
 ## 2026-12-09 — The interior stops being one flat violet field (D118): a
 cast shadow's colour is the light that FILLS it, so the violet carry is
 weighed by the light that reaches the fragment. The street does not move

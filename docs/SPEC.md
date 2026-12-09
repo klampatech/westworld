@@ -1365,14 +1365,17 @@ shadow colour, horizon temperature, banding, scale hierarchy), and then
 either confirm the 1:1 read holds — in which case the graphics focus is
 complete — or name the verified residual gap it surfaces as the fix unit.
 
-**What was measured.** Every frame re-shot fresh from current `main` (PR #48
-merged; the server binary rebuilt because `main.rs` postdated it, the wasm
-client already current): `town.sh` all eight frames (approach / street /
-northend / spawn, each with and without the town), `foundation-mesa.png`
-against a fresh `--no-world` server, `climate.sh`'s five frames, and
-`render-terrain` for the country. The reads are the MiniMax vision API's, the
-same instrument D107–D116 used, on the concept first and then on every frame
-with the identical question set.
+**What was measured.** Every frame re-shot fresh from `main` (PR #48 merged;
+the server binary rebuilt because `main.rs` postdated it), and then — after
+PR #49 (D118) merged mid-unit — re-shot **again** against the post-D118
+client, because D118 changes the very element this unit confirms (see below).
+The frames committed with this entry are the second set: `town.sh` all eight
+frames (approach / street / northend / spawn, each with and without the
+town), `foundation-mesa.png` against a fresh `--no-world` server (telemetry
+`error: 0`), `climate.sh`'s five frames (proof green, `console_errors: []`),
+and `render-terrain` for the country. The reads are the MiniMax vision API's,
+the same instrument D107–D116 used, on the concept first and then on every
+frame with the identical question set.
 
 **The concept baseline (reading 09).** Burnt-orange rock (#B95F3B), pale
 warm-sand road, sky from golden cream at a low upper-right sun through peach
@@ -1384,25 +1387,30 @@ central background; stylised hand-painted construction.
 **What the frames read.** All eight questions land on the concept in every
 frame that carries the element:
 
-- **town-approach**: light "very low, near the horizon on the right", shadows
-  "strongly violet/purple, approximately #3B2450 to #563064 … very long",
-  horizon "decidedly warm gold, not cold blue", sky teal-to-gold, distance
-  "dissolve[s] into a golden-orange haze" at the vanishing point, stylised —
-  the concept's own lighting grammar, frame for frame.
-- **town-street**: low right sun, "strongly tinted violet/purple … roughly
-  #31183E to #48204E … very long", gold horizon, green-cyan zenith, haze
-  strongest "in the centre of the road" where the tower and far structures
-  fade — the street dissolving into warm gold exactly as 09's does.
-- **town-northend**: same grammar — violet shadows, gold horizon, teal
-  overhead, haze swallowing the middle distance, "warm orange rock-textured
-  buildings".
+- **town-approach**: light "low and from the front-right … a strong golden
+  sunset backlight", shadows "not neutral black or grey: … strongly tinted
+  violet/purple, approximately #4A2858 to #63336B … several metres" long,
+  horizon warm gold against a teal-green upper sky (#85B99B), distance
+  "fade[s] and dissolve[s] into the golden horizon colour", human-sized
+  figures in frame, stylised — the concept's own lighting grammar, frame for
+  frame.
+- **town-street**: "light … low on the right/front-right … a warm, near-sunset
+  height", shadows "distinctly violet/purple rather than black or neutral
+  grey, roughly #4B315F–#67436F", warm gold horizon under a turquoise/teal
+  zenith, haze strong — "the street's far end visibly dissolve[s] into the
+  golden horizon colour" — exactly as 09's does.
+- **town-northend**: same grammar in the first pass — violet shadows, gold
+  horizon, teal overhead, haze swallowing the middle distance, "warm orange
+  rock-textured buildings".
 - **foundation-mesa** (the country frame, where the rock carries the read):
-  strata present — "alternating darker and lighter layers" — **pale cream cap
-  rock** on the distant flat-topped formations, violet long shadows, teal-to-
-  gold sky, haze "nearly merg[ing] the distant terrain into the sky", and a
-  scale hierarchy that includes a **mounted rider and horses** between the
-  mesas. This is the frame that carries W2 and W3 into the live render, and
-  it carries both.
+  strata present — "clear horizontal strata banding" — long shadows with "a
+  noticeable violet/purple tint", warm gold horizon, "pale green-blue
+  overhead into yellow-orange near the horizon", strong haze, and a scale
+  hierarchy that includes "several small human figures and at least one horse"
+  in the midground. The full-frame cap-rock read came out soft on the
+  post-D118 frame ("no distinct pale cap rock"); the magnified crop resolves
+  it — see below. This is the frame that carries W2 and W3 into the live
+  render, and it carries both.
 - **climate-noon-shaded**: banding and pale caps present, violet shadows,
   gold horizon, teal zenith, haze toward the horizon — the daylight scene
   holds the same grammar at midday.
@@ -1412,9 +1420,34 @@ frame that carries the element:
   canyon red #A94D2B, "pronounced horizontal, blocky strata", **pale bone
   cap** "relatively fine-grained and visually unbanded", violet shadows,
   no stray green — W1–W3 all present in the instrument.
-- **the control**: `town-street-no-town` reads as empty country with no town
-  architecture — the D38 negative control still holds, so the town frames are
-  pictures of the town.
+- **the control**: `town-street-no-town`, re-shot and re-read on the
+  post-D118 client: "Empty country — there are no visible buildings, porches,
+  signs, water towers, or telegraph poles" — the D38 negative control still
+  holds, so the town frames are pictures of the town.
+
+**The concurrent landing, and why every frame was shot twice.** After the
+first re-shoot, PR #49 (**D118**) merged into `main` mid-unit: a client-side
+fix that weighs the violet shadow-carry by the light that reaches the
+fragment — a shadow in the open keeps D66's plum, an interior keeps its
+material. D118 changes the very element this unit confirms (shadow colour),
+so the confirmation had to be measured against it, not assumed: `origin/main`
+was merged (docs-only conflicts; this entry is placed above D118 per the D111
+precedent — the newest record on top, numbers not renumbered), the wasm
+client rebuilt, and every frame re-shot and re-read against the post-D118
+client. The grammar held frame for frame — the hexes above are the
+post-D118 reads, and D118's own measurement (the street moved 0.9% of pixels)
+agrees with the reads: the plum is still there. One soft read appeared and
+was resolved by magnification, not assumed: the foundation frame's full-frame
+cap-rock read said "no distinct pale cap rock" where the pre-D118 frame had
+read "pale cream cap" — a 2× crop of the middle-distance and far-right
+plateau tops reads "a pale bone/cream-coloured cap layer … contrasting with
+the warmer orange-tan banded cliff rock below" (one far formation's cap is
+"partly washed out by haze", which is the haze doing its job). D118 weights
+the *shadow* carry; the cap rock is lit surface — the full-frame read was a
+distance-margin read, the same class as D95's strata read, not a scene
+change. The pre-D118 first pass had already read the same grammar on the same
+cameras (shadows #3B2450–#563064 on the approach, #31183E–#48204E on the
+street), so the two passes agree: D118 did not move the read.
 
 **The soft reads, and why none is a gap.** (1) The strata's **tilt** reads
 "mostly flat-lying" at proof distance in the foundation frame, the terrain
@@ -1442,9 +1475,11 @@ instrument cannot resolve it there); chasing the night sky (outside 09);
 adding `--clean` to `climate.py` inside a confirmation unit (a proof-script
 change that belongs to a unit of its own, if ever); re-tuning any painter
 (`asset-gen check` is 146/0 and the atlas is untouched — guardrail 1 never
-exercised); and a D-number collision (checked: the log ends at D116 on
-`main`, and the only remote branch not contained in `main` is the stale
-`feature/concept-art`, whose highest is D9 — D117 was free).
+exercised); and a D-number collision (checked at claim time: the log ended at D116 on
+`main`, and the only remote branch not contained in `main` was the stale
+`feature/concept-art`, whose highest was D9 — D117 was free. D118 merged
+concurrently mid-unit (PR #49); D117 keeps its number — a merged number is
+never renumbered — and this entry sits above it per the D111 precedent).
 
 **What it closes.** The graphics focus. The gap list's agent-owned pieces are
 all closed and measured: lighting and shadows (rule 4 — violet, long, one
