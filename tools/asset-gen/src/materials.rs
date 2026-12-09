@@ -102,8 +102,8 @@ pub struct Material {
     pub note: &'static str,
 }
 
-/// The palette. Twenty-eight materials, four variants each — 112 tiles.
-pub const MATERIALS: [Material; 28] = [
+/// The palette. Twenty-nine materials, four variants each — 116 tiles.
+pub const MATERIALS: [Material; 29] = [
     Material {
         name: "sandstone_red",
         hex: 0xb5502b,
@@ -304,6 +304,13 @@ pub const MATERIALS: [Material; 28] = [
         kind: Kind::Adobe,
         allows_green: false,
         note: "plaster the sun has chalked pale — the adobe facades' own weather (D108), the adobe painter's own cracks and straw showing through the fade; the step from adobe is deliberately wide (luminance 149 -> 189) because the street-distance read is the bar D107 set, and adobe starts light so the whole step is this far",
+    },
+    Material {
+        name: "weathered_stone",
+        hex: 0x4a362b,
+        kind: Kind::Rock,
+        allows_green: false,
+        note: "the base course the water and the years have stained — iron-run brown, darker and warmer than dark_stone (D109); stone wears by chip and stain, not fade, so the step is DOWN (luminance 77 -> 57), as far as a dark stone goes before the stain reads as a hole; the rock painter's own cracks and runs carry the chip read",
     },
 ];
 
@@ -745,8 +752,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn there_are_twenty_eight_materials() {
-        assert_eq!(MATERIALS.len(), 28);
+    fn there_are_twenty_nine_materials() {
+        assert_eq!(MATERIALS.len(), 29);
     }
 
     #[test]

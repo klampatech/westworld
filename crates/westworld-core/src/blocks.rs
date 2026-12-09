@@ -122,6 +122,14 @@ pub fn block_table() -> Vec<BlockDef> {
             true,
             Sound::Dirt
         ),
+        block!(
+            23,
+            "weathered_stone",
+            "weathered_stone",
+            true,
+            true,
+            Sound::Stone
+        ),
     ]
 }
 

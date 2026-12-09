@@ -3054,10 +3054,11 @@ mod tests {
                 }
                 adobe_facades += 1;
                 let ground = TOWN_GROUND + 1;
-                // A stone base course stays stone: the chalk is what the sun
-                // does to the pale plaster, and the base is neither. The one
-                // exception the builder itself makes is the doorway, which
-                // opens through the base course — air, never chalk.
+                // The chalk is what the sun does to the pale plaster, and
+                // the base is neither — the base wears its own weather (D109
+                // stains it, D108 does not chalk it), so the base course is
+                // stone, its stain, or the doorway's air, never chalk.
+                let stained = block_id("weathered_stone");
                 if b.base == stone {
                     for z in b.z0..=b.z1 {
                         for x in b.x0()..=b.x1() {
@@ -3067,7 +3068,7 @@ mod tests {
                             }
                             let at = map.get(&(x, ground, z)).copied().unwrap_or(0);
                             assert!(
-                                at == stone || at == 0,
+                                at == stone || at == stained || at == 0,
                                 "seed {seed}: {}'s base course at {x},{z} wears {at}",
                                 b.name
                             );
@@ -3157,6 +3158,109 @@ mod tests {
                 adobe_facades, 4,
                 "seed {seed}: the town's adobe facades changed"
             );
+        }
+    }
+
+    #[test]
+    fn the_stone_bases_wear_stain_zones_not_speckle() {
+        // D109: rule 5 on the base course. A dark-stone base carries coherent
+        // water-stain zones — patches blocks across the course, grown from
+        // their own neighbours — and nothing else moves: the walls above stay
+        // their own material, the joinery stays dark stone, and no stained
+        // cell stands alone (speckle is the patchwork read, D98).
+        let stone = block_id("dark_stone");
+        let stained = block_id("weathered_stone");
+        let plank = block_id("plank");
+        for seed in 0..=24u64 {
+            let plan = Town::new(seed).plan().clone();
+            let map = block_map(&plan);
+            let ground = TOWN_GROUND + 1;
+            let mut stone_bases = 0;
+            for b in &plan.buildings {
+                if b.base != stone {
+                    continue;
+                }
+                stone_bases += 1;
+                let mut course = 0u32;
+                let mut worn = 0u32;
+                let mut worn_cells: Vec<(i32, i32, i32)> = Vec::new();
+                for z in b.z0..=b.z1 {
+                    for x in b.x0()..=b.x1() {
+                        let ring = x == b.x0() || x == b.x1() || z == b.z0 || z == b.z1;
+                        if !ring {
+                            continue;
+                        }
+                        match map.get(&(x, ground, z)) {
+                            Some(&v) if v == stone => course += 1,
+                            Some(&v) if v == stained => {
+                                course += 1;
+                                worn += 1;
+                                worn_cells.push((x, ground, z));
+                            }
+                            _ => {}
+                        }
+                        // The wall above the course is untouched: the stain
+                        // is the base's own weather, not the facade's.
+                        if b.wall_top > ground {
+                            let at = map.get(&(x, ground + 1, z)).copied().unwrap_or(0);
+                            assert_ne!(
+                                at, stained,
+                                "seed {seed}: {}'s wall above the base wears the stain at {x},{z}",
+                                b.name
+                            );
+                        }
+                    }
+                }
+                if course == 0 {
+                    continue;
+                }
+                let share = worn as f64 / course as f64;
+                assert!(
+                    (0.05..=0.65).contains(&share),
+                    "seed {seed}: {}'s base course is {:.0}% stained",
+                    b.name,
+                    share * 100.0
+                );
+                let worn_set: std::collections::HashSet<(i32, i32, i32)> =
+                    worn_cells.iter().copied().collect();
+                for &(x, y, z) in &worn_cells {
+                    let alone = [
+                        (x - 1, y, z),
+                        (x + 1, y, z),
+                        (x, y - 1, z),
+                        (x, y + 1, z),
+                        (x, y, z - 1),
+                        (x, y, z + 1),
+                    ]
+                    .iter()
+                    .all(|n| !worn_set.contains(n));
+                    assert!(
+                        !alone,
+                        "seed {seed}: {} carries a speckled stain cell at {x},{y},{z}",
+                        b.name
+                    );
+                }
+                // The floor under the base stays plank.
+                let mid_x = (b.x0() + b.x1()) / 2;
+                let mid_z = (b.z0 + b.z1) / 2;
+                assert_eq!(
+                    map.get(&(mid_x, TOWN_GROUND, mid_z)),
+                    Some(&plank),
+                    "seed {seed}: {}'s floor wore the stain",
+                    b.name
+                );
+            }
+            assert_eq!(
+                stone_bases, 6,
+                "seed {seed}: the town's stone bases changed"
+            );
+            // And the stain lives on the base course only: no weathered stone
+            // stands at any other height (the joinery is dark stone still).
+            for (&(x, y, z), &v) in map.iter() {
+                if v == stained {
+                    assert_eq!(y, ground, "stain floats at {x},{y},{z}");
+                }
+            }
         }
     }
 

@@ -3,6 +3,105 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+## 2026-12-09 — The stone base courses now wear coherent water-stain zones
+(D109): the last rule-5 facade gap is closed. D108's premise held up under the
+close read — dark stone does not bleach — so the base course got the zone
+mechanism with the surface stain belongs to: a new `weathered_stone` material
+(the rock painter's own tile, darker and iron-run) in seeded zones.
+
+- **What landed.** D109, the weathering unit the last handoff named. A new
+  material `weathered_stone` — the rock painter's own tile (same crack network
+  and dark vertical runs) at hex `0x4a362b`, a step **down** from `dark_stone`
+  (luminance 77 → 57) because stone wears by chip and stain, not fade — a new
+  block (id 23, `Sound::Stone`), and a new pass `stained_stone_bases` in
+  `weathering.rs` that runs D107/D108's zone mechanism on the base-course ring
+  of every building whose base is the dark stone (six: saloon, sheriff, bank,
+  hotel, telegraph office, church), swapping dark_stone → `weathered_stone` in
+  coherent zones grown from the world's seed. The pass runs after the plank and
+  adobe fades and consumes its own stream tail, so those zones are byte-for-
+  byte what D107 and D108 committed. **The unit chose the material route over
+  D87-style geometry and said why** (the same three measured reasons D108 gave:
+  stone spall on a flat wall cannot be expressed without holeing the collision
+  and the mesher; sub-zone features do not read at street distance; the chip
+  read is carried by the rock tile's own cracks and runs). Guardrail 1 holds:
+  the atlas is still painted from `materials.rs`, byte-reproducible (two
+  builds, one sha256 `660bd57594bd…`), CI-diffed, and the diff is **purely
+  additive** — only `weathered_stone` is added, zero existing tiles change
+  position or pixel. New test `the_stone_bases_wear_stain_zones_not_speckle`
+  (25-seed sweep: only base-course stone cells change, the wall above stays its
+  own material, the joinery stays dark stone, the floor stays plank, no stained
+  cell stands alone, the share sits in D107's 5–65% band). **One existing test
+  was updated, not broken:** D108's chalk test asserted the base course of an
+  adobe building "stays stone" — written before the stone stain existed; the
+  bank and the church have adobe walls on a stone base, so the assertion now
+  allows `weathered_stone` there (the chalk itself still never touches the
+  base). Committed: the material, the block, the weathering pass, the test, the
+  regenerated atlas (112 → 116 tiles), the two closeups
+  (`closeup-d109-hotel-base.png`, `-zoom.png`), and the eight re-shot town
+  frames.
+
+- **Measured.** The data was verified directly, not inferred from a picture: a
+  probe of the generated town at the server's seed (20261203) counts the base
+  courses **48–60% stained** on all six stone bases (saloon 16/33, sheriff
+  13/25, bank 14/27, hotel 18/35, telegraph 15/25, church 16/29) — the zones
+  are real blocks, seeded from the world's seed, the same weathering every
+  start (D87's contract). The step down was set by the same street-distance bar
+  D107/D108 set: luminance 57 is as far down as a dark stone goes before the
+  stain reads as a hole; the close read lands the concept's "gradual and
+  subdued" language — the hotel front reads "coherent, visibly darker,
+  rust-brown/blackened patches… distinct, uneven stained regions against
+  cleaner gray stone", and the low-angle read is "aged and water-stained rather
+  than clean… broad, uneven, mottled areas rather than fine random speckle".
+  `cargo test --workspace` **490 passed, 0 failed, 2 ignored** (was 489, +1 the
+  new test); clippy and fmt clean; `asset-gen check` **146 checks, 0 failures**
+  (was 141 — the five new per-material rules on `weathered_stone`: green 0.00%,
+  variation 0.147, structure 0.615, saturation 0.413, seam 0.20); the atlas is
+  byte-reproducible, additive diff; `town.sh` re-shot all eight frames, no shot
+  failed, client telemetry `error: 0`.
+
+- **What is NOT verified.** No human playtest (Kyle's), as always. The close
+  reads are the MiniMax vision API's, on two ad-hoc cameras at the hotel (the
+  building the seed happens to stain most visibly). The other five bases were
+  verified in the data, not individually photographed. The stain at hours other
+  than the morning the shots were taken was not shot. The approach frame (~36
+  blocks) was not vision-read: a base course is one block tall at the foot of a
+  facade, and D108's approach read showed Rule 4's haze owns that distance —
+  the stain is a doorstep-and-street read by construction.
+
+- **What was deliberately not done.** The **dark-stone joinery** (window and
+  door frames) was not stained: the zone mechanism grows patches on the base-
+  course ring, and the frames are not that ring — forcing them onto it would
+  be the same mistake D108 refused (a mechanism fitted to a surface that is not
+  its own); the frames are a later question. No geometry chip pass: the box
+  grammar cannot express spall without holeing the collision (D108's measured
+  finding, unchanged). The sun did not move (D106's call is Kyle's and still
+  open). The untracked `docs/proofs/closeup-hotel-front-shelf.png` is still the
+  previous session's crop read, left uncommitted (sixth entry now).
+
+- **Art state.** `asset-gen check` **146/0**, atlas byte-reproducible, additive
+  diff. The plank facades satisfy rule 5's street-distance read (D107), the
+  adobe facades do (D108), and the stone base courses do now (D109). Rule 5's
+  remaining pieces are the **dark-stone joinery** (window/door frames, unworn)
+  and the "boards sag / paint peels" grammar that is only partly geometry
+  (D87). Rules 1–4 and W1–W3 are untouched by this unit and hold. The northend
+  road's "repeated / stretched stone textures" note (D101) is still open, not
+  yet measured.
+
+- **The ONE next task.** Rule 5's remaining facade piece: **the dark-stone
+  joinery** — the window and door frames on the plank/adobe facades wear
+  `dark_stone` clean, with no chip, stain or wear of their own. Measure its
+  current read first (a closeup of a framed window at street distance, as D108
+  and D109 did) before choosing a mechanism; the zone mechanism does not fit it
+  (frames are one-block features, not a ring), so the unit must choose and say
+  which: per-frame tile variants picked by the world's seed (a block-level
+  variant hash, the D98 lesson says coherent, not speckle), or a geometry
+  treatment on the frame boxes (D87's way — frames are detail boxes, and
+  D87's geometry lives exactly there). Do **not** re-bleach the plank or adobe
+  facades or re-stain the base course; D107–D109 closed them. Carry forward,
+  still open: the D106 sun call is Kyle's (adopt the ~22.7° mesher sun globally
+  or keep 30.4°) — do not move the sun without his answer; the street distance-
+  patchwork (a)/(c) call is Kyle's; the northend road tiling note is unmeasured.
+
 ## 2026-12-09 — The adobe facades now age in coherent sun-chalk zones (D108):
 the zone mechanism D107 proved on plank is run on plaster, through a new
 `bleached_adobe` material, and the street-level read is the concept's own

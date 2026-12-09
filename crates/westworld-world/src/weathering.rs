@@ -70,6 +70,7 @@ pub fn weather(plan: &mut TownPlan, seed: u64) {
     heaved_boards(plan, &mut rng);
     sun_faded_facades(plan, &mut rng);
     chalked_adobe_facades(plan, &mut rng);
+    stained_stone_bases(plan, &mut rng);
 }
 
 /// The street is worn by wheels and hooves into a **path**, not a
@@ -320,6 +321,107 @@ fn sun_faded_facades(plan: &mut TownPlan, rng: &mut Rng) {
 /// second bleach material.
 fn chalked_adobe_facades(plan: &mut TownPlan, rng: &mut Rng) {
     fade_facades(plan, rng, block_id("adobe"), block_id("bleached_adobe"));
+}
+
+/// The stone base courses wear water-stain (D109, rule 5). D108 closed the
+/// facades with the sun's bleach and left this one open on the premise that
+/// "dark stone wears by chip and stain, not fade" — the close read confirmed
+/// it: the tile's own mottling reads "worn and soiled", but the stone-plank
+/// junction is "intentionally regular", with no chip, no fracture, no stain.
+/// So the base course gets the same zone mechanism D107/D108 proved, with the
+/// surface the stain belongs to: a new `weathered_stone` material, the rock
+/// painter's own tile at a darker, iron-run hex, swapped into coherent zones
+/// grown from the world's seed.
+///
+/// The route is the material, not D87-style geometry, for the reason D108
+/// measured and this box grammar has not changed since: stone spall on a flat
+/// wall cannot be expressed without holeing the collision and the mesher, and
+/// sub-zone features do not read at street distance anyway. The chip read is
+/// carried by the rock painter's own crack network and dark runs; the stain
+/// read is the hex step down (luminance 77 -> 57), as far as a dark stone
+/// goes before the stain reads as a hole. The zones run on the base course
+/// ring only — the joinery (window and door frames) is a later question, not
+/// forced onto a mechanism that grows patches.
+///
+/// The pass runs after the two fades and consumes its own stream tail, so
+/// the plank and adobe zones are byte-for-byte what D107 and D108 committed.
+fn stained_stone_bases(plan: &mut TownPlan, rng: &mut Rng) {
+    use std::collections::HashSet;
+    let stone = block_id("dark_stone");
+    let stained = block_id("weathered_stone");
+    let mut stain: HashSet<(i32, i32, i32)> = HashSet::new();
+    let ground = TOWN_GROUND + 1;
+    // The candidate cells: the base course ring of every building whose base
+    // is the dark stone, read off the effective blocks (last placement wins,
+    // the way the mesher reads them) so a doorway the builder opened through
+    // the course is air, never stain.
+    let mut effective: std::collections::HashMap<(i32, i32, i32), u16> =
+        std::collections::HashMap::new();
+    for p in &plan.blocks {
+        effective.insert((p.x, p.y, p.z), p.block);
+    }
+    for b in &plan.buildings {
+        if b.base != stone {
+            continue;
+        }
+        let mut cand: Vec<(i32, i32, i32)> = Vec::new();
+        for z in b.z0..=b.z1 {
+            for x in b.x0()..=b.x1() {
+                let ring = x == b.x0() || x == b.x1() || z == b.z0 || z == b.z1;
+                if !ring {
+                    continue;
+                }
+                if effective.get(&(x, ground, z)).copied() == Some(stone) {
+                    cand.push((x, ground, z));
+                }
+            }
+        }
+        // The plan's own order, not the hash map's: the same seed weathers
+        // the same way every run (D87's contract).
+        cand.sort_unstable();
+        if cand.is_empty() {
+            continue;
+        }
+        let cand_set: HashSet<(i32, i32, i32)> = cand.iter().copied().collect();
+        // One or two zones per base course. The course is one block tall, so
+        // a zone grows along the ring and wraps corners; the band D107 set
+        // for walls (about half the surface, in patches) is the bar, scaled
+        // to a course a few dozen cells long.
+        let area = cand.len();
+        let zones = 1 + rng.below(2);
+        for _ in 0..zones {
+            let base = area as f32 * 0.45 / zones as f32;
+            let size = (base * (0.8 + 0.4 * rng.unit())) as usize;
+            let size = size.clamp(8, 22);
+            let start = cand[rng.below(cand.len() as u64) as usize];
+            let mut blob: HashSet<(i32, i32, i32)> = HashSet::new();
+            let mut frontier = vec![start];
+            blob.insert(start);
+            while blob.len() < size && !frontier.is_empty() {
+                let i = rng.below(frontier.len() as u64) as usize;
+                let (x, y, z) = frontier.swap_remove(i);
+                for d in [(1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1)] {
+                    let n = (x + d.0, y, z + d.2);
+                    if blob.len() >= size {
+                        break;
+                    }
+                    if cand_set.contains(&n) && blob.insert(n) {
+                        frontier.push(n);
+                    }
+                }
+            }
+            // A stain of one or two cells is a drip, not weather; thin zones
+            // are dropped, so every stained cell stands in a patch.
+            if blob.len() >= 3 {
+                stain.extend(blob);
+            }
+        }
+    }
+    for p in plan.blocks.iter_mut() {
+        if p.block == stone && stain.contains(&(p.x, p.y, p.z)) {
+            p.block = stained;
+        }
+    }
 }
 
 /// The zone fade, parameterised by facade material: the tile's own fade is
