@@ -37,21 +37,24 @@ that flows (D112–D114).
   "in reach", and the climate model has rain with no cistern to put it in.
 
 - **What was NOT verified, and what was deliberately not done.** No code was
-  written, no build was run, no browser proof was executed — this change is
-  the plan, and the three units are unbuilt by definition. The facts above
-  were read out of the source (`blocks.rs`, `town.rs`, `mesh.rs`,
-  `render/mod.rs`, `main.rs`, `tools/asset-gen/src/sound.rs`), not measured
-  in a running game. No material, no tile and no atlas change: D113 reuses
-  the existing `glass` material. **D111 was left free** for the concurrent
-  build agent, whose D110 is still in flight on PR #43 — the numbers here are
-  D112, D113 and D114.
+  written and nothing was measured in a running game — this change is the
+  plan, and the three units are unbuilt by definition. The facts above were
+  read out of the source (`blocks.rs`, `town.rs`, `mesh.rs`, `render/mod.rs`,
+  `main.rs`, `tools/asset-gen/src/sound.rs`), not measured in a browser. The
+  branch's **CI ran the full tier green** (`build, test, prove`, all 33
+  steps), but it ran against **D110's unchanged code**, so it proves the
+  branch is not broken — not that the three features work, because they are
+  not built. No material, no tile and no atlas change: D113 reuses the
+  existing `glass` material. **D111 was left free** for the concurrent build
+  agent, whose D110 is still in flight on PR #43 — the numbers here are D112,
+  D113 and D114.
 
 - **Where this branch sits.** Cut from `feat/d110-joinery-wear` (PR #43),
   because this change is additive to the decisions log and the log is where
   every branch collides. It carries D110's commits until #43 merges, then
   GitHub shrinks it to just the spec change. **This is a stacked PR: its base
-  is `feat/d110-joinery-wear`, not `main`.** The merges are Kyle's — the
-  agent does not merge its own PR.
+  is `feat/d110-joinery-wear`, not `main`.** CI is green on the branch. The
+  merges are Kyle's — the agent does not merge its own PR.
 
 - **The ONE next task.** **Unchanged**, and it belongs to the build loop, not
   to this change: **measure the northend road tiling note (D101)** — shoot the
