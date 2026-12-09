@@ -3,6 +3,92 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+## 2026-12-09 — The mesher's shadow ray now tests the detail boxes' own AABBs,
+not the voxel cells their rasterisation touched (D105). A box's shadow ends
+where the box ends: the west row's kerb-touch loses its cell of over-cast
+(histogram {32:140, 33:73} → {32:82}), the road reads 90% lit by corner,
+the pole bands thin to their true width but still mark, and the street box's
+shadow ratio falls 13.2% → 5.5% — past the concept's 9.2%, so the pendulum
+has swung and the remaining gap is shadow *population*, not granularity.
+
+- **What landed.** D105, the mesher shadow-granularity decision D104 named.
+  The shadow grid stays the DDA's fast gate, but when a ray enters a marked
+cell the mesher now tests the ray against the region's boxes' true world
+  AABBs (slab method, computed once per ray at the first marked cell,
+  `Padded::ray_crosses_box`); a ray crossing the cell beside the box walks
+  on instead of being blocked by the box's rasterisation. Own-voxel skip and
+  the interpenetrating-box rule (D102) are preserved in the precise test; the
+  D93 turned/shadow split is untouched; blocks keep cell granularity (terrain
+  is the voxel grid, its cell *is* its box). One mesher file
+  (`crates/westworld-client/src/mesh.rs`), two test files, the spec's
+  decisions log, the eight town frames re-shot.
+
+- **Measured.** Road-cell ray-trace (`tests/street_road_shadow.rs`, at the
+  mesher's own granularity): shaded corners **677 → 248 (26.8% → 9.8%)**;
+  causes pole 300→92, building-box 213→82, tower 79→35, wagon 54→28, prop
+  18→6, cargo 13→5; the building-shadow histogram is now **{cell 32: 82}** —
+  the kerb-touch without the cell of over-cast, so the assertion tightened
+  from `≤ STREET_X0+2` to `≤ STREET_X0`. The pole bands thin but do not die:
+  the 0.3 posts still mark, at the true ~0.41 blocks across an 8-wide road —
+  inside the concept's 5–15%-of-road-width bands (the concept read confirms
+  "5–15%"). Frame re-shot (`town.sh`, fresh server + wasm): street box
+  **plum 9.6% → 4.1%, ratio 13.2% → 5.5%**; approach 17.2% → 1.2%; northend
+  3.7% → 0.4%; spawn 0.0%; the no-town controls unchanged (northend-no-town
+  0.6% is sky/haze, pre-existing since D103, not a regression). The software
+  ablation lands plum 4.0% / ratio 5.0% against the browser's 4.1% / 5.5% —
+  the fidelity anchor holds and was re-based to the new browser numbers.
+  `cargo test --workspace` **487 passed, 0 failed, 2 ignored**; clippy and
+  fmt clean; `asset-gen check` **136 checks, 0 failures** (atlas untouched).
+  Vision read of the new street frame: gold sun against violet shadows, the
+  road mostly sunlit with the poles' thin bands and the west row's edge shadow
+  still reading; the approach frame reads a coherent frontier street with no
+  speckle or floating geometry.
+
+- **The honest consequence, stated plainly.** The over-cast was most of the
+  game's plum; with it gone the street is now *sunnier* than the concept
+  (5.5% against 9.2%, plum 4.1% against 5.8%). The mesher's sun is fixed at
+  ~30° elevation (`Sun::default`: shadow reach 1.476×height in x), while the
+  concept is a very low backlit sun whose shadows run ~3× longer — so the
+  concept's deeper shadow is plausibly the hour, not a missing population.
+  That is unsettled until measured; see the next task.
+
+- **What is NOT verified.** A human playtest (Kyle's) — the pan, the join,
+  the frame rate at the town's density. The mesher's per-ray box test adds a
+  slab scan at the first marked cell of every box-shadowed ray; the town
+  frames shot clean inside the proofs' settle windows, but the frame rate at
+  town density is unmeasured. The wagon's shadow patch is now exactly its
+  true footprint and is still ~half the frame's remaining plum, where reading
+  09's wagon stands in warm light — a composition tension with D101's parking,
+  left standing (re-parking to land a number was ruled out in D104).
+
+- **What was deliberately not done.** No fractional-fill rule and no raising
+  of `BOX_SHADOW_MIN` past the 0.3 posts — either would erase the pole bands
+  the concept wears. No re-parking of the wagon (D101) and no thinning of the
+  poles (D102) to move the ratio. The precise test was not applied to blocks.
+  `BOX_SHADOW_MIN` stays 0.25: with over-cast gone its rationale changes,
+  but widening what casts is its own measurement. The untracked
+  `docs/proofs/closeup-hotel-front-shelf.png` is the previous session's crop
+  read, left uncommitted.
+
+- **Art state.** `asset-gen check` 136/0, atlas byte-reproducible. The street
+  render satisfies rules 1–4 (no green on the road, hand-painted tiles, scale
+  hierarchy, one warm sun with honest shadows and haze). It still breaks
+  **rule 5 (weathering)**: the vision read calls the surfaces "clean,
+  low-poly … game-asset" with simplified detail — boards un-sagged, paint
+  unfaded, no rust-bleed at street distance.
+
+- **The ONE next task.** Settle the shadow-depth question with one experiment,
+  not an argument: the street now reads 5.5% against the concept's 9.2%, and
+  the mesher's ~30° sun casts ~3× shorter shadows than the concept's very low
+  sun. Lower the mesher's sun elevation (temporarily, in a probe), re-render
+  the street frame, re-measure with `measure_street.py` on D98's box. If the
+  ratio converges toward ~9%, the concept's depth is the hour and the street's
+  shadow is done at whatever elevation the probe lands on — and a lower mesher
+  sun is a global lighting finding to put to Kyle (the sun's direction is
+  D25's territory; do not change it unilaterally in the probe). If it does not
+  converge, name the shadow population the concept has that the game lacks.
+  Do not re-add over-cast or darken pixels to land 9.2%.
+
 ## 2026-12-09 — The street box's residual 13.2% is decomposed, and the road is
 not where its plum is: the west row's shadow touches the kerb and over-casts one
 cell but never reaches the wedge's far edge, the road reads 73% lit, and the

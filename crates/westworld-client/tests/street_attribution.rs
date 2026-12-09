@@ -202,19 +202,21 @@ fn the_street_plum_decomposes_by_object() {
     );
 
     // The fidelity anchor: the software frame must land near the browser
-    // frame's measured numbers (plum 9.6% of the box, ratio 13.2%), or this
-    // decomposition is measuring a frame nobody sees.
+    // frame's measured numbers (plum 4.1% of the box, ratio 5.5% — the
+    // D105 re-shoot, after the mesher's shadow ray began testing the boxes'
+    // own AABBs instead of their rasterised cells), or this decomposition is
+    // measuring a frame nobody sees.
     let total = full.plum + full.warm_lit + full.warm_dark + full.other;
     let plum_share = full.plum as f64 / total as f64 * 100.0;
-    println!("plum share of box: {plum_share:.1}% (the browser frame measured 9.6%)");
+    println!("plum share of box: {plum_share:.1}% (the browser frame measured 4.1%)");
     assert!(
-        (plum_share - 9.6).abs() < 2.0,
-        "the software frame's plum share {plum_share:.1}% is far from the browser's 9.6% — \
+        (plum_share - 4.1).abs() < 2.0,
+        "the software frame's plum share {plum_share:.1}% is far from the browser's 4.1% — \
          this decomposition would be measuring a frame nobody sees"
     );
     assert!(
-        (ratio(&full) - 13.2).abs() < 2.5,
-        "the software frame's ratio {:.1}% is far from the browser's 13.2%",
+        (ratio(&full) - 5.5).abs() < 2.5,
+        "the software frame's ratio {:.1}% is far from the browser's 5.5%",
         ratio(&full)
     );
 
