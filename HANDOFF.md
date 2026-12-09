@@ -3,6 +3,81 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+## 2026-12-09 — The plank facades now age in coherent sun-bleach zones (D107):
+the "clean at street distance" gap is closed for the wood buildings. Rule 5's
+measured gap — the tile's own fade and the per-block variant hash both fail at
+walking distance — is answered with zones grown from the world's seed, the way
+D98 grew the road. The A/B says it reads, and the pixel diff says the first
+cut did not.
+
+- **What landed.** D107, the weathering unit the last handoff named. A new
+  pass, `sun_faded_facades` in `crates/westworld-world/src/weathering.rs`,
+  stamps coherent sun-bleach zones onto the plank wall ring and the parapet's
+  front column: one to two zones per facade, each sized to the facade it lands
+  on (together about half the wall, split between them), swapped to
+  `bleached_wood`. The zones are read off the *effective* blocks (last
+  placement wins, the way the mesher reads), so a zone walks around windows
+  and doorways instead of through them; the candidates are sorted so the same
+  seed weathers the same way on every run (D87's contract); and zones thinner
+  than three cells are dropped, so every bleached cell stands in a patch. One
+  new test, `the_plank_facades_wear_bleach_zones_not_speckle`, holds the
+  invariants across a 25-seed sweep: only plank wall cells change, the floor
+  stays plank, no bleached cell is isolated, and the covered share sits in a
+  band. Committed: the pass, the test, the town frames re-shot, and three
+  closeups (`closeup-d107-hotel-front.png`, `-telegraph-front.png`,
+  `-saloon-front.png`) as evidence.
+
+- **Measured.** The scale was measured at both ends and the middle, because
+  the first cut was wrong twice. A zone of a few cells reads as texture noise
+  up close and vanishes at street distance — the pixel diff of the street
+  frame against `main` showed **no change at all** (0 pixels over the >30
+  threshold). The whole wall bleached (an extreme test, since reverted) reads
+  clearly at street distance, so the mechanism reaches the render and the
+  problem was scale. One to two large zones covering ~28–38% of the plank
+  walls is the band: the A/B of the street frame (main vs this branch) reads
+  **"more weathered... coherent broad sun-bleaching rather than confetti...
+  convincingly adds age, sun bleaching, and variation... not obviously
+  artifactual,"** and the hotel closeup reads **6/10, "broad coherent
+  weathered patches... sun-bleached wood."** On the server's own seed
+  (20261203) the bleach lands 29% saloon, 28% hotel, 38% telegraph.
+  `cargo test --workspace` **488 passed, 0 failed, 2 ignored**; clippy and fmt
+  clean; `asset-gen check` **136 checks, 0 failures**; the atlas diffs clean
+  (guardrail 1 holds — the bleach is `bleached_wood`, a material the atlas
+  already carries, not a new tile).
+
+- **What is NOT verified.** No human playtest (Kyle's), as always. The visual
+  reads are the MiniMax vision API's, and it hit its token limit mid-turn: the
+  street A/B and the closeup read landed before it went down, but later
+  confirmation calls failed, so the reads are real but were taken under API
+  pressure. Only the street and approach frames were A/B'd; the other town
+  frames were re-shot but not individually read. The "somewhat strong / could
+  be softened" and "faint patched-together quality" notes in the reads are
+  tuning headroom, not defects — left as-is, because softening risks the zones
+  vanishing at distance again, the failure the small zones had.
+
+- **What was deliberately not done.** The sun did not move (D106's call is
+  Kyle's and still open). The adobe and stone facades were not bleached — the
+  bleach is sun on *wood*, and the atlas carries no bleached-adobe material
+  (adding one is an atlas change, a bigger unit). The floor and the counters
+  were not bleached — the bleach is what the street sees, not the room under
+  it. No atlas change, no new tile, no mesher change.
+
+- **Art state.** `asset-gen check` 136/0, atlas byte-reproducible. The plank
+  facades now satisfy rule 5's street-distance read; the render still breaks
+  **rule 5 on the adobe and stone facades** (they wear their tile mottling and
+  D87's geometry, but no surface bleach), and the "boards sag / paint peels"
+  grammar is only partly geometry (D87). Rules 1–4 and W1–W3 are untouched by
+  this unit.
+
+- **The ONE next task.** Weathering on the **adobe and stone facades** — the
+  remaining piece of rule 5. It is bounded by the atlas carrying no
+  bleached-adobe material, so the unit must choose and say which: generate and
+  check a bleached-adobe material (an atlas change under guardrail 1), or
+  weather adobe with geometry the way D87 did. Do **not** re-bleach the plank
+  facades; D107 closed them. Carry forward, still open: the D106 sun call is
+  Kyle's (adopt the ~22.7° mesher sun globally or keep 30.4°) — do not move
+  the sun without his answer.
+
 ## 2026-12-09 — The street's shadow depth is the hour, not a missing
 population (D106): the sun probe walks the ratio from 5.5% up through the
 concept's 9.2% — which falls inside a one-cell quantization step at 22.6° —

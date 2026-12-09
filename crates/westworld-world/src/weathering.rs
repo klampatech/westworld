@@ -68,6 +68,7 @@ pub fn weather(plan: &mut TownPlan, seed: u64) {
     fallen_sign(plan, &mut rng);
     sagging_corral(plan, &mut rng);
     heaved_boards(plan, &mut rng);
+    sun_faded_facades(plan, &mut rng);
 }
 
 /// The street is worn by wheels and hooves into a **path**, not a
@@ -278,6 +279,120 @@ fn sagging_corral(plan: &mut TownPlan, rng: &mut Rng) {
         if let Some(bx) = plan.boxes.iter_mut().find(|bx| **bx == post) {
             bx.size[1] -= settle;
             bx.centre[1] -= settle * 0.5; // the foot stays in the ground
+        }
+    }
+}
+
+/// The plank facades wear sun-bleach (D107, rule 5): the tile's own fade is
+/// a 32 px feature and does not survive the walk down the street, and the
+/// position hash that picks the tile variants is per-block speckle — the
+/// same mechanism that made the road read as a patchwork (D98) makes a wall
+/// read as confetti, not as weather. What reads at street distance is a
+/// **zone**: a patch of wall, blocks across, where the sun has bleached the
+/// wood pale. So the bleach is stamped the way D98 stamped the road — grown
+/// from its own neighbours, coherent by construction, from the world's seed.
+///
+/// The zones live on the wall ring and the parapet's front column, never on
+/// the floor or the counters (the bleach is what the street sees), and a
+/// zone is a random walk over the wall's own cells, so it wraps corners and
+/// stops at windows and doorways the way weather does. Every bleached cell
+/// grew from a bleached neighbour: no speckle, ever.
+fn sun_faded_facades(plan: &mut TownPlan, rng: &mut Rng) {
+    use std::collections::HashSet;
+    let plank = block_id("plank");
+    let bleached = block_id("bleached_wood");
+    let mut bleach: HashSet<(i32, i32, i32)> = HashSet::new();
+    for b in &plan.buildings {
+        if b.wall != plank {
+            continue;
+        }
+        // The candidate cells: the wall ring above the base course and the
+        // parapet's front column, filtered to the cells the street actually
+        // sees as plank. A wall cell can carry more than one placement — a
+        // window or a doorway is laid over the plank after the fact — and
+        // the last placement is the one that draws, so the candidates are
+        // read off the effective blocks, last wins, the way the mesher
+        // reads them. A zone walks around windows and doorways instead of
+        // through them, bleaching wood the eye can see.
+        let ground = TOWN_GROUND + 1;
+        let mut effective: std::collections::HashMap<(i32, i32, i32), u16> =
+            std::collections::HashMap::new();
+        for p in &plan.blocks {
+            effective.insert((p.x, p.y, p.z), p.block);
+        }
+        let mut cand: Vec<(i32, i32, i32)> = Vec::new();
+        for (&(x, y, z), &blk) in &effective {
+            if blk != plank || y < ground {
+                continue;
+            }
+            if x < b.x0() || x > b.x1() || z < b.z0 || z > b.z1 {
+                continue;
+            }
+            let ring = x == b.x0() || x == b.x1() || z == b.z0 || z == b.z1;
+            let parapet =
+                b.parapet > 0 && x == b.front_x() && y > b.wall_top && y < b.roof_y + b.parapet;
+            if ring || parapet {
+                cand.push((x, y, z));
+            }
+        }
+        // The candidate order is the plan's own, not the hash map's: the
+        // origins are drawn by index, so an unstable order would make the
+        // same seed weather differently on every run (D87's contract).
+        cand.sort_unstable();
+        if cand.is_empty() {
+            continue;
+        }
+        let cand_set: HashSet<(i32, i32, i32)> = cand.iter().copied().collect();
+        // One to two zones per facade, each sized to the facade it lands on:
+        // together about half the wall, split between them, so a small office
+        // does not wear the hotel's patches and the hotel does not wear
+        // speckle. The D107 pass measured both ends and the middle: a zone of
+        // a few cells reads as texture noise up close and vanishes at street
+        // distance; the whole wall bleached reads as a rebuilt facade; a few
+        // large coherent zones covering about half the wall is the band that
+        // reads as weather from both the doorstep and across the street.
+        let area = cand.len();
+        let zones = 1 + rng.below(2);
+        for _ in 0..zones {
+            let base = area as f32 * 0.5 / zones as f32;
+            let size = (base * (0.8 + 0.4 * rng.unit())) as usize;
+            let size = size.clamp(10, 60);
+            let start = cand[rng.below(cand.len() as u64) as usize];
+            let mut blob: HashSet<(i32, i32, i32)> = HashSet::new();
+            let mut frontier = vec![start];
+            blob.insert(start);
+            while blob.len() < size && !frontier.is_empty() {
+                let i = rng.below(frontier.len() as u64) as usize;
+                let (x, y, z) = frontier.swap_remove(i);
+                for d in [
+                    (1, 0, 0),
+                    (-1, 0, 0),
+                    (0, 1, 0),
+                    (0, -1, 0),
+                    (0, 0, 1),
+                    (0, 0, -1),
+                ] {
+                    let n = (x + d.0, y + d.1, z + d.2);
+                    if blob.len() >= size {
+                        break;
+                    }
+                    if cand_set.contains(&n) && blob.insert(n) {
+                        frontier.push(n);
+                    }
+                }
+            }
+            // A zone of one or two cells is not weather, it is a stain — and
+            // a cell hemmed in by a doorway, a window and the lamp above it
+            // can grow no further at all. Thin zones are dropped, so every
+            // bleached cell stands in a patch.
+            if blob.len() >= 3 {
+                bleach.extend(blob);
+            }
+        }
+    }
+    for p in plan.blocks.iter_mut() {
+        if p.block == plank && bleach.contains(&(p.x, p.y, p.z)) {
+            p.block = bleached;
         }
     }
 }

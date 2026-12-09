@@ -2929,6 +2929,110 @@ mod tests {
     }
 
     #[test]
+    fn the_plank_facades_wear_bleach_zones_not_speckle() {
+        // D107: rule 5 at street distance. A plank facade carries coherent
+        // bleach zones — patches blocks across, grown from their own
+        // neighbours — and nothing else about the building moves: the floor
+        // stays plank, the base course stays its own stone, and no bleached
+        // wall cell stands alone (speckle is the patchwork read, D98).
+        let plank = block_id("plank");
+        let bleached = block_id("bleached_wood");
+        for seed in 0..=24u64 {
+            let plan = Town::new(seed).plan().clone();
+            let map = block_map(&plan);
+            let mut plank_facades = 0;
+            for b in &plan.buildings {
+                if b.wall != plank {
+                    continue;
+                }
+                plank_facades += 1;
+                let ground = TOWN_GROUND + 1;
+                let mut wall = 0u32;
+                let mut pale = 0u32;
+                let mut pale_cells: Vec<(i32, i32, i32)> = Vec::new();
+                for y in ground..=b.wall_top {
+                    for z in b.z0..=b.z1 {
+                        for x in b.x0()..=b.x1() {
+                            let ring = x == b.x0() || x == b.x1() || z == b.z0 || z == b.z1;
+                            if !ring {
+                                continue;
+                            }
+                            match map.get(&(x, y, z)) {
+                                Some(&v) if v == plank => wall += 1,
+                                Some(&v) if v == bleached => {
+                                    wall += 1;
+                                    pale += 1;
+                                    pale_cells.push((x, y, z));
+                                }
+                                _ => {}
+                            }
+                        }
+                    }
+                }
+                if b.parapet > 0 {
+                    for y in (b.wall_top + 1)..(b.roof_y + b.parapet) {
+                        for z in b.z0..=b.z1 {
+                            match map.get(&(b.front_x(), y, z)) {
+                                Some(&v) if v == plank => wall += 1,
+                                Some(&v) if v == bleached => {
+                                    wall += 1;
+                                    pale += 1;
+                                    pale_cells.push((b.front_x(), y, z));
+                                }
+                                _ => {}
+                            }
+                        }
+                    }
+                }
+                // The zone is real: a share of the wall is pale, in a band
+                // that reads as weather and not as a rebuilt facade.
+                let share = pale as f64 / wall as f64;
+                assert!(
+                    (0.05..=0.65).contains(&share),
+                    "seed {seed}: {}'s facade is {:.0}% bleached",
+                    b.name,
+                    share * 100.0
+                );
+                // And it is a zone, not speckle: every pale cell grew from
+                // a pale neighbour.
+                let pale_set: std::collections::HashSet<(i32, i32, i32)> =
+                    pale_cells.iter().copied().collect();
+                for &(x, y, z) in &pale_cells {
+                    let alone = [
+                        (x - 1, y, z),
+                        (x + 1, y, z),
+                        (x, y - 1, z),
+                        (x, y + 1, z),
+                        (x, y, z - 1),
+                        (x, y, z + 1),
+                    ]
+                    .iter()
+                    .all(|n| !pale_set.contains(n));
+                    assert!(
+                        !alone,
+                        "seed {seed}: {} carries a speckled cell at {x},{y},{z}",
+                        b.name
+                    );
+                }
+                // The floor stays plank: the bleach is what the street
+                // sees, not the room under it.
+                let mid_x = (b.x0() + b.x1()) / 2;
+                let mid_z = (b.z0 + b.z1) / 2;
+                assert_eq!(
+                    map.get(&(mid_x, TOWN_GROUND, mid_z)),
+                    Some(&plank),
+                    "seed {seed}: {}'s floor wore the bleach",
+                    b.name
+                );
+            }
+            assert_eq!(
+                plank_facades, 3,
+                "seed {seed}: the town's plank facades changed"
+            );
+        }
+    }
+
+    #[test]
     fn the_towns_detail_stays_detail() {
         // Rule 3's grammar is sub-block, and the mesher draws every box as
         // six quads: a town that grew past a few hundred boxes would be
