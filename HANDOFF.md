@@ -3,6 +3,114 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+## 2026-12-09 — The "boards sag / paint peels" grammar is measured and present
+(D116): the heaved board and the fallen sign read at arm's length, the sunlit
+facades read faded and worn at 6–7/10, no read asks for the peel — rule 5
+closes with no fix. And the `--spawn` decimal trap that cost this unit two
+passes is fixed in the server.
+
+- **Landed as a measurement unit** on branch `feat/d116-sag-peel-grammar`, cut
+  from `main` after #47. **D116** is the number (the log ends at D115; every
+  remote branch's `docs/SPEC.md` checked — no in-flight branch claims D116 or
+  beyond; the other session's highest is 91). The landed change is
+  `tools/proofs/sag-peel-closeups.sh` (the ten shots, reproducible), the ten
+  closeups, the spec/handoff, and **one code change**: the server's `--spawn`
+  parse (bullet 3). Per the standing merge rule (PR #45), the merge is the
+  agent's once CI is green; no approval is fabricated.
+
+- **What the task was, and what the measurement found.** The D115 entry's ONE
+  next task: the "boards sag / paint peels" grammar — the last carried rule-5
+  piece, unmeasured since D108 named it — decomposed first, then the boardwalk
+  boards and facade planks shot at the distances those pieces claim to work at
+  (close range, sun-side), read for sag and peel, and closed plainly if the
+  reads found the grammar present. The decomposition: "boards sag" is D87's
+  geometry (the heaved boards, the corral rails, the fallen sign, the patched
+  roofs — the corral was measured under D87; the heave and the sign had never
+  been photographed); "paint peels" is D107's plank fade plus D108's adobe
+  chalk plus the tile's own fade-and-stain — **no pass has ever given the town
+  a peel** (flake showing bare wood under it; the plank painter has fade and
+  stain, no flake — the bark painter does). Ten close-ups on fresh servers
+  (`--no-world`, `--clean`, eye telemetry checked against every spawn cell).
+  The reads (MiniMax vision): the **heaved board** at (30.5, 47.07) — "a
+  single loose board … visibly heaved up … one edge lifted and tilted … a
+  small dark shadow beneath its lifted edge … a dark gap … beneath part of
+  it", lit, at arm's length; the **fallen sign** at (40.5, 56.0) reads as "a
+  separate fallen panel or sign … distinct from the darker planks beneath"
+  from three angles and eight blocks down the walk (no lettering — the sign
+  board is blank bleached wood, and the reads say what it is); the **east
+  boardwalk** (the sunlit one) — boards "flat and uniform rather than sagged"
+  but the walk "worn and weathered, more like aged painted wood than clean
+  plastic"; the **hotel false front above the porch** (lit) 6/10 — "sun-faded
+  and uneven … staining, knots, scattered marks or chips … no obvious paint
+  peeling"; the **telegraph front** (lit) 7/10 — "hand-painted and weathered
+  … fading/bleached rather than clearly peeling." The grammar is present; the
+  peel is absent as a mechanism and no read asks for it. **Rule 5 closes with
+  no fix** — every named piece now measured: facades (D107–D110), geometry
+  (D87), props (D115), this grammar (D116).
+
+- **The confound, and the instrument error that cost two passes.** The hotel
+  doorstep frames (x=37 — D107/D110's own cameras) read 1–2/10 "predominantly
+  in shadow": the porch's shadow band and the dark joinery dominate the frame,
+  the confound class D115 named — D107's own committed closeup of the same
+  facade reads "mostly in shadow beneath a broad awning" with the upper wall at
+  7/10. The sun-side read is the measurement. Then: (1) the **yaw sign** — the
+  client's yaw runs `dir = (-sin yaw, -cos yaw)`, so a north-east target takes
+  a *negative* yaw; the first pass shot two north-west cameras. (2) The
+  **decimal spawn** — `--spawn` parsed as `(i32, i32)`, so "40.5,45" failed
+  the parse *silently* and the server started every player at its own spawn
+  point (8.5, 8.5): six frames were pictures of country that the reads
+  politely described as boardwalk. The server now parses the spawn as a point
+  and lands on the cell that contains it (`parse_spawn`, column semantics
+  kept, three new tests) — the unit's only code change; the script header
+  records both traps, and each shot's eye telemetry is the check that the
+  camera is where the shot thinks it is. `horse.sh`'s spawn comment — which
+documented the old quiet fallback — is corrected to the new behaviour.
+
+- **Verified.** `tools/proofs/sag-peel-closeups.sh` ran end to end, 10/10
+  shots, every eye on its spawn cell; `cargo test --workspace` **494 passed,
+  0 failed, 2 ignored** (was 491, +3 the spawn tests); `cargo clippy
+  --workspace --all-targets -- -D warnings` clean; `cargo fmt --check` clean;
+  `asset-gen check` **146 checks, 0 failures**, atlas untouched (no tile
+  touched this unit — guardrail 1 never exercised). **Not verified:** a human
+  playtest (Kyle's); the reads are the MiniMax vision API's.
+
+- **What was deliberately not done.** No fix — the task said to close plainly
+  if the reads found the grammar present, and they did. No peel mechanism (no
+  read asks for it; the atlas is byte-reproducible). No boardwalk deflection
+  (D34's collision and D87's chosen heave). No sun move (D106's call is
+  Kyle's). No street-patchwork change (the (a)/(c) call is Kyle's). The
+  untracked `docs/proofs/closeup-hotel-front-shelf.png` is still the previous
+  session's crop read, left uncommitted (tenth entry now).
+
+- **Art state, and what the focus loop's probes found.** `asset-gen check`
+  **146/0**; atlas unchanged. Rules 1–4 and W1–W3 hold per the standing reads;
+  rule 5 is fully closed. The focus gap list has **no agent-owned piece left**
+  except the cast (the other session's — `feat/character-prototype` is already
+  contained in `origin/main`, so it is settled territory, not an open PR to
+  stack on) and the human playtest (Kyle's). This turn's render+read probes
+  found no verified residual gap either: `render-terrain` carries **no**
+  atmospheric code at all (the preview's "no haze" read is a tool limitation,
+  not a scene defect — the live client carries PR #9's perspective), and the
+  dedicated terrain instrument reads the canyon red-sandstone / banded /
+  cap-rock / violet-shadows all present (the street frame's "tan" read is the
+  perspective desaturating distance — rule 4 doing its job).
+
+- **The ONE next task.** A **full-scene confirmation against reading 09 from
+  the live client's own render path** — the instrument this turn's probes
+  lacked — across the focus's cameras (`town.sh`'s approach/street/northend,
+  the foundation-mesa and climate frames, plus the terrain preview for the
+  country): read each against 09 with the same questions (colours, light
+  direction, shadow colour, horizon temperature, banding, scale hierarchy),
+  and either confirm the 1:1 read holds — in which case the graphics focus is
+  complete and the next unit is the human playtest, **Kyle's** — or name the
+  verified residual gap it surfaces (that is the fix unit). Do **not** shoot
+  atmosphere questions with `render-terrain`: it does not carry the client's
+  haze, and a read of it will say "no atmosphere" no matter what the scene
+  does. Carry forward, still open: the D106 sun call (Kyle's); the street
+  distance-patchwork (a)/(c) call (Kyle's); the player face (a later question,
+  per D85/D90); the D115 sub-findings (hoop rust legibility, wheel boxiness at
+  extreme close range).
+
 ## 2026-12-09 — The town's props are weathered at close range — measured, and
 rule 5's last prop piece closes with no fix (D115): every sun-side read says
 hand-painted and worn; the two "flat" reads were shadow-side confounds, and

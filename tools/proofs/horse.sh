@@ -19,8 +19,10 @@ mkdir -p docs/proofs
 
 # The player starts in the middle of the street, six blocks south of the
 # saloon's horse, facing north. The street runs north (+z); yaw pi is north.
-# `--spawn` takes whole columns: a fractional one is not a column, and the
-# server quietly falls back to the world's own spawn point.
+# `--spawn` takes whole columns. A fractional one is not a column: since
+# D116 the server lands it on the cell that contains it, where before the
+# parse failed quietly and the player started at the world's own spawn.
+# Whole columns keep the shot where this proof means it.
 spawn="34,16"
 port=8170
 failed=0

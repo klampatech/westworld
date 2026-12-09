@@ -1350,6 +1350,119 @@ This spec is ready to be built when:
 
 Each decision is atomic: when, what, why, and what was rejected.
 
+**D116 — 2026-12-09 — The "boards sag / paint peels" grammar is measured and
+it is present: the heaved board and the fallen sign read at arm's length, the
+sunlit facades read faded and worn at 6–7/10, no read asks for the peel — and
+rule 5 closes with no fix.**
+
+The task was the D115 entry's: the last carried rule-5 piece, named at D108
+and unmeasured since — decompose it first, then shoot the boardwalk boards and
+the facade planks at the distances those pieces claim to work at (close range,
+sun-side, as D107–D110 and D115 measured), read for sag and peel, and if the
+reads find the grammar present, say so plainly and close it instead of
+inventing a fix.
+
+**The decomposition.** "Boards sag" is D87's geometry: the heaved boards that
+stand a hair proud of the boardwalks, the corral rails sagging between settled
+posts, the one fallen sign, the patched roofs. The corral was measured under
+D87; the heave and the fallen sign had never been photographed. "Paint peels"
+is D107's fade (the seeded sun-bleach zones on the plank facades), D108's adobe
+chalk, and the plank tile's own 32 px fade-and-stain mottling — what no pass
+has ever given the town is *peel*: paint coming away to show bare wood under
+it. The plank painter has fade and stain, no flake (the bark painter has a
+flake; the plank painter does not). And the boardwalk itself is a flat fill —
+there is no downward deflection in it anywhere; D87 expressed board sag as
+heave, not as sag. So the unit measured exactly those two reads.
+
+**What was measured.** Ten close-ups on fresh servers (`--no-world`, `--clean`,
+one port each, the new `tools/proofs/sag-peel-closeups.sh`, every camera's eye
+telemetry checked against its spawn cell). The reads (MiniMax vision, the same
+instrument D107–D115 used):
+
+- the **heaved board** at (30.5, 47.07), from arm's length and the west (lit):
+  "a single loose board … visibly heaved up from the surrounding boardwalk,
+  with one edge lifted and tilted above the walkway … dark, weathered, and
+  worn … the raised board creates a small dark shadow beneath its lifted edge …
+  a dark gap or shadowed space beneath part of it" — the heave reads as a
+  heave, at the scale D87 built it for;
+- the **fallen sign** at (40.5, 56.0) — the six-block board that came off a
+  false front — from three angles: the arm's-length south read says "a pale,
+  rectangular board or panel … clearly lying flat … distinct from the darker
+  wooden planks beneath it … it reads as a separate fallen panel or sign"; the
+  top-down and north reads agree on "six blocks long and one block wide, lying
+  flat … clearly distinct", with no lettering — the sign board is blank
+  bleached wood, and the reads say what it is: a pale panel on a dark walk, not
+  a legible sign. From the east boardwalk the sign is picked out eight blocks
+  down the walk ("a pale rectangular signboard … lying flat on the boardwalk
+  ahead");
+- the **east boardwalk** (the sunlit one), looked down along it: the boards are
+  "flat and uniform rather than sagged, warped, buckled, or unevenly raised",
+  but they carry "stains, scratches, fading, and varied discoloration" and the
+  walk "looks worn and weathered, more like aged painted wood than clean
+  plastic"; the **west boardwalk**, the same read, is "largely in shadow …
+  clean and stylized … somewhat plastic-like" — the west walk stands in the
+  west row's shadow by D103's design, so that read is the shadow-side confound
+  D115 named, kept as the control and not the measurement;
+- the **hotel's false front above the porch** (lit, from the street): 6/10 —
+  "sun-faded and uneven … darker staining/discoloration, knots, and scattered
+  marks or chips … no obvious paint peeling or flaking … weathered and
+  hand-painted", shadows "dark purple/blue-violet";
+- the **telegraph office front** (lit, at its doorstep): 7/10 — "warm-lit …
+  hand-painted and weathered … stains, blotches, dark speckling … mainly show
+  fading/bleached … rather than clearly peeling paint", "deep purple-brown"
+  shadows;
+- the **hotel doorstep cameras** (x=37 — D107's and D110's own cameras) read
+  1–2/10, "predominantly in shadow". That is the porch's shadow band and the
+  dark joinery dominating the frame, not a clean wall: D107's own committed
+  closeup of this same facade reads "mostly in shadow beneath a broad …
+  awning" with the upper wall at 7/10, and this unit's sunlit cameras on the
+  same building read 6/10. The sun-side read is the measurement; the doorstep
+  frame is the confound class D115 recorded.
+
+**What the reads found.** The grammar is present. Boards sag where the town
+says they sag — the seeded heave reads at arm's length with its lifted edge and
+shadow beneath, the fallen sign reads as a distinct pale panel from three
+angles and from down the walk, the corral sag was measured under D87, and the
+sunlit walk reads aged rather than plastic. Paint fades read at close range on
+the lit side (6–7/10, "hand-painted and weathered"). The peel — flake showing
+bare wood — is absent as a mechanism, and no read asks for it: every sunlit
+surface reads hand-painted and worn, which is rule 5's purpose (kill the
+plastic-toy read, sell the survival). The literal downward deflection of the
+boardwalk is named as an absence, not fixed: D87 chose heave as the board-sag
+expression on purpose, a deflected walk would break the voxel grid and the
+collision (D34 — the ground is the collision), and the reads find the walk worn
+and not toy-like.
+
+**What was rejected.** Inventing a peel — a "peeled planks" material or a
+flake term in the plank painter — because no read demands it and the atlas is
+byte-reproducible under guardrail 1; adding downward deflection to the
+boardwalks, for the D34 and D87 reasons above; calling the hotel doorstep
+frames a defect — the porch shadow is D94/D103's designed shadow language and
+the same facade reads 6–7/10 from the sunlit cameras; re-shooting the west
+boardwalk as a measurement — it is in shadow by design, a control, not a gap;
+and any fix at all: the task said to close the piece plainly if the reads found
+the grammar present, and they did.
+
+**Two instrument errors, recorded because each cost a pass.** (1) The yaw
+sign: the client's yaw runs `dir = (-sin yaw, -cos yaw)`, so a target to the
+north-east takes a *negative* yaw; the first pass used positive yaws for two
+north-east targets and both cameras faced north-west. (2) The decimal spawn:
+`--spawn` parsed as `(i32, i32)`, so a decimal coordinate failed the parse
+*silently* and the server started every player at its own spawn point — six
+frames were pictures of country at (8.5, 8.5) that the reads politely
+described as boardwalk. The server now parses the spawn as a point and lands
+on the cell that contains it (`parse_spawn`, column semantics kept, three new
+tests), and the script's header records the trap; the eye telemetry each shot
+prints is the check that the camera is where the shot thinks it is. This is
+the unit's only code change.
+
+**What it closes.** Rule 5's last named piece: facades (D107–D110), geometry
+(D87), props (D115), and the sag/peel grammar (this). With D116 every piece of
+rule 5 named in `docs/ART-DIRECTION.md` is measured and closed, and the
+graphics focus's gap list has no agent-owned piece left except the cast (the
+other session's, PR #16) and the human playtest (Kyle's). The D106 sun call
+and the street-distance patchwork (a)/(c) call remain Kyle's.
+
 **D115 — 2026-12-09 — The town's props wear their weathering at close range:
 every sun-side read says hand-painted and worn, the two "flat" reads were
 shadow-side confounds, and rule 5's last prop piece closes with no fix.**
