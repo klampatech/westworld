@@ -9,6 +9,14 @@ close read — dark stone does not bleach — so the base course got the zone
 mechanism with the surface stain belongs to: a new `weathered_stone` material
 (the rock painter's own tile, darker and iron-run) in seeded zones.
 
+- **Landed as PR #42**, **stacked on #41 (D108)** and **CI green** (both runs
+  `build, test, prove` pass, ~13m). The branch is cut from
+  `feat/d108-adobe-bleach` because D109 calls the shared fade/zone mechanism
+  D108 introduced — it will not compile against `main` until #41 lands — so the
+  PR carries D108's commits until #41 merges, then GitHub shrinks it to just
+  D109. **Review it after #41 is merged.** Per `AGENTS.md` and the `~/.hermes/bin/gh`
+  guard, the merge is Kyle's; the agent does not merge its own PR.
+
 - **What landed.** D109, the weathering unit the last handoff named. A new
   material `weathered_stone` — the rock painter's own tile (same crack network
   and dark vertical runs) at hex `0x4a362b`, a step **down** from `dark_stone`
