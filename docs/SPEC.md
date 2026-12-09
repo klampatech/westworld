@@ -1341,6 +1341,47 @@ This spec is ready to be built when:
 
 Each decision is atomic: when, what, why, and what was rejected.
 
+**D106 — 2026-12-09 — The street's shadow depth is the hour, not a missing
+population: the mesher's sun probe converges. D105 left the street reading
+5.5% shadow ratio against the concept's 9.2% and named the question — is the
+concept's deeper shadow a population the game lacks, or the hour the game
+does not wear? The probe answers it with a measurement, not an argument:
+lowering the mesher's sun elevation from its shipped ~30.4° walks the street
+box's ratio up a measured curve — 26.5° → 6.6%, 25° → 7.2%, 23° → 8.5%,
+22.7° → 8.5% (a flat plateau from 22.7° to 23°), then a one-cell step to
+11.4% at 22.6° and 19.8% at 20° (software frame, `street_attribution`; the
+browser frame agrees to a tenth of a point at the landing: 8.6% at 22.7°,
+11.2% at 22.6°). The concept's 9.2% falls *inside* that step: no elevation
+lands on it exactly, and the plum share at the landing (6.4%) already
+exceeds the concept's 5.8%. The shadow population is sufficient — what the
+street lacked was the hour. The vision read of the concept independently
+puts its sun at 15–25° ("about 20"), the same band the probe lands in, and
+the probe frame at 22.7° reads as the concept's shadow language: long violet
+shadows reaching across the road, warm hazy horizon, scale hierarchy intact.
+The step itself is one coherent 10,699-pixel band in the frame's lower right
+(the west kerb near the camera) — a shadow edge moving one mesher cell
+between 22.7° and 22.6°, the kerb-touch D104 decomposed. The probe is
+committed as `tools/proofs/sun-probe.sh` (the elevation is a parameter; the
+sun is restored by the script's exit trap; the frame lands in /tmp), and
+`street_attribution`'s fidelity anchor — pinned to the shipped sun's browser
+numbers — is skipped only under `WW_PROBE=1`, so the probe cannot quietly
+weaken the default run. The shipped sun does not move in this decision: the
+sun's direction is D25's territory, and a lower mesher sun is a *global*
+lighting change — it lengthens every shadow in the game, not just the
+street's. That is Kyle's call, and the probe is the evidence it rests on.
+
+Rejected: re-adding over-cast or darkening pixels to land 9.2% — D105 removed
+the over-cast because it was wrong, and the number is not worth its
+fidelity; changing the shipped sun unilaterally in the probe — the probe
+moves the sun to measure it, and the exit trap puts it back; thinning the
+poles (D102) or re-parking the wagon (D101) — both rejections stand, and at
+the landing the wagon contributes 9.5% of the frame's plum and the
+telegraph 0.2%, so neither is the remaining gap either; reading the concept's
+~20° vision estimate as *the* elevation — at 20° the street box overshoots
+to 19.8%, so the concept's visibly longer shadows reach beyond the measured
+box or come from its canyon walls, and the box's own shadow is done at the
+22.7–23° plateau.
+
 **D105 — 2026-12-09 — A detail box's shadow ray now tests the box's own world
 AABB instead of the voxel cell its rasterisation touched, so a box's shadow
 ends where the box ends. The mesher's shadow grid was a gate that blocked at

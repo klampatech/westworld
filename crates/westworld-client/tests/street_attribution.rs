@@ -209,16 +209,24 @@ fn the_street_plum_decomposes_by_object() {
     let total = full.plum + full.warm_lit + full.warm_dark + full.other;
     let plum_share = full.plum as f64 / total as f64 * 100.0;
     println!("plum share of box: {plum_share:.1}% (the browser frame measured 4.1%)");
-    assert!(
-        (plum_share - 4.1).abs() < 2.0,
-        "the software frame's plum share {plum_share:.1}% is far from the browser's 4.1% — \
-         this decomposition would be measuring a frame nobody sees"
-    );
-    assert!(
-        (ratio(&full) - 5.5).abs() < 2.5,
-        "the software frame's ratio {:.1}% is far from the browser's 5.5%",
-        ratio(&full)
-    );
+    // The anchor is pinned to the shipped sun's browser frame (D105). A sun
+    // probe (tools/proofs/sun-probe.sh, D106) deliberately moves the sun away
+    // from it, so `WW_PROBE=1` skips the anchor and keeps the measurements —
+    // the probe reads the printed ratios, not the assertion. The default run
+    // keeps the anchor: a decomposition that measures a frame nobody sees is
+    // not evidence.
+    if std::env::var("WW_PROBE").is_err() {
+        assert!(
+            (plum_share - 4.1).abs() < 2.0,
+            "the software frame's plum share {plum_share:.1}% is far from the browser's 4.1% — \
+             this decomposition would be measuring a frame nobody sees"
+        );
+        assert!(
+            (ratio(&full) - 5.5).abs() < 2.5,
+            "the software frame's ratio {:.1}% is far from the browser's 5.5%",
+            ratio(&full)
+        );
+    }
 
     write_png("full", &full_pixels);
     write_png("no-wagon", &no_wagon_pixels);
