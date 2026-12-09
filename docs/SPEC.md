@@ -1341,6 +1341,71 @@ This spec is ready to be built when:
 
 Each decision is atomic: when, what, why, and what was rejected.
 
+**D102 — 2026-12-08 — The mesher's shadow ray sees detail boxes: a
+telegraph pole, a wagon, its cargo, the tower's legs, a sign or a cornice
+now casts into the world for the first time — rasterised onto the padded
+shadow grid — and a box thinner than a quarter of a block is trim, not
+mass, and does not cast. The measured caveat is the decision's honest
+centre: the street's shadow coverage overshoots the concept's, because the
+gap was never "too little shadow" — the game's road is raked by a wide
+wedge while reading 09's road is sunlit with thin bands.**
+
+Reading 09's banded street is made of long thin shadow bands crossing the
+road — pole, post and tree shadows — and the game had none of them,
+because `Padded::sunlit` (the DDA shadow ray) tested blocks only: detail
+boxes were drawn but cast nothing, so the street carried the one broad
+wedge D94's rake throws and none of the concept's banding. The mesher now
+rasterises each chunk's opaque detail boxes onto a shadow grid (allocated
+lazily — empty outside town, so the open country keeps its fast path) and
+the ray blocks on a box voxel as it blocks on a block. A box's own faces
+ignore their own box's voxels, so nothing shadows itself, and interpenetrating
+boxes (a hoop around a barrel) do not shadow the box they are part of;
+glass lets the sun through, as glass does as a block. Four mesher tests pin
+it: a box casts onto the ground, glass casts nothing, a box does not shadow
+its own top face, and a box's shadow reaches across a chunk border (with a
+negative control). D40's five-quad pin is re-expressed by position — the
+box's own five faces — because the box now also splits the ground's shadow.
+
+The quarter rule is the honest limit of the voxel grid, not taste: a box
+whose thinnest dimension is under 0.25 — the town's own heavy-trim line —
+does not cast. The mesher's corner nudge is 0.02, so a face wearing a thin
+protrusion casts from a ray origin *inside* that protrusion, and its shadow
+lands a whole cell wide — up to ten times the hairline the physics gives.
+The ⅛ grammar (window frames, sills, rails, brackets) and the light joinery
+(porch posts at 0.24, hitching posts at 0.2) are trim; the ¼ grammar
+(cornices, corbels, signs, shelves), the poles at 0.3, the tower legs at
+0.4 and the wagon and its cargo are mass. Measured on the street frame, the
+0.24 porch posts alone raked a fifth of the road cells into cast shadow,
+where reading 09 wears its post shadows under the porch and not as bands
+across the street.
+
+**The measured caveat — why the next task is structural, not additive.** On
+the street frame (D98's box) the shadow ratio moved 8.2% (D101) → 32.2%,
+*overshooting* the concept's 9.2% — not because the mechanism is wrong, but
+because the street was already rake-dominated: D94's west row throws a wedge
+that covers up to 0.75 of the street's width, and each of the nine telegraph
+poles now adds a full-width band on top of it. Reading 09's road, measured
+and crop-read this session, is 80–85% sunlit with *thin* bands (each 1/20 to
+1/10 of the road width), and its buildings' shadows "lie mainly off the road
+or only touch its edges rather than forming large wedges across the
+roadway." The game's street *structure* — wide rake plus dense poles — is
+what diverges from the concept's sunlit road with thin bands; the ratio
+overshoot is the symptom. Narrowing the rake so the road reads sunlit is the
+next task, and D102's mechanism is the tool that fix needs: with the rake
+narrowed, the pole bands become reading 09's thin bands instead of stacking
+on a wedge.
+
+**Rejected.** Raising `BOX_SHADOW_MIN` above the poles (0.3) to hold the
+street's ratio near the target: that tunes the mesher to a number by
+exempting the one prop reading 09 explicitly shows casting — the pole bands
+*are* its signature — and it treats the symptom (the ratio) instead of the
+cause (the wide rake). Reducing the pole density or the rake's width inside
+this unit: both are town-geometry changes that deserve their own decision
+and measurement loop, and D102 is the mesher's unit — one task per turn.
+Shipping the mechanism without the caveat above it: the ratio move is the
+load-bearing fact of the session, and a decision that hides it re-does the
+finished work next session.
+
 **D101 — 2026-12-08 — The wagon moves from beside the street camera onto
 the street in front of it, parked on the east wheel track, with its cargo
 cluster at the kerb — and the wagon's running gear, tongue and barrel
