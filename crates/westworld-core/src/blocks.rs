@@ -114,6 +114,14 @@ pub fn block_table() -> Vec<BlockDef> {
             true,
             Sound::Wood
         ),
+        block!(
+            22,
+            "bleached_adobe",
+            "bleached_adobe",
+            true,
+            true,
+            Sound::Dirt
+        ),
     ]
 }
 
