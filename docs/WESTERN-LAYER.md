@@ -171,8 +171,23 @@ reported. The panel is the UI foundation's (`docs/UI-DESIGN.md`), and the
 client writes no prose: every word on a card is the server's. **What stays
 open is the design this section names:** decision #4 — what a posting says
 and what it offers — is Kyle's, and the seeded six are placeholder in the
-spec's own kinds. The wire is still ahead of it, and its visibility (the
-second half of the design note above) is decision #5's.
+spec's own kinds.
+
+**Landed (2026-12-10, D134): the wire's machinery.** The telegraph carries:
+a message is taken by the world with the times that own its journey (the
+clock's number that only moves forward), and it lands on the town's board
+when the *server's* clock says its time has come — the board read is the
+delivery point. Both files are written down before the landing is reported,
+and the delivered flag is the wire's memory, so a restart never posts a
+landing twice. The seed is a price that has moved and a rumour that is
+travelling, both from the railhead — the town's name for anywhere else, and
+the field a second town's traffic will carry when decision #8 brings a
+second town. The journey (`WIRE_TRAVEL_HOURS = 6.0`, six in-world hours —
+slower than a horse, faster than a man on foot) is a proposal Kyle can move.
+**What stays open:** decision #4 — what a posting says and what it offers
+(the seed is placeholder) — and decision #5 — how the wire's traffic is
+*seen* (a landed card is diegetic visibility; whether the poles clack or a
+message arrives at the office is #5's).
 
 ---
 

@@ -1286,6 +1286,29 @@ what it offers — decision #4 (WESTERN-LAYER § 7.3) — is Kyle's**: the seede
 content is placeholder in the spec's own kinds, and the unit measured and
 asked rather than invented.
 
+**Phase 1c progress (2026-12-10, D134): unit 2 — the wire — has landed.**
+The telegraph that already runs out of the town's west boardwalk now has a
+job: it carries postings and state between the town and the railhead. A
+message is taken by the world with the times that own its journey
+(`Clock::abs_hours()` — the day counter's number that only moves forward),
+and it lands on the town's board when the *server's* clock says its time has
+come — the board read is the delivery point, the way an expired posting
+expires on a read. Both files are written down before the landing is
+reported (D35's rule), and the delivered flag is the wire's memory, so a
+restart never posts a landing twice. The seed is a price that has moved and
+a rumour that is travelling, both from the railhead — placeholder content
+pending decision #4, Kyle's. `WIRE_TRAVEL_HOURS = 6.0` is a proposal Kyle can
+move. `--no-town` takes the wire with the town; `--no-world` keeps it in
+memory. Proved in the browser by `tools/proofs/wire.py`: the wire seeded in
+flight, the board before the wire holding the town's own six and no card from
+the railhead, the clock advancing (11.47 → 17.03) while the world runs, the
+landing on eight cards with the railhead's place on two of them, both files
+holding the landing before the answer, the restart not posting it twice, the
+no-town country's negative control ("this country has no town board", "wire
+none"), and the edit log holding the same records across the captures
+(0 → 0). How the traffic is *seen* is decision #5, also Kyle's; a landed
+posting on the board is diegetic visibility and needed no new UI.
+
 ### Phase 2 — The western layer
 
 Cattle and ranching, cattle drives, trade posts and a working economy, money
@@ -1417,6 +1440,81 @@ This spec is ready to be built when:
 ## 12. Decisions log
 
 Each decision is atomic: when, what, why, and what was rejected.
+
+**D134 — 2026-12-10 — Phase 1c unit 2 lands: the wire. The telegraph carries
+postings and state between the town and the railhead: a message is taken by
+the world with the times that own its journey, and it lands on the town's
+board when the *server's* clock says its time has come — the board read is
+the delivery point — and both files are written down before the landing is
+reported. The delivered flag is the wire's memory, so a restart never posts
+a landing twice.**
+
+Claimed D134 and left **D133** open for the look track per the merged-log
+rule — checked at claim time against `origin/main` and every branch, local
+and remote: D132 is the last merged number and no open branch claims D133+.
+If the look track takes D133 first on an open branch, this entry renumbers —
+the branch that renumbers is the one still open.
+
+`docs/WESTERN-LAYER.md` § 2.3 gives the telegraph a job: it carries postings
+and state between towns, prices move, the law's attention moves, and a rumour
+travels at the speed of the wire — slower than a horse, faster than a man on
+foot. D129 landed the board, the delivery mechanism; this is the traffic on
+it. The server owns the traffic (D30): a message is sent by the world, not by
+a client; it lands when the *server's* clock says its time has come; and the
+board read is where it lands — the board's own reading, the way an expired
+posting expires on a read. The client decides nothing about what arrives or
+when.
+
+- **A journey is a number that only moves forward.** `Clock::abs_hours()` —
+  `(day - 1) * 24 + hour` — the same formula a deadline uses (D129's day
+  counter that never wraps), in one place, so a seed and a reading can never
+  disagree about what time it is. **`WIRE_TRAVEL_HOURS = 6.0` is a
+  proposal** — like `BOARD_REACH` and the bench's framing numbers, a number
+  Kyle can move without moving the machinery. At the default day length an
+  hour is 60 real seconds, so a message taken at noon reads on the town's
+  board by six.
+- **A landing is written down before it is reported** (D35's rule, for the
+  wire's own state): `.world/wire.json` and `.world/board.json` are both
+  saved — atomically (temporary file, synced, renamed), seed-checked and
+  version-checked — before the read answers, so a message the server cannot
+  remember has not landed. A torn or foreign file is refused, never guessed
+  at. `--no-world` keeps the wire in memory; `--no-town` takes the wire with
+  the town, the same negative control the ambience uses.
+- **The delivered flag is the memory.** A message lands once; the file
+  remembers which, and the board's file holds the postings — a restart reads
+  both back and posts nothing twice.
+- **The seed is traffic, not story.** A price that has moved (three bits, up
+  from the board's own two) and a rumour that is travelling (a stranger paid
+  his bar tab in railway scrip), both from **the railhead** — the town's name
+  for anywhere else, and the field a second town's traffic will carry when
+  decision #8 brings a second town. **What the messages say is decision #4,
+  Kyle's**: the content is a placeholder in the spec's own kinds, built so
+  the machinery can be proved.
+- **The delivery needs no new UI.** A landed message is a posting on the
+  board, drawn by the panel unit 1 built — D71's point exactly: a new kind
+  costs one posting and no new delivery. How the wire's traffic is *seen* —
+  clacking poles, a message at the office — is decision #5, Kyle's; a landed
+  card is diegetic visibility and ships without it.
+- **Rejected: client-side timers, a client-decided arrival.** A message that
+  lands on the client's clock and the server's disagree is a desync with a
+  telegram on it; the server owns the answer (D30/D32), and the board read is
+  the server's event.
+- **Rejected: a wire UI of its own.** The board is the delivery mechanism
+  D71 named; a screen that exists to be the wire's screen reads as a
+  spreadsheet with a Morse code hobby.
+- **Rejected: news as a notification or a quest-log entry.** A marker
+  pointing at a place is what the board exists to replace; the player has to
+  ask, and the ask is the game.
+- **Rejected: a second town before decision #8.** The machinery carries
+  between towns when there are towns; the railhead is the field that will
+  carry it, and `Wire::take` is the seam a second town's traffic enters by.
+- **What stays open — Kyle's:** decision #4 (what a posting says and what it
+  offers — the seed is placeholder), decision #5 (how the wire's traffic is
+  visible — the card's face does not yet wear the place; the proof reads it
+  from the card's hover title, and whether the face should wear it is #5's),
+  decision #8 (the treaty and town names, and the relationship between the
+  towns), and `WIRE_TRAVEL_HOURS` as a proposal measured and asked with, not
+  invented.
 
 **D133 — 2026-12-10 — The bright patch on the west row is identified and
 fixed: it is the general store's north-gable side window — bare glass with no
