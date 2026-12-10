@@ -52,6 +52,29 @@ pub struct UiSpec {
     pub body_lh: u32,
     /// Heading type size.
     pub heading_px: u32,
+    /// The bench's camera pan, in milliseconds (Phase 1b, unit 3): when the
+    /// bench opens, the panel's contents settle onto the grid like the
+    /// player's own eyes moving to a bench — never a cutscene, the body
+    /// never moves, the world keeps running behind (D70). **A proposal:
+    /// the bench camera framing is decision #2 (WESTERN-LAYER § 7.3), and
+    /// it is Kyle's.**
+    pub bench_pan_ms: u32,
+    /// The pan's travel, in unscaled pixels: one slot plus one gutter — the
+    /// camera pans over the table by one cell's width. **A proposal:
+    /// decision #2's, like the rest of the framing.**
+    pub bench_pan_dx: u32,
+    /// The hammer smash's timeline, in milliseconds: wind-up, fall, impact,
+    /// recover (Phase 1b, unit 3). The server granted the craft before the
+    /// hammer moved; this is the performance of an answer that already is.
+    /// **A proposal: the swing's timing curve is decision #2's.**
+    pub bench_swing_ms: u32,
+    /// The impact's moment within the timeline, in percent of
+    /// `bench_swing_ms`: when the hammer lands, the grid shakes, the shape
+    /// flies apart, and the grid clears. **A proposal: decision #2's.**
+    pub bench_impact_pct: u32,
+    /// The grid's shake amplitude at impact, in unscaled pixels. **A
+    /// proposal: decision #2's.**
+    pub bench_shake_px: u32,
 }
 
 impl Default for UiSpec {
@@ -66,6 +89,11 @@ impl Default for UiSpec {
             body_px: 14,
             body_lh: 20,
             heading_px: 18,
+            bench_pan_ms: 320,
+            bench_pan_dx: 42,
+            bench_swing_ms: 640,
+            bench_impact_pct: 58,
+            bench_shake_px: 3,
         }
     }
 }
@@ -235,6 +263,28 @@ mod tests {
         assert_eq!(s.body_px, 14);
         assert_eq!(s.body_lh, 20);
         assert_eq!(s.heading_px, 18);
+    }
+
+    #[test]
+    fn the_bench_presentation_carries_its_proposed_numbers() {
+        // Phase 1b, unit 3: the camera pan, the swing's timeline and the
+        // impact's moment are proposals until Kyle settles them (decision
+        // #2, WESTERN-LAYER § 7.3 — the bench camera framing and the
+        // hammer swing's timing are his). If this test moves, the design
+        // moved — say so in the spec, do not just edit the numbers.
+        let s = UiSpec::default();
+        assert_eq!(s.bench_pan_ms, 320);
+        assert_eq!(s.bench_pan_dx, 42);
+        assert_eq!(s.bench_swing_ms, 640);
+        assert_eq!(s.bench_impact_pct, 58);
+        assert_eq!(s.bench_shake_px, 3);
+        // The pan travels one cell's width: a slot plus a gutter — the
+        // camera pans over the table by one cell, not across the panel.
+        assert_eq!(s.bench_pan_dx, s.slot + s.gutter);
+        // The impact lands inside the timeline, and the shake is small
+        // enough to rattle the grid, not move it.
+        assert!(s.bench_impact_pct > 0 && s.bench_impact_pct < 100);
+        assert!(s.bench_shake_px <= s.gutter * 2);
     }
 
     #[test]

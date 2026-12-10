@@ -484,7 +484,8 @@ def main():
             {"id": r["id"], "inputs": r["inputs"], "outputs": r["outputs"]} for r in table
         ]
         ids = [r["id"] for r in table]
-        if ids != ["saw_planks", "smelt_glass", "press_adobe", "frame_lamp"]:
+        if ids != ["saw_planks", "smelt_glass", "press_adobe", "frame_lamp",
+                   "split_stick", "make_hammer"]:
             failures.append(f"the recipe table is not the graph: {ids}")
 
         # The craft bar lights what the pack can feed — display only (D60).

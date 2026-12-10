@@ -496,7 +496,9 @@ def main():
             {"client": client, "grid": [PLANK] + [None] * 8},
         )
         report["grid_no_shape"] = {"status": code, "why": why}
-        if code != 400 or "saw planks" not in why:
+        # Since unit 3 the nearest recipe to a lone plank is the stick it
+        # splits into — the refusal names the shape the graph wanted.
+        if code != 400 or "make a stick" not in why:
             failures.append(f"the near-miss grid was answered {code}: {why}")
         # A grid that is not nine cells.
         code, why = post(
@@ -544,7 +546,8 @@ def main():
             if not r.get("shape"):
                 failures.append(f"recipe {r['id']} publishes no shape")
         ids = [r["id"] for r in table]
-        if ids != ["saw_planks", "smelt_glass", "press_adobe", "frame_lamp"]:
+        if ids != ["saw_planks", "smelt_glass", "press_adobe", "frame_lamp",
+                   "split_stick", "make_hammer"]:
             failures.append(f"the recipe table is not the graph: {ids}")
 
         # ---- the capture held the world: the edit log is the same records
