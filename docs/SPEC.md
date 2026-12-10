@@ -1418,6 +1418,87 @@ This spec is ready to be built when:
 
 Each decision is atomic: when, what, why, and what was rejected.
 
+**D132 — 2026-12-10 — The facades stop reading as a grid of identical 1 m
+panels: the plank material grows four structural grammars — one per atlas
+variant — so neighbouring blocks show different board widths, nail rhythms,
+board-end seams and knots instead of one stamped picture with four noise
+seeds. This is D118's fourth open item, the one D119 deferred as "a unit of
+its own".**
+
+**The defect, reproduced.** Kyle's first complaint was that he does not see a
+toon of visual differences between checks, and the facade was a standing part
+of it: the west row's walls, shot at `--spawn 33,50 --hour 11` looking west,
+read as "a grid of identical, repeated 1 m-like panels" with "the small dark
+rectangular marks recur[ring] in almost exactly the same arrangement on many
+panels, giving them a stamped or tiled appearance" (MiniMax vision, before
+picture `docs/proofs/d132-facade-west-before.png`). The cause was in
+`paint_plank`: all four variants carried the **same structure** — four boards
+per tile, gaps at the same heights, nails at u = 0.09/0.91 — and differed only
+in their noise seed. Position-hashed variant choice (D95's merge key kept the
+variant, so the tiles are not collapsed) therefore stamped one picture across
+the wall. The variant *mechanism* was never wrong; the variant *content* was.
+
+**The fix.** `paint_plank` now takes the variant and draws one of four
+grammars: **0** the original four-board wall (nails near both ends); **1**
+three broad boards (wider shadow gap, nails set in at u = 0.20/0.80, one
+seeded knot per tile); **2** six narrow lining boards (one dark pixel row per
+gap — at 32 px and six boards a tighter gap falls below the pixel and the
+boards dissolve, measured: 0.19 of a board lands exactly one band per gap);
+**3** four boards with a staggered board-end seam on every board (a
+SplitMix64 `board_hash` staggers the seams and places two knots) and a heavier
+bleach — silvered frontier boards. The knots are round in metres (the radius
+is 5.5 cm in both axes, scaled by the board count), sited at a board's middle
+so they never cross a gap or a tile edge; every seam stays in u = 0.25..0.75
+so two neighbouring blocks never double one into a thick line. Every grammar
+is a whole number of boards per tile and the gap is drawn at the head of every
+board, so the boards still tile seamlessly across block boundaries — the tile
+edge falls on a board boundary, exactly as one board meeting the next does on
+a real wall. The grain, the per-board tone and the bleach/stain layers are
+unchanged and still the noise; the structure is now the variant's own.
+
+**The pictures.** `docs/proofs/d132-facade-west-before.png` / `-after.png` —
+the same camera (`tools/proofs/town.py --spawn 33,50 --yaw π/2 --hour 11
+--day-length 86400`, `?edit=0`, overlays hidden), the only difference the
+regenerated atlas. The vision read of the pair: BEFORE "a rigid grid of nearly
+identical repeating panels, with the dark nail marks and vertical board gaps
+arranged in the same predictable pattern"; AFTER "more variation in board
+widths, knots, seams, and the spacing/rhythm of the nail marks … looks more
+like real, varied wooden siding." The one bright patch the read flagged on
+the right wall was cropped from both frames and confirmed **pre-existing** in
+both, not introduced here. The street frame (`docs/proofs/d132-street-after.png`)
+reads 7/10 as a coherent warm western scene with no new artifacts; the east
+row (`docs/proofs/d132-street-east-after.png`) likewise. The four grammars
+were measured, not asserted: the tile gap rows are 4 / 3 / 6 / 4 bands
+(`assets/textures/atlas.png`, variant order), and the atlas is byte-reproducible
+two builds running.
+
+**Rejected.** *More variants per material* — eight tiles instead of four
+doubles the atlas for a difference the fourth grammar already covers, and the
+manifest's variant count is a palette-wide constant (29 × 4). *Sub-block plank
+geometry* (real boards as ⅛-block meshes) — the right long-term answer for
+the facade's depth, but it is town-geometry and mesher work, not a texture
+change, and the ¼/⅛ grammar already carries the trim; the stamp was the tile's
+fault, and the tile is where the read lives. *Per-block tint at the mesher*
+(a seeded luminance offset per block) — it would vary tone without varying
+structure, and the read asked for structure: the nail marks and board widths,
+not just the shade. *Touching the street's plum anchor* — the street tests are
+pinned to road pixels and shadow geometry (D105), and the plank change leaves
+them green untouched.
+
+**Measured.** `cargo run --release -p asset-gen -- build` + `check`: **146
+checks, 0 failures**; two independent builds are `cmp`-identical for both
+`atlas.png` and `atlas.json`; the terrain preview regenerated (green 0.000%,
+mean saturation 0.433). `cargo test --workspace`: **545 passed, 0 failed, 2
+ignored** — the atlas-embedded client tests (the street plum anchor, the
+road-shadow kerb-touch) pass against the new bytes. `cargo fmt --all -- --check`
+clean; `cargo clippy --workspace --all-targets -- -D warnings` clean; `cargo
+build --release` and `tools/build-wasm.sh` clean (the client code is
+untouched — the web client fetches the atlas at runtime, so the wasm is
+byte-unchanged). **Not verified:** a human playtest — the reads are the
+MiniMax vision API's; the facade at the *east* row's false fronts was shot but
+not read separately; the pre-existing bright patch on one west facade is still
+there and is not this unit's.
+
 **D131 — 2026-12-10 — The cast gets faces: the townsman and the rider grow
 eyes, brows, a nose, a moustache and ears; the horse grows eyes; the
 townsman's blob hands become hands with a palm, fingers and a thumb — all

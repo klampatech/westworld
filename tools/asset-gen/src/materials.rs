@@ -191,7 +191,7 @@ pub const MATERIALS: [Material; 29] = [
         hex: 0x8a6a4a,
         kind: Kind::Plank,
         allows_green: false,
-        note: "frontier boards",
+        note: "frontier boards — four structural grammars, one per variant (D132)",
     },
     Material {
         name: "adobe",
@@ -410,7 +410,7 @@ pub fn paint(m: &Material, variant: u32) -> Vec<u8> {
                 Kind::CapRock => paint_rock(base, seed, u, v, false),
                 Kind::Sand => paint_sand(base, seed, u, v),
                 Kind::Gravel => paint_gravel(base, seed, u, v),
-                Kind::Plank => paint_plank(base, seed, u, v),
+                Kind::Plank => paint_plank(base, seed, variant, u, v),
                 Kind::Bark => paint_bark(base, seed, u, v),
                 Kind::Foliage => paint_foliage(base, seed, u, v),
                 Kind::Metal => paint_metal(base, seed, u, v),
@@ -514,12 +514,34 @@ fn paint_gravel(base: [f64; 3], seed: u64, u: f64, v: f64) -> [f64; 3] {
     c
 }
 
-fn paint_plank(base: [f64; 3], seed: u64, u: f64, v: f64) -> [f64; 3] {
-    const BOARDS: f64 = 4.0;
-    let board = (v * BOARDS).floor();
-    let within = v * BOARDS - board;
+fn paint_plank(base: [f64; 3], seed: u64, variant: u32, u: f64, v: f64) -> [f64; 3] {
+    // Four grammars, one per variant (D132). The wall used to stamp: every
+    // variant carried the same four boards, the same gap heights and nails at
+    // the same u, so the only difference between neighbouring blocks was a
+    // noise seed — and the facade read as a grid of identical panels with the
+    // dark nail marks repeated in the same arrangement (the D118 fourth open
+    // item Kyle saw). The structure is now the variant's own: the board count,
+    // the gap depth, the nail rhythm, the knots and the board-end seams. Only
+    // the grain and the bleach stay noise.
+    //
+    // Every variant is a whole number of boards per tile, and the gap is drawn
+    // at the head of every board, so the boards still tile seamlessly across
+    // block boundaries: the tile's edges fall on a board boundary, and two
+    // neighbouring blocks each draw their own gap line — the same picture real
+    // siding makes where one board meets the next.
+    let (boards, gap_hard, gap_soft): (f64, f64, f64) = match variant % 4 {
+        1 => (3.0, 0.09, 0.16), // broad sawn boards, wide shadow gap
+        // Narrow lining boards. The gap is 0.19 of a board — at 32 px a tile
+        // and six boards, that is exactly one dark pixel row per gap, the same
+        // weight the four-board gap carries; a tighter gap falls below the
+        // pixel and the boards dissolve into one another.
+        2 => (6.0, 0.19, 0.30),
+        _ => (4.0, 0.07, 0.13), // the original four-board wall
+    };
+    let board = (v * boards).floor();
+    let within = v * boards - board;
     // Each board has its own tone, so the wall is not one flat colour.
-    let tone = tile_noise(seed ^ 0x11, 0.37, (board + 0.5) / BOARDS, 1, 4);
+    let tone = tile_noise(seed ^ 0x11, 0.37, (board + 0.5) / boards, 1, 4);
     let mut c = scale(base, 1.0 + 0.12 * tone);
     // Grain: strokes along the board at two rates. The grain is the plank's
     // structure — long coherent lines the saw left behind — and the pressure
@@ -527,27 +549,109 @@ fn paint_plank(base: [f64; 3], seed: u64, u: f64, v: f64) -> [f64; 3] {
     c = scale(c, 1.0 + 0.14 * stroke(seed ^ 0x22, u, v, 2, 9));
     c = scale(c, 1.0 + 0.06 * stroke(seed ^ 0x28, u, v, 3, 13));
     // The gap between boards.
-    if within < 0.07 {
+    if within < gap_hard {
         c = scale(c, 0.55);
-    } else if within < 0.13 {
+    } else if within < gap_soft {
         c = scale(c, 0.86);
     }
-    // Nails near the ends of each board.
-    let nail_u = (u - 0.09).abs().min((u - 0.91).abs());
+    // The nails: their rhythm belongs to the grammar. Two near the ends
+    // (original), two set in from the ends (broad), one per narrow board, one
+    // at the centre of each board — a different row of fasteners per variant.
+    let nail_us: &[f64] = match variant % 4 {
+        1 => &[0.20, 0.80],
+        2 => &[0.09],
+        3 => &[0.50],
+        _ => &[0.09, 0.91],
+    };
     let nail_v = (within - 0.5).abs();
-    if nail_u < 0.022 && nail_v < 0.12 {
-        c = scale(c, 0.62);
+    for &nu in nail_us {
+        if (u - nu).abs() < 0.022 && nail_v < 0.12 {
+            c = scale(c, 0.62);
+        }
     }
-    // Sun fade: broad patches of bleach, and a stain where the water sat.
+    // The board-end seams (grammars 2 and 3): the end of a board lands
+    // mid-tile — one seam on a seeded board for the narrow lining, a staggered
+    // seam on every board for the short-board wall. The u stays clear of the
+    // tile edge (0.25..0.75) so two neighbouring blocks never double a seam
+    // into one thick line. A seam is a vertical dark line across the board's
+    // own face, stopping at the gap.
+    if variant % 4 >= 2 {
+        let per_board = variant % 4 == 3;
+        let seam_board = if per_board {
+            board
+        } else {
+            let r = tile_noise(seed ^ 0x55, 0.61, 0.61, 1, 1) * 0.5 + 0.5;
+            (r * boards).floor().min(boards - 1.0)
+        };
+        if board == seam_board && within > gap_soft {
+            let frac = board_hash(seed, board);
+            let seam_u = 0.25 + 0.50 * frac;
+            if (u - seam_u).abs() < 0.012 {
+                c = scale(c, 0.55);
+            }
+        }
+    }
+    // The knots (grammars 1 and 3): a dark core, a tight ring, and a soft halo
+    // where the grain swells around it. The radius is 5.5 cm in both axes — a
+    // knot is round in the wood, not in the tile — and the centre sits at the
+    // board's middle, so it never crosses a gap or a tile edge.
+    if variant % 4 == 1 || variant % 4 == 3 {
+        let knot_count = if variant % 4 == 3 { 2 } else { 1 };
+        for k in 0..knot_count {
+            let r = board_hash(seed ^ (0x100 + k as u64), k as f64);
+            let knot_board = (r * boards).floor().min(boards - 1.0);
+            if board == knot_board {
+                let ku = 0.32 + 0.36 * board_hash(seed ^ (0x200 + k as u64), k as f64);
+                c = plank_knot(c, u, within, ku, boards);
+            }
+        }
+    }
+    // Sun fade: broad patches of bleach, and a stain where the water sat. The
+    // silvered grammar (3) wears more bleach at a lower threshold — boards the
+    // sun has greyed — which is a tone change inside the palette, not a new
+    // colour.
+    let silvered = variant % 4 == 3;
     let fade = tile_fbm(seed ^ 0x33, u, v, 2, 2, 2);
-    if fade > 0.15 {
-        c = mix(c, [0.86, 0.8, 0.7], (fade - 0.15) * 0.45);
+    let (fade_at, fade_k) = if silvered { (0.05, 0.75) } else { (0.15, 0.45) };
+    if fade > fade_at {
+        c = mix(c, [0.86, 0.8, 0.7], (fade - fade_at) * fade_k);
     }
     let stain = tile_fbm(seed ^ 0x44, u, v, 2, 3, 2);
     if stain < -0.30 {
         c = scale(c, 0.84);
     }
     c
+}
+
+/// A deterministic per-(seed, board) fraction in [0, 1): the stagger of a
+/// board-end seam and the placement of a knot. SplitMix64, the same mixer the
+/// variant hash uses, so the sequence differs per variant and per board.
+fn board_hash(seed: u64, board: f64) -> f64 {
+    let mut h = seed ^ (board as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    h ^= h >> 30;
+    h = h.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    h ^= h >> 27;
+    h = h.wrapping_mul(0x94D0_49BB_1331_11EB);
+    h ^= h >> 31;
+    (h % 1000) as f64 / 1000.0
+}
+
+/// One knot on a board: `u` in tile units, `within` in board units (0 at the
+/// board's head gap, 1 at its far edge), `ku` the knot's u centre, `boards`
+/// the tile's board count so the knot stays round in metres.
+fn plank_knot(c: [f64; 3], u: f64, within: f64, ku: f64, boards: f64) -> [f64; 3] {
+    let du = (u - ku) / 0.055;
+    let dw = (within - 0.55) / (0.055 * boards);
+    let d = (du * du + dw * dw).sqrt();
+    if d < 0.45 {
+        scale(c, 0.50)
+    } else if d < 1.0 {
+        scale(c, 0.70 + 0.12 * d)
+    } else if d < 1.5 {
+        scale(c, 0.90)
+    } else {
+        c
+    }
 }
 
 fn paint_bark(base: [f64; 3], seed: u64, u: f64, v: f64) -> [f64; 3] {
