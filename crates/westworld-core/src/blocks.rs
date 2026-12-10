@@ -130,6 +130,18 @@ pub fn block_table() -> Vec<BlockDef> {
             true,
             Sound::Stone
         ),
+        // The general store's painted sign (D136, roadmap F1): the sign
+        // board is six blocks wide, and the mesher repeats a tile once per
+        // block, so the painted band is sliced six ways — one tile per
+        // block of the board — and the band reads once, edge to edge. The
+        // tiles are the hero overlay composited by asset-gen (`sign.rs`);
+        // the blocks are how the boxes of the board wear them.
+        block!(24, "store_sign_0", "store_sign_0", true, true, Sound::Wood),
+        block!(25, "store_sign_1", "store_sign_1", true, true, Sound::Wood),
+        block!(26, "store_sign_2", "store_sign_2", true, true, Sound::Wood),
+        block!(27, "store_sign_3", "store_sign_3", true, true, Sound::Wood),
+        block!(28, "store_sign_4", "store_sign_4", true, true, Sound::Wood),
+        block!(29, "store_sign_5", "store_sign_5", true, true, Sound::Wood),
     ]
 }
 

@@ -12,6 +12,7 @@ use sha2::{Digest, Sha256};
 use westworld_core::atlas::{AtlasManifest, MaterialTiles, Tile};
 
 use crate::materials::{paint, MATERIALS, TILE, VARIANTS};
+use crate::sign;
 
 /// The atlas is a 512x512 image.
 pub const ATLAS: usize = 512;
@@ -58,6 +59,30 @@ impl Atlas {
                 allows_green: m.allows_green,
                 tiles,
             });
+        }
+
+        // The hero overlay (D136, roadmap F1): the general store's painted
+        // sign, composited over the generated base by `sign.rs` and measured
+        // by `check_atlas` like every other tile. One tile per slice — the
+        // mesher repeats a tile once per block, so a six-block board wears
+        // six slices and the band reads once.
+        for (i, tile_px) in sign::sign_tiles().iter().enumerate() {
+            let (cx, cy) = (slot % GRID, slot / GRID);
+            let inner_x = cx * CELL + GUTTER;
+            let inner_y = cy * CELL + GUTTER;
+            blit_with_gutter(&mut pixels, inner_x, inner_y, tile_px);
+            materials.push(MaterialTiles {
+                name: format!("store_sign_{i}"),
+                allows_green: false,
+                tiles: vec![Tile {
+                    index: slot as u32,
+                    x: inner_x as u32,
+                    y: inner_y as u32,
+                    w: TILE as u32,
+                    h: TILE as u32,
+                }],
+            });
+            slot += 1;
         }
 
         let manifest = AtlasManifest {
@@ -137,8 +162,11 @@ mod tests {
     #[test]
     fn the_atlas_holds_every_tile() {
         let atlas = Atlas::build();
-        assert_eq!(atlas.tile_count(), MATERIALS.len() * VARIANTS as usize);
-        assert_eq!(atlas.tile_count(), 116);
+        assert_eq!(
+            atlas.tile_count(),
+            MATERIALS.len() * VARIANTS as usize + sign::SLICES
+        );
+        assert_eq!(atlas.tile_count(), 122);
     }
 
     #[test]

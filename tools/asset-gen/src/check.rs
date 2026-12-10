@@ -256,6 +256,97 @@ pub fn check_atlas(atlas: &Atlas) -> Report {
         });
     }
 
+    // The hero overlay's tiles (D136): the runbook § 3's rule is that the
+    // checks run on the composite, so every overlay tile is measured like a
+    // painted tile — green, variation, structure, saturation. The seam check
+    // is the one rule that does not apply: a sign slice is not a tiling
+    // texture, its wrap edge is where the next slice's letters begin.
+    for entry in atlas.manifest.materials.iter() {
+        if MATERIALS.iter().any(|m| m.name == entry.name) {
+            continue;
+        }
+        let mut green = 0usize;
+        let mut pixels = 0usize;
+        let mut lum = Vec::new();
+        let mut blocks = Vec::new();
+        let mut sat_sum = 0.0;
+        for tile in &entry.tiles {
+            let px = atlas.tile_pixels(tile);
+            for p in px.chunks(4) {
+                pixels += 1;
+                if is_saturated_green(p) {
+                    green += 1;
+                }
+                lum.push(luminance(p));
+                sat_sum += saturation(p);
+            }
+            let side = TILE / BOX;
+            for by in 0..side {
+                for bx in 0..side {
+                    let mut s = 0.0;
+                    for y in 0..BOX {
+                        for x in 0..BOX {
+                            let i = ((by * BOX + y) * TILE + (bx * BOX + x)) * 4;
+                            s += luminance(&px[i..i + 4]);
+                        }
+                    }
+                    blocks.push(s / (BOX * BOX) as f64);
+                }
+            }
+        }
+        let mean = lum.iter().sum::<f64>() / lum.len() as f64;
+        let var = lum.iter().map(|l| (l - mean) * (l - mean)).sum::<f64>() / lum.len() as f64;
+        let variation = if mean > 1e-6 { var.sqrt() / mean } else { 0.0 };
+        let green_share = green as f64 / pixels as f64;
+        let mean_sat = sat_sum / pixels as f64;
+        let structure = if var > 1e-9 {
+            let bmean = blocks.iter().sum::<f64>() / blocks.len() as f64;
+            let bvar = blocks
+                .iter()
+                .map(|b| (b - bmean) * (b - bmean))
+                .sum::<f64>()
+                / blocks.len() as f64;
+            bvar / var
+        } else {
+            0.0
+        };
+
+        if !entry.allows_green && green > 0 {
+            report.failures.push(format!(
+                "{}: {} saturated-green pixels, and it is not allowed to be green",
+                entry.name, green
+            ));
+        }
+        if variation < 0.035 {
+            report.failures.push(format!(
+                "{}: tonal variation {variation:.4} — a flat overlay tile fails rule 2",
+                entry.name
+            ));
+        }
+        if structure < STRUCTURE_FLOOR {
+            report.failures.push(format!(
+                "{}: structure {structure:.3} is under the {STRUCTURE_FLOOR:.2} floor — the overlay tile fails rule 2",
+                entry.name
+            ));
+        }
+        if mean_sat > SATURATION_CAP {
+            report.failures.push(format!(
+                "{}: mean saturation {mean_sat:.3} is above the {SATURATION_CAP:.2} cap — candy fails rule 3",
+                entry.name
+            ));
+        }
+
+        report.materials.push(MaterialReport {
+            name: entry.name.to_string(),
+            allows_green: entry.allows_green,
+            green: green_share,
+            variation,
+            structure,
+            saturation: mean_sat,
+            seam: 0.0,
+        });
+    }
+
     // The manifest itself: every tile inside the atlas, none overlapping.
     let mut seen = std::collections::HashSet::new();
     for m in &atlas.manifest.materials {
@@ -339,7 +430,12 @@ mod tests {
             "the atlas breaks the rulebook: {:#?}",
             report.failures
         );
-        assert_eq!(report.materials.len(), MATERIALS.len());
+        // The painted palette plus the hero overlay's six sign tiles (D136):
+        // the rules run on the composite, so the overlay is measured too.
+        assert_eq!(
+            report.materials.len(),
+            MATERIALS.len() + crate::sign::SLICES
+        );
     }
 
     #[test]

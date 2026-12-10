@@ -15,6 +15,7 @@ mod materials;
 mod model;
 mod noise;
 mod preview;
+mod sign;
 mod sound;
 
 use std::path::{Path, PathBuf};
