@@ -964,6 +964,129 @@ mod tests {
         }
     }
 
+    // ── the rider (D126) ────────────────────────────────────────────────
+
+    const RIDER_GLB: &[u8] = include_bytes!("../../../assets/models/rider/rider-rigged.glb");
+
+    fn rider_parsed() -> GltfModel {
+        GltfModel::parse(RIDER_GLB).expect("the committed rider GLB parses")
+    }
+
+    #[test]
+    fn the_rider_glb_parses() {
+        let m = rider_parsed();
+        assert!(!m.primitives.is_empty(), "no primitives parsed");
+        assert_eq!(m.bones.len(), m.joint_nodes.len());
+        assert_eq!(m.bones.len(), 11, "the rider rig has eleven bones");
+        let mut tris = 0;
+        for prim in &m.primitives {
+            assert_eq!(prim.positions.len(), prim.normals.len());
+            assert_eq!(prim.positions.len(), prim.uvs.len());
+            assert_eq!(prim.positions.len(), prim.joints.len());
+            assert_eq!(prim.positions.len(), prim.weights.len());
+            assert!(prim.indices.len() % 3 == 0, "indices are not triangles");
+            tris += prim.indices.len() / 3;
+            for w in &prim.weights {
+                let sum: f32 = w.iter().sum();
+                assert!((sum - 1.0).abs() < 0.01, "weights sum to {sum}");
+            }
+        }
+        assert_eq!(tris, 1804, "the rider lost or gained tris in the export");
+    }
+
+    #[test]
+    fn the_rider_sits_at_its_root() {
+        // The seated contract: the root is the saddle seat (D30), so the
+        // pelvis sits just above it, the hat above that, the boots hang
+        // below, and the knees reach forward — glTF forward is -z, the same
+        // way the horse reaches.
+        let m = rider_parsed();
+        let pose = Pose {
+            position: [8.5, 41.0, 8.5],
+            yaw: 0.0,
+            gait: 0.0,
+            stride: 0.0,
+        };
+        let mesh = m.mesh(&pose, &atlas(), &flat_world(), &Sun::default());
+        assert!(!mesh.vertices.is_empty());
+        let mut min_y = f32::MAX;
+        let mut max_y = f32::MIN;
+        let mut forward = 0usize;
+        let mut at_root = 0usize;
+        for v in mesh.vertices.chunks(VERTEX_FLOATS) {
+            for f in v {
+                assert!(f.is_finite(), "a rider vertex went non-finite");
+            }
+            let y = v[1] - 41.0;
+            min_y = min_y.min(y);
+            max_y = max_y.max(y);
+            if (0.0..0.3).contains(&y) {
+                at_root += 1;
+            }
+            if v[2] < 8.5 - 0.25 {
+                forward += 1;
+            }
+        }
+        assert!(
+            at_root > 0,
+            "no pelvis at the root — the rider is not seated at its seat"
+        );
+        assert!(
+            min_y < -0.3,
+            "the rider's boots do not hang below the seat: min y {min_y}"
+        );
+        assert!(
+            max_y > 0.8 && max_y < 1.3,
+            "the hat is out of scale: max y {max_y}"
+        );
+        assert!(
+            forward > 0,
+            "no geometry forward of the rider — the knees vanished"
+        );
+    }
+
+    #[test]
+    fn the_glb_rider_and_the_box_rider_agree_on_the_seat_convention() {
+        // Both channels place the rider's root at the saddle seat, so the
+        // two figures must stand at the same heights from it. This pins the
+        // origin convention the server's seat (D30) is written against: if
+        // the GLB rider's root ever drifts from the box rider's, the rider
+        // floats or sinks in the game, and this test says so first.
+        let box_rider: Model =
+            serde_json::from_str(include_str!("../../../assets/models/rider.json")).unwrap();
+        let pose = Pose {
+            position: [8.5, 41.0, 8.5],
+            yaw: 0.0,
+            gait: 0.0,
+            stride: 0.0,
+        };
+        let world = flat_world();
+        let atlas = atlas();
+        let sun = Sun::default();
+        let glb = rider_parsed().mesh(&pose, &atlas, &world, &sun);
+        let boxed = crate::model_mesh::mesh_model(&box_rider, &pose, &atlas, &world, &sun);
+        let mut glb_lo = f32::MAX;
+        let mut glb_hi = f32::MIN;
+        let mut box_lo = f32::MAX;
+        let mut box_hi = f32::MIN;
+        for v in glb.vertices.chunks(VERTEX_FLOATS) {
+            glb_lo = glb_lo.min(v[1]);
+            glb_hi = glb_hi.max(v[1]);
+        }
+        for v in boxed.vertices.chunks(VERTEX_FLOATS) {
+            box_lo = box_lo.min(v[1]);
+            box_hi = box_hi.max(v[1]);
+        }
+        assert!(
+            (glb_hi - box_hi).abs() < 0.25,
+            "hat tops disagree: GLB {glb_hi} vs box {box_hi}"
+        );
+        assert!(
+            (glb_lo - box_lo).abs() < 0.25,
+            "boot bottoms disagree: GLB {glb_lo} vs box {box_lo}"
+        );
+    }
+
     #[test]
     fn the_box_horse_and_the_glb_horse_agree_on_where_the_seat_is() {
         // The rider is seated by the box model's saddle until this unit's

@@ -1372,6 +1372,139 @@ This spec is ready to be built when:
 
 Each decision is atomic: when, what, why, and what was rejected.
 
+**D126 — 2026-12-10 — The rider goes through the 3D pipeline and into the
+game: `tools/props/specs/rider.json` → a pose-tested rigged seated GLB
+(11 bones, 1804 tris), served at `/models/rider/rider-rigged.glb` and drawn
+by the client on every horse it does not ride itself — and the pipeline's
+two broken D21 requirements are fixed and measured on the way: the blocks
+remesh that silently dropped whole shells, and the primitive face order that
+made every export non-reproducible.**
+
+The rider was the batch the focus named after the horse (D122's handoff:
+"the rider (cast figure on the horse) is the batch the focus named"). The
+spec is 28 parts and 11 bones — root/spine/head, upper+lower arm and leg per
+side — a **seated** figure built at the box rider's origin convention: the
+root is the saddle seat (D30), so the seat stays the box horse's saddle the
+simulation's mounted eye height is written against. **1804 tris, height
+1.664 m.** The materials are the four the box rider already uses (`skin`,
+`cloth_light`, `cloth_dark`, `leather`) — all in the atlas, all passing
+through `atlas_material` unchanged, so no art-direction check moves. The
+pose test swings `arm_upper.L` −35° and measures `hand.L` travel **0.279
+m**; a rig that does not move the mesh fails the build, as D122 set it.
+
+Three build-and-read passes, each judged on the picture: (1) the first read
+— "broadly recognizable as a seated human rider" — with the defects named:
+the boots read as forward-stretched legs, the arms as straight-forward
+reach, the shoulder joins muddy; (2) the fix pass tucked the arms in, widened
+the stance, reshaped the boots (shorter forward reach, toe down), shrank the
+shoulder joints and re-framed both cameras to hold the hat; (3) the reads
+now: "the seated silhouette reads" (front), thighs-forward / shins-down /
+boots-as-feet confirmed (side), and the posed render "attached at the
+shoulder… no tearing, no detached pieces". What remains named and unchased:
+the rider's dark lower body blends into the horse and the arms hide from
+behind — material items for a later unit that can change the atlas with a
+check, not geometry breaks.
+
+The in-game wiring mirrors D124's horse exactly: the server serves
+`/models/rider/rider-rigged.glb` (`model/gltf-binary`); the client fetches
+it **optionally** (a server without it leaves the box rider; a client that
+cannot parse it says so instead of drawing nothing), and `entity_meshes`
+draws the GLB rider at the box saddle's seat when it is present. Three new
+gltf tests pin the contract: the committed GLB parses (11 bones, 1804 tris,
+weights sum to 1, every index in range, every vertex finite); the rider sits
+at its root (pelvis at the seat, boots below, hat above, knees forward);
+and the GLB rider and the box rider agree on the seat convention within
+0.25 m at the same pose. **171 client tests, 0 failed.**
+
+**Two toolchain defects, both measured, both fixed in the pipeline** (the
+runbook's rule: a failing command is a finding — fix the command, log it):
+
+1. *The blocks remesh was broken.* Blender 4.3.2's REMESH modifier in BLOCKS
+   mode **ignores `voxel_size` outright** — a 1 m cube returns the same 1352
+   verts at 0.05, 0.1 and 0.2, at any object scale — and a joined multi-shell
+   mesh **loses whole shells** (the rider's joined remesh kept 36 of its 958
+   verts; boolean-union → remesh kept 108). This is also why the committed
+   `horse-blocks.glb` was partial: 12.7 KB for a 1.8 m horse. The VOXEL mode
+   honours the size but returns a smooth surface, which is not what D21
+   requirement 2 asks for. So `build.py::blocks_remesh` is now the
+   pipeline's own voxel remesh: ray-parity fill per part (every primitive is
+   a closed manifold), union = OR of the insides — which is what makes
+   overlapping shells count once — then one axis-aligned quad per exposed
+   face, windings CCW from outside. Deterministic, truly blocky, independent
+   of the broken modifier. Rider blocks: **1856 verts / 928 tris / 51 KB**;
+   horse blocks: **5736 verts / 2868 tris / 156 KB**. The blocks read: "a
+   seated human figure built from axis-aligned blocks… no through-holes… no
+   inverted faces" (an earlier flat-lit probe read called the interior
+   hollow; re-lit with the build's own sun/fill/bounce from two angles, the
+   mesh reads closed).
+
+2. *The export was not reproducible.* D21 requirement 3 says "the same spec
+   always produces the same bytes" — and on this toolchain that was false,
+   measured: the primitive operators emit the same vertex positions every
+   run but a **different face/loop order per process** (three runs of one UV
+   sphere: identical positions, three different face hashes, three different
+   triangulations), and the glTF exporter triangulates via
+   `calc_loop_triangles` whatever order it is handed. Two runs of the
+   identical horse spec produced **12 differing index buffers** and different
+   file lengths. `PYTHONHASHSEED=0` does not fix it (the order lives in the
+   C++ kernel, not Python hashing); the export **is** deterministic within a
+   process (two exports of one scene, byte-identical). The fix is
+   `canonicalize_mesh`: every part's faces are sorted by a canonical key (the
+   min rotation of the face's vertex ring) before anything else touches the
+   mesh, carrying each face's UVs and smooth flag with it — vertices are
+   untouched, so geometry and shading are exactly what the spec asked for.
+   After the fix, **two independent builds of each model produce
+   byte-identical rigged and blocks GLBs** — requirement 3 is true for the
+   first time. The horse rigged GLB was re-committed with the canonical order
+   (geometry identical: same vertices, same 0.229 m pose-test travel) and
+   **`horse.sh` re-run green** against it before the commit landed — the
+   alternative (keep the old bytes, fix the pipeline for future builds)
+   would have left a committed artifact that cannot be reproduced from
+   source.
+
+**Rejected:** chasing the rider's remaining read items (dark lower body,
+hidden arms) with more spec passes in this unit — they are material/context
+items (the observer shoots from behind a north-facing horse; there are no
+reins in the frame), and the box rider carried the same materials; monkey-
+patching Blender's exporter cache keys (which are `id()`-based) to force
+determinism — the canonicalization fix is in our script, version-portable,
+and touches no system addon; rebuilding the horse GLB without re-proving it
+— `horse.sh` ran green against the new bytes first; touching
+`crates/westworld-client/src/ui` or the Phase 1b worktree — another session
+owns that, per the contract; and a human has not seen the mounted rider yet —
+that stays open, as it has since D124.
+
+**Verified** (all executed): `blender --background --factory-startup --python
+tools/props/build.py` → **BUILD OK** for both specs (rider: 1.664 m, 1804
+tris, `hand.L` travels 0.279 m; horse: 1.769 m, 1852 tris, `front_upper_leg.L`
+travels 0.229 m), and two independent builds of each model produce
+**byte-identical** GLBs (rigged and blocks, both models — `cmp` clean);
+`cargo fmt --all -- --check` clean; `cargo test --workspace` green (171
+client tests including the three new rider tests, against the **committed**
+bytes); `cargo clippy --workspace --all-targets -- -D warnings` clean; the
+wasm-target clippy clean; `cargo build --release` green; `tools/build-wasm.sh`
+green; `cargo run -p asset-gen -- check` → **146 checks, 0 failures** (the
+atlas is untouched — the rider uses existing tiles). The route answered 200
+`model/gltf-binary` at **230,424 bytes** (the committed file) and
+`tools/proofs/rider-glb.sh` exited 0 on both runs; `horse.sh` exited 0
+against the re-committed horse GLB. The numerical proof the client drew what
+it fetched: the observer's entity triangles move **9,736 → 11,360** (+1,624
+= the GLB rider's 1804 minus the box rider's 180) between the before and
+after runs at identical cameras on a daylight server (`--hour 11
+--day-length 86400`, D125's trap). Pictures: `docs/proofs/d126-rider-
+{before,after}-{street,closeup}.png` (before "stiff, rigid, mannequin-like…
+rectangular/prismatic parts"; after "a deliberately upgraded humanoid… wide
+hat and crown, rounded head, layered/tapered torso, thin bent arms and
+legs… the silhouette has changed substantially from rigid stacked boxes into
+a recognizable cowboy-shaped figure", "seated on the horse… pelvis aligned
+to the saddle… feels mounted rather than merely floating", "clearly a person
+on a horse" at street distance), the model renders
+`d126-rider-model-{rest,side,posed,blocks}.png`, and the regenerated
+`horse-*.png` — each read with `minimax__understand_image`. **Not verified:**
+no human has seen the mounted rider; the blocks variants are D21
+requirement-2 proof artifacts — the game does not draw them; the before wasm
+was built from `origin/main` as it stood on 2026-12-10.
+
 **D125 — 2026-12-10 — The GLB horse's neck and head are re-posed to the
 forward-facing silhouette: the neck reaches up-forward from the chest, the
 head sits at the neck's end with the muzzle forward and slightly down, and

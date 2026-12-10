@@ -33,6 +33,7 @@
 //! GET  /entities              every horse, and who is riding it
 //! GET  /models/horse.json     the generated horse model
 //! GET  /models/rider.json     the generated rider model
+//! GET  /models/rider/rider-rigged.glb   the rigged rider (D126)
 //! GET  /models/townsman.json  the generated townsman model
 //! GET  /models/player.json    the generated standing player model
 //! GET  /models/animal.json    the generated animal model
@@ -328,6 +329,7 @@ async fn main() {
         .route("/models/player.json", get(model_player))
         .route("/models/animal.json", get(model_animal))
         .route("/models/horse/horse-rigged.glb", get(model_horse_glb))
+        .route("/models/rider/rider-rigged.glb", get(model_rider_glb))
         .route("/sounds.json", get(sounds_json))
         .route("/sounds/{name}", get(sound_file))
         .with_state(state.clone());
@@ -1202,6 +1204,14 @@ async fn model_horse(State(state): State<Arc<AppState>>) -> Response {
 async fn model_horse_glb(State(state): State<Arc<AppState>>) -> Response {
     file(
         &state.models.join("horse/horse-rigged.glb"),
+        "model/gltf-binary",
+    )
+    .await
+}
+
+async fn model_rider_glb(State(state): State<Arc<AppState>>) -> Response {
+    file(
+        &state.models.join("rider/rider-rigged.glb"),
         "model/gltf-binary",
     )
     .await

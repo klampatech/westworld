@@ -8,7 +8,14 @@ script is the machinery that came out of it: **any** model — townsman, horse,
 rider, prop with real geometry — is described by a JSON spec and built from
 source, rendered, pose-tested, remeshed to blocks and exported as skinned
 glTF. The spec is the source of truth; the script is deterministic, so the
-same spec always produces the same bytes (D21 requirement 3).
+same spec always produces the same bytes (D21 requirement 3) — as of D126,
+which is when that claim became true: Blender 4.3.2's primitive operators
+emit the same vertices but a different face ORDER per process, its glTF
+exporter triangulates whatever order it is handed, and its BLOCKS remesh
+ignores `voxel_size` and drops shells of joined meshes. `canonicalize_mesh`
+and the pipeline's own voxel remesh are the fixes; before D126 the same spec
+produced different GLB bytes run to run (measured: 12 index buffers differed
+between two runs of the identical horse spec).
 
 D21's four requirements, and where each is enforced:
 
@@ -39,6 +46,11 @@ The runbook § 4 traps are baked in, not re-learned:
     `"bone": "<name>"` when the author knows better than proximity.
   - a rig that does not move the mesh FAILS the build (exit 1), it does not
     pass with a warning.
+  - primitive face order is not stable across Blender processes (D126):
+    every part is canonicalised (`canonicalize_mesh`) before it is touched,
+    or the export is not reproducible.
+  - the BLOCKS remesh modifier is not trustworthy on this toolchain (D126):
+    `blocks_remesh` is the pipeline's own voxel fill, not the modifier.
 
 SPEC FORMAT (JSON)
 ------------------
@@ -136,7 +148,57 @@ def material(name, rgb, rough=0.92):
     return mat
 
 
+def canonicalize_mesh(me):
+    """Give one mesh a face order that does not depend on the process.
+
+    Measured on this toolchain (Blender 4.3.2, D126): the primitive operators
+    emit the same vertex positions every run, but their face/loop ORDER varies
+    per process (three runs of one sphere: identical positions, three different
+    face hashes and three different triangulations). The glTF exporter
+    triangulates via `calc_loop_triangles`, so the exported index buffer — and
+    the whole GLB — varied run to run, which is what broke D21 requirement 3's
+    "the same spec always produces the same bytes". Sorting faces by a
+    canonical key (the min rotation of the face's vertex ring) and carrying
+    each face's UVs and smooth flag with it makes the topology, and the export,
+    deterministic; vertices are untouched, so geometry and shading are exactly
+    what the spec asked for.
+    """
+    faces = [tuple(p.vertices) for p in me.polygons]
+    smooth = [p.use_smooth for p in me.polygons]
+
+    def canon(f):
+        n = len(f)
+        return min(tuple(f[i:] + f[:i]) for i in range(n))
+
+    order = sorted(range(len(faces)), key=lambda i: canon(faces[i]))
+    uv_layer = me.uv_layers.active
+    uv_name = uv_layer.name if uv_layer else None
+    uvs = {}
+    if uv_layer:
+        for poly in me.polygons:
+            for li in poly.loop_indices:
+                uvs[li] = tuple(uv_layer.data[li].uv)
+    verts = [tuple(v.co) for v in me.vertices]
+    new_faces = [faces[i] for i in order]
+    new_smooth = [smooth[i] for i in order]
+    new_uvs = []
+    if uv_layer:
+        for i in order:
+            for li in me.polygons[i].loop_indices:
+                new_uvs.append(uvs[li])
+    me.clear_geometry()
+    me.from_pydata(verts, [], new_faces)
+    for i, s in enumerate(new_smooth):
+        me.polygons[i].use_smooth = s
+    if uv_name and new_uvs:
+        nl = me.uv_layers.new(name=uv_name)
+        for i, uv in enumerate(new_uvs):
+            nl.data[i].uv = uv
+    me.update()
+
+
 def _finish(obj, name, loc, rot, scale, mat, smooth):
+    canonicalize_mesh(obj.data)
     obj.name = name
     obj.location = loc
     obj.rotation_euler = [math.radians(a) for a in rot]
@@ -467,31 +529,153 @@ def select_only(objects):
         bpy.context.view_layer.objects.active = objects[0]
 
 
+def _world_triangles(obj):
+    """One object's mesh as world-space triangles (numpy (m,3,3))."""
+    import numpy as np
+
+    verts = np.array([tuple(obj.matrix_world @ v.co) for v in obj.data.vertices])
+    obj.data.calc_loop_triangles()
+    return verts[np.array([t.vertices for t in obj.data.loop_triangles])]
+
+
+def _inside_mask(tris, centers, direction):
+    """Ray-parity fill: which voxel centres are inside a closed manifold.
+
+    One ray per voxel centre in a fixed, deliberately non-axis direction; a
+    centre inside an odd number of the part's triangles is inside the part.
+    Vectorised over centres, looped over parts — the union of the parts is
+    the OR of their insides, which is what makes overlapping shells count
+    once instead of twice.
+    """
+    import numpy as np
+
+    v0 = tris[:, 0, :]
+    e1 = tris[:, 1, :] - v0
+    e2 = tris[:, 2, :] - v0
+    h = np.cross(direction, e2)
+    a = np.einsum("ij,ij->i", e1, h)
+    valid = np.abs(a) > 1e-12
+    f = np.where(valid, 1.0 / np.where(valid, a, 1.0), 0.0)
+    s = centers[:, None, :] - v0[None, :, :]
+    u = np.einsum("kmi,mi->km", s, h) * f[None, :]
+    q = np.cross(s, e1[None, :, :])
+    v = np.einsum("kmi,i->km", q, direction) * f[None, :]
+    t = np.einsum("kmi,mi->km", q, e2) * f[None, :]
+    hit = (
+        valid[None, :]
+        & (u >= 0.0)
+        & (u <= 1.0)
+        & (v >= 0.0)
+        & (u + v <= 1.0)
+        & (t > 1e-6)
+    )
+    return (hit.sum(axis=1) % 2) == 1
+
+
 def blocks_remesh(parts, arm, voxel, out_path, log):
     """D21 requirement 2, proven not asserted: the model is ALSO consumable
-    by the voxel pipeline — remeshed to blocks, exported as its own GLB."""
-    bpy.ops.object.select_all(action="DESELECT")
-    for o in parts:
-        if o.type == "MESH":
-            o.select_set(True)
-    bpy.context.view_layer.objects.active = parts[0]
-    bpy.ops.object.join()
-    joined = bpy.context.object
-    joined.name = "model"
-    for mod in list(joined.modifiers):
-        if mod.type == "ARMATURE":
-            joined.modifiers.remove(mod)
+    by the voxel pipeline — remeshed to blocks, exported as its own GLB.
+
+    The remesh is the pipeline's own, not Blender's modifier: measured on
+    this toolchain (Blender 4.3.2, D126), the REMESH modifier's BLOCKS mode
+    ignores `voxel_size` outright (a 1 m cube returns the same 1352 verts at
+    0.05, 0.1 and 0.2, at any object scale) and a joined multi-shell mesh
+    loses whole shells (the rider's joined remesh kept 36 of 958 verts; the
+    horse's committed blocks variant was partial for the same reason). The
+    VOXEL mode honours the size but returns a smooth surface, which is not
+    what D21 asks for.
+
+    So: ray-parity fill per part (every primitive is a closed manifold),
+    union = OR of the insides, then one axis-aligned quad per exposed face.
+    Deterministic, truly blocky, independent of the broken modifier, and the
+    numbers in the log are the model's own surface measured at `voxel`.
+    """
+    import numpy as np
+
+    mesh_parts = [o for o in parts if o.type == "MESH"]
+    tris = [_world_triangles(o) for o in mesh_parts]
+    all_v = np.concatenate([t.reshape(-1, 3) for t in tris])
+    lo = all_v.min(axis=0) - voxel
+    hi = all_v.max(axis=0) + voxel
+    dims = np.maximum(np.ceil((hi - lo) / voxel).astype(int), 1)
+    # A direction no facet of an axis-aligned or 30-degree-rotated primitive
+    # is parallel to: parity stays well-defined on every face.
+    direction = np.array([1.0, 0.3171, 0.5291])
+    direction /= np.linalg.norm(direction)
+
+    xs = lo[0] + (np.arange(dims[0]) + 0.5) * voxel
+    ys = lo[1] + (np.arange(dims[1]) + 0.5) * voxel
+    zs = lo[2] + (np.arange(dims[2]) + 0.5) * voxel
+    gx, gy, gz = np.meshgrid(xs, ys, zs, indexing="ij")
+    centers = np.stack([gx.ravel(), gy.ravel(), gz.ravel()], axis=1)
+
+    filled = np.zeros(len(centers), dtype=bool)
+    for t in tris:
+        filled |= _inside_mask(t, centers, direction)
+    filled = filled.reshape(dims)
+
+    # One quad per exposed face: a filled cell face against an empty
+    # neighbour (or the grid edge). Windings are CCW seen from outside.
+    verts = []
+    faces = []
+    DIRS = [
+        ((1, 0, 0), [(1, 0, 0), (1, 1, 0), (1, 1, 1), (1, 0, 1)]),
+        ((-1, 0, 0), [(0, 0, 0), (0, 0, 1), (0, 1, 1), (0, 1, 0)]),
+        ((0, 1, 0), [(0, 1, 0), (0, 1, 1), (1, 1, 1), (1, 1, 0)]),
+        ((0, -1, 0), [(0, 0, 0), (1, 0, 0), (1, 0, 1), (0, 0, 1)]),
+        ((0, 0, 1), [(0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)]),
+        ((0, 0, -1), [(0, 0, 0), (0, 1, 0), (1, 1, 0), (1, 0, 0)]),
+    ]
+    n_faces = 0
+    for (dx, dy, dz), corners in DIRS:
+        # The neighbour in this face's own direction; the grid edge counts
+        # as empty, so a model that reaches the margin keeps its face.
+        neighbour = np.zeros_like(filled)
+        if dx > 0:
+            neighbour[:-1, :, :] = filled[1:, :, :]
+        elif dx < 0:
+            neighbour[1:, :, :] = filled[:-1, :, :]
+        elif dy > 0:
+            neighbour[:, :-1, :] = filled[:, 1:, :]
+        elif dy < 0:
+            neighbour[:, 1:, :] = filled[:, :-1, :]
+        elif dz > 0:
+            neighbour[:, :, :-1] = filled[:, :, 1:]
+        else:
+            neighbour[:, :, 1:] = filled[:, :, :-1]
+        # a face is exposed where the cell is filled and the neighbour on
+        # the face's own side is not
+        exposed = filled & ~neighbour
+        idx = np.argwhere(exposed)
+        if len(idx) == 0:
+            continue
+        for i, j, k in idx:
+            base = len(verts)
+            quad = []
+            for cx, cy, cz in corners:
+                p = (lo[0] + (i + cx) * voxel,
+                     lo[1] + (j + cy) * voxel,
+                     lo[2] + (k + cz) * voxel)
+                quad.append(p)
+            verts.extend(quad)
+            faces.append((base, base + 1, base + 2))
+            faces.append((base, base + 2, base + 3))
+        n_faces += len(idx)
+
     if arm:
         try:
             bpy.data.objects.remove(arm, do_unlink=True)
         except (ReferenceError, RuntimeError):
             pass
-    select_only([joined])
-    mod = joined.modifiers.new("blocks", "REMESH")
-    mod.mode = "BLOCKS"
-    mod.voxel_size = voxel
-    mod.use_smooth_shade = False
-    bpy.ops.object.modifier_apply(modifier="blocks")
+
+    mesh = bpy.data.meshes.new("model_blocks")
+    mesh.from_pydata(verts, [], faces)
+    mesh.validate()
+    joined = bpy.data.objects.new("model", mesh)
+    bpy.context.scene.collection.objects.link(joined)
+    bpy.context.view_layer.objects.active = joined
+    bpy.ops.object.select_all(action="DESELECT")
+    joined.select_set(True)
     joined.data.calc_loop_triangles()
     msg = (f"  remeshed to blocks      {len(joined.data.vertices)} verts, "
            f"{len(joined.data.loop_triangles)} tris, voxel {voxel} m")
