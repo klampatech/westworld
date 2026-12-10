@@ -11,6 +11,7 @@
 
 mod atlas;
 mod check;
+mod icons;
 mod materials;
 mod model;
 mod noise;
