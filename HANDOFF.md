@@ -152,6 +152,100 @@ pose-tested, rig-verified, block-remeshed, skinned glTF out.
   instead, the rider (cast figure on the horse) is the batch the focus
   named; `build.py` takes it as one more spec.
 
+## 2026-12-09 — Phase 1b unit 2 lands: the shaped grid — recipes carry a
+shape, the server answers a nine-cell grid as a proposal, and the refusal
+says why (D123)
+
+- **Landed as a feature unit** on branch `feat/phase-1b-ui-foundation`,
+  cut from `main` after #51/#52 (the branch was fast-forwarded through
+  both before the first commit). **D123** is the number: the merged log
+  ends at D121, and the look session's in-flight branch
+  (`feat/d122-props-build-pipeline`) claims D122 — so D122 is left for it
+  and this unit took D123. **If the look session merges a D123 before this
+  one merges, this branch renumbers** (the branch that renumbers is the one
+  still open). The unit touches `crates/westworld-core/src/crafting.rs`
+  (the shape, the matcher, the refusal — native, tested), the server's
+  craft handler, the client's UI surface (the bench panel on unit 1's
+  foundation) and the page (`index.html`); it touches **no render, mesh,
+  model, material or atlas file** (the other agent's column).
+
+- **What landed.** `RecipeDef` now carries a `shape` — `(row, col, item)`
+  cells on the 3×3 grid — and the counts are **derived** from it, never
+  stored beside it, so the definition and the display cannot drift; the
+  wire table publishes the shape beside the derived counts (D24), so the
+  craft bar and `craft.py` keep working unchanged. Matching is exact (every
+  shape cell holds its item, nothing outside the shape holds anything) and
+  no two recipes may share a shape (tested), so the grid's answer is
+  unique. `POST /craft` takes a nine-cell grid (row-major, item id or null
+  per cell) as a **proposal** — the server has not seen it, the pack is
+  spent only on a yes — and on a mismatch answers with `refusal()`: the
+  nearest recipe (fewest wrong or unwanted cells, ties to more-correct-
+  cells-first then table order) and why the grid is not it — where a
+  misplaced item sits, what an empty cell must hold, what an unwanted cell
+  holds. The craft bar's recipe-id path remains (the same `run_recipe`),
+  so Phase 1's proof and UI are unbroken. The bench is a panel on unit 1's
+  foundation: `B` opens it, the modal gate is the one the pack proved, one
+  item per cell with take/place/swap clicks, a result slot previewing the
+  exact match (display only — the server decides the swing), a pack strip
+  showing the server's pack less the grid's proposal, and a swing that
+  POSTs the grid; the grid survives closing the panel and is spent by a
+  granted craft. The client writes no prose: the refusal and "made: 2
+  plank" are the server's answer read verbatim. The chrome names no new
+  hex (the palette's own rust on hover, paper on ink).
+
+- **Verified, with the numbers.** `tools/proofs/bench-grid.py` (new, with
+  its `.sh`, wired into CI as its own step) ran green, **0 failures**: the
+  bench's cells measure 40×40 (the spec's slot) and the result slot sits
+  24 px from the grid (UI-DESIGN § 6); `B` opens the bench over a live
+  world and the pointer lock is released the moment it does; the server's
+  clock went **11:03 → 11:08** while the bench was open and holding W
+  moved the body **0.00 blocks**; the log in the bottom-right was refused
+  with *"that is not saw planks: the juniper_log is at the bottom-right —
+  saw planks wants it at the top-left"* — in the bench's note line **and**
+  the HUD note; the log picked back up and laid in the top-left previewed
+  **2 planks** and spent the strip's log slot; the swing was granted and
+  the server's pack went to **2 plank, no log**; the edit log held the
+  same **4 records** before and after the captures (the page loads
+  `?edit=0`, D38); every API refusal answered 400 (pack-short, no-shape,
+  eight-cells, neither, unknown-recipe, never-joined); `/crafts`
+  publishes every recipe's shape. `cargo test --workspace` **518 passed,
+  0 failed, 2 ignored** (core crafting 9 → 21 tests; client 159 → 161);
+  clippy clean on host **and** `wasm32-unknown-unknown` (the wasm-only
+  trap); `cargo fmt --check` clean; `cargo build --release`,
+  `tools/build-wasm.sh` clean; `asset-gen check` **146/0** (atlas
+  untouched). **Regression:** `craft.sh` and `ui-panel.sh` re-ran green
+  against the changed handler and wire format (their re-captured pictures
+  were restored — the diff holds no proof files but this unit's five).
+  The five pictures were read with the vision MCP: the refusal reads
+  verbatim in the panel and the HUD, the preview reads, the granted craft
+  reads in the pack strip.
+
+- **What was NOT verified.** A human playtest (Kyle's). The bench below a
+  720 px viewport (scaled by the same rule, not shot). The phase
+  acceptance's **"two planks and a stick"**: there is **no stick item** in
+  the registry and no recipe makes one — unit 3 must add the stick (and
+  the hammer it should be craftable *into*, the joke WESTERN-LAYER § 2.2
+  names) before that sentence can be played. Moving stacks into the grid
+  is the bench's click-to-take (one item per click); a drag is not built.
+
+- **The ONE next task — and it stops at two decisions, it does not guess
+  them.** Phase 1b unit 3, the bench's presentation: Kyle's description
+  made literal — *the camera pans over a crafting table grid, you place
+  the items in there with your hands and SMASH IT with a big ol hammer*.
+  The server already answers the grid (unit 2); unit 3 is the camera, the
+  hands, the hammer, the impact and the result — the presentation of a
+  craft the server granted. But the camera framing and the swing's timing
+  are **decision #2 (WESTERN-LAYER § 7.3)** and the panel geometry / type
+  scale / UI palette are **decision #3** — both Kyle's. Unit 3 therefore:
+  (a) asks Kyle for #2 and #3 with the measured numbers — the bench panel
+  as built is 480×320, a 3×3 of 40 px slots, 2 px gutter, 16 px pad, 24 px
+  to the result slot, 14/20 body monospace, 18 Rye heading, the palette's
+  canyon red on hover, no new hex — built against UI-DESIGN § 6's
+  proposals, not settled; (b) adds the stick item and the recipe that
+  makes it, and the hammer the stick crafts into; (c) builds the camera
+  pan, the hands, the hammer, the impact and the result. A unit that
+  invents the framing is a unit that gets thrown away.
+
 ## 2026-12-09 — The two visible defects Kyle named are FIXED and the pictures
 prove it (D119): the teal windows are warm panes, the blown-out sunlit road
 is calmed, and the flat-magenta shadows keep their grain — a rendering unit

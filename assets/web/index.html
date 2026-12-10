@@ -145,6 +145,54 @@
   #text-body { font-size: calc(var(--body-px) * var(--s));
     line-height: calc(var(--body-lh) * var(--s)); overflow-y: auto;
     white-space: pre-wrap; flex: 1; }
+  /* The bench (Phase 1b, unit 2): the shaped grid the server answers. The
+     cells are the spec's own slots and every box is drawn from `ui_spec()`'s
+     numbers — the page carries no second copy of any number (UI-DESIGN.md
+     § 1). The grid is a proposal: the page lays it out, the server decides
+     (D30). The colours are the palette's own, named at the top of this
+     file; no hex is invented here. */
+  #bench { display: none; flex: 1; flex-direction: column;
+    gap: calc(var(--gutter) * var(--s)); min-height: 0; }
+  #bench.visible { display: flex; }
+  #bench-main { display: flex; align-items: stretch; min-height: 0; }
+  #bench-grid { display: grid; grid-template-columns: repeat(3,
+      calc(var(--slot) * var(--s))); gap: calc(var(--gutter) * var(--s));
+    align-content: start; margin-right: calc(24px * var(--s)); }
+  .bslot { position: relative; width: calc(var(--slot) * var(--s));
+    height: calc(var(--slot) * var(--s)); background: rgba(232,220,200,.08);
+    border: 1px solid rgba(232,220,200,.12); border-radius: 3px; }
+  .bslot .icon { position: absolute; inset: 12%; background-repeat: no-repeat; }
+  .bslot .glyph { position: absolute; inset: 0; display: flex; align-items: center;
+    justify-content: center; color: #c9a27a;
+    font-size: calc(var(--heading-px) * var(--s) * .8); }
+  /* While something is in hand, every cell takes a click — the hand's own
+     affordance, in the palette's rust. */
+  #bench.placing .bslot { cursor: pointer; }
+  #bench.placing .bslot:hover { border-color: var(--rust);
+    background: rgba(181,80,43,.28); }
+  #bench-result-wrap { display: flex; flex-direction: column; align-items: center;
+    gap: calc(var(--gutter) * var(--s)); margin-right: calc(var(--pad) * var(--s)); }
+  #bench-result-label { color: #c9a27a;
+    font-size: calc(var(--body-px) * var(--s) * .8); }
+  #bench-result .count { position: absolute; right: 3px; bottom: 1px; color: #c9a27a;
+    font-size: calc(var(--body-px) * var(--s) * .8); }
+  /* The pack strip: the server's pack, less what the grid proposes. It
+     scrolls when it overflows — a grid that cannot scroll is a grid that
+     breaks (UI-DESIGN.md § 2). */
+  #bench-pack { display: grid; grid-template-columns: repeat(auto-fill,
+      calc(var(--slot) * var(--s))); gap: calc(var(--gutter) * var(--s));
+    overflow-y: auto; align-content: start; flex: 1; min-width: 0; }
+  .pslot.takeable { cursor: pointer; }
+  .pslot.takeable:hover { border-color: var(--rust); background: rgba(181,80,43,.28); }
+  .pslot.spent { opacity: .45; }
+  #bench-note { color: #c9a27a; font-size: calc(var(--body-px) * var(--s));
+    line-height: calc(var(--body-lh) * var(--s)); white-space: pre-wrap;
+    min-height: calc(var(--body-lh) * var(--s)); }
+  #bench-swing { align-self: flex-start; padding: 6px 14px;
+    background: rgba(232,220,200,.12); border: 1px solid rgba(232,220,200,.22);
+    border-radius: 3px; color: var(--paper); cursor: pointer;
+    font: calc(var(--body-px) * var(--s))/1.4 ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+  #bench-swing:hover { background: rgba(232,220,200,.22); border-color: var(--rust); }
   /* The compass: a simple indicator of which way is north. */
   #compass { position: fixed; right: 16px; top: 16px; width: 60px; height: 60px;
     background: rgba(27,20,16,.72); border: 1px solid rgba(232,220,200,.22);
@@ -168,13 +216,13 @@
 <canvas id="view"></canvas>
 <div id="crosshair"></div>
 <div id="hud">westworld</div>
-<div id="click">click to look around · WASD walk · shift sprint · space jump · E ride</div>
+<div id="click">click to look around · WASD walk · shift sprint · space jump · E ride · I pack · B bench</div>
 <div id="hotbar"></div>
 <div id="craftbar"></div>
 <div id="note" class="hidden"></div>
 <div id="status">loading the country…</div>
 <script type="module">
-import init, { start, hud, set_look, teleport, set_sensitivity, hotbar, select_slot, set_edits, set_reconcile, edit_at_crosshair, block_at, eye, mount_nearest, dismount, horses, animals, npcs, players, ui_click, play_sound, set_volume, crafts, craft, ui_spec, set_panel, open_text, pack_view, eat_item } from "/client.js";
+import init, { start, hud, set_look, teleport, set_sensitivity, hotbar, select_slot, set_edits, set_reconcile, edit_at_crosshair, block_at, eye, mount_nearest, dismount, horses, animals, npcs, players, ui_click, play_sound, set_volume, crafts, craft, craft_grid, item_view, ui_spec, set_panel, open_text, pack_view, eat_item } from "/client.js";
 
 const canvas = document.getElementById("view");
 const hudEl = document.getElementById("hud");
@@ -406,7 +454,7 @@ const atlasImg = new Image();
 atlasImg.src = "/atlas.png";
 // When the atlas arrives, the cached pack picture is stale (icons were
 // glyphs): drop the key so the next frame repaints with the real tiles.
-atlasImg.onload = () => { packKey = ""; };
+atlasImg.onload = () => { packKey = ""; benchKey = ""; };
 
 function openPanel(name) {
   // The client owns the state; the page only asks and releases the mouse.
@@ -465,6 +513,203 @@ function paintPack(view) {
   }
 }
 
+// The bench (Phase 1b, unit 2): the shaped grid the server answers. The
+// page holds the layout — a proposal the server has not seen — and the
+// server decides: the shape matches or it does not, the pack is spent or it
+// is not (D30). The grid survives closing the panel, because the server
+// never spent it; a granted craft spends it. One item per cell, one click
+// per move: take, place, or swap.
+let benchGrid = [null, null, null, null, null, null, null, null, null];
+let benchHeld = null; // {id, name, tile} — the stack in hand, or null
+let benchNote = ""; // the server's last word on the bench
+let benchRecipes = null; // the server's table, shapes and all (D24)
+let benchKey = "";
+let benchSwinging = false;
+
+const benchEl = document.getElementById("bench");
+const benchGridEl = document.getElementById("bench-grid");
+const benchResultEl = document.getElementById("bench-result");
+const benchPackEl = document.getElementById("bench-pack");
+const benchNoteEl = document.getElementById("bench-note");
+
+function benchItem(id) {
+  // The page draws items, it does not name them: the registry's name and
+  // the atlas tile come from the client's own answer (D24).
+  return JSON.parse(item_view(id));
+}
+
+function benchPlaced(id) {
+  let n = 0;
+  for (const cell of benchGrid) if (cell === id) n++;
+  return n;
+}
+
+// The icon or glyph one item's slot shows, cropped from the atlas the same
+// way the pack screen's slots are (D18).
+function itemIconEl(item) {
+  if (item.tile && atlasImg.complete && atlasImg.naturalWidth > 0) {
+    const slotPx = spec.slot * scaleVal;
+    const k = slotPx * 0.76 / item.tile.w;
+    const icon = document.createElement("div");
+    icon.className = "icon";
+    icon.style.backgroundImage = "url(/atlas.png)";
+    icon.style.backgroundSize = (atlasImg.naturalWidth * k) + "px auto";
+    icon.style.backgroundPosition = (-item.tile.x * k) + "px " + (-item.tile.y * k) + "px";
+    return icon;
+  }
+  const glyph = document.createElement("div");
+  glyph.className = "glyph";
+  glyph.textContent = String(item.name).replace(/_/g, " ").charAt(0).toUpperCase();
+  return glyph;
+}
+
+// The result slot's hint: the recipe this grid satisfies exactly, matched
+// against the server's published shapes (D24). Display only — the server
+// still decides the craft, and its answer is the answer.
+function benchPreview() {
+  const filled = new Map();
+  benchGrid.forEach((id, i) => { if (id !== null) filled.set(i, id); });
+  for (const r of benchRecipes || []) {
+    const shape = r.shape || [];
+    if (!shape.length) continue;
+    let ok = true;
+    const seen = new Set();
+    for (const c of shape) {
+      const idx = c.row * 3 + c.col;
+      if (filled.get(idx) !== c.item) { ok = false; break; }
+      seen.add(idx);
+    }
+    if (ok) {
+      for (const idx of filled.keys()) if (!seen.has(idx)) { ok = false; break; }
+    }
+    if (ok) return r;
+  }
+  return null;
+}
+
+function benchCellClick(i) {
+  const cell = benchGrid[i];
+  if (benchHeld !== null) {
+    const held = benchHeld;
+    if (cell !== null) benchHeld = benchItem(cell); // swap: the cell's stack to the hand
+    benchGrid[i] = held.id;
+    if (cell === null) benchHeld = null; // place: the hand empties
+  } else if (cell !== null) {
+    benchHeld = benchItem(cell); // pick up
+    benchGrid[i] = null;
+  } else {
+    return; // an empty cell with an empty hand: nothing to do
+  }
+  // A player's hand moves wipe the server's last word: the note explains
+  // the swing that just was, not the layout being laid now.
+  benchNote = "";
+  paintBench(true);
+}
+
+function benchTakeClick(item, available) {
+  if (available <= 0) return; // the pack does not hold one more of this
+  benchHeld = { id: item.id, name: item.name, tile: item.tile };
+  benchNote = "";
+  paintBench(true);
+}
+
+// One swing at a time: the server owns the answer, and a second swing
+// before the first lands would ask the same question twice.
+async function benchSwingClick() {
+  if (benchSwinging) return;
+  benchSwinging = true;
+  ui_click();
+  try {
+    const answer = JSON.parse(await craft_grid(JSON.stringify(benchGrid)));
+    if (answer.ok) {
+      benchGrid = [null, null, null, null, null, null, null, null, null];
+      benchHeld = null;
+      const made = (answer.outputs || []).map((o) => {
+        return o[1] + " " + benchItem(o[0]).name.replace(/_/g, " ");
+      }).join(", ");
+      benchNote = "made: " + made;
+    } else {
+      benchNote = answer.why;
+    }
+  } finally {
+    benchSwinging = false;
+    paintBench(true);
+  }
+}
+
+function paintBench(force) {
+  if (!spec) return;
+  if (benchRecipes === null) {
+    try {
+      benchRecipes = JSON.parse(crafts());
+    } catch (e) {
+      benchRecipes = [];
+    }
+  }
+  const view = JSON.parse(pack_view());
+  const key = JSON.stringify([view.items, benchGrid, benchHeld && benchHeld.id, benchNote]);
+  if (!force && key === benchKey) return;
+  benchKey = key;
+
+  // The grid: nine cells, the spec's own slots.
+  benchGridEl.innerHTML = "";
+  benchGrid.forEach((id, i) => {
+    const el = document.createElement("div");
+    el.className = "bslot";
+    if (id !== null) el.appendChild(itemIconEl(benchItem(id)));
+    el.addEventListener("click", () => { ui_click(); benchCellClick(i); });
+    benchGridEl.appendChild(el);
+  });
+
+  // While something is in hand, every cell takes a click.
+  benchEl.classList.toggle("placing", benchHeld !== null);
+
+  // The result slot: the hint of what this grid satisfies, exactly.
+  const result = benchPreview();
+  benchResultEl.innerHTML = "";
+  if (result && result.outputs && result.outputs.length) {
+    const out = result.outputs[0];
+    benchResultEl.appendChild(itemIconEl(benchItem(out[0])));
+    const count = document.createElement("div");
+    count.className = "count";
+    count.textContent = out[1];
+    benchResultEl.appendChild(count);
+    benchResultEl.title = String(result.name).replace(/_/g, " ") +
+      " — the server decides the swing";
+  } else {
+    benchResultEl.title = "no shape yet";
+  }
+
+  // The pack strip: the server's pack, less what the grid proposes.
+  benchPackEl.innerHTML = "";
+  for (const item of view.items) {
+    const available = item.count - benchPlaced(item.id);
+    const el = document.createElement("div");
+    el.className = "pslot" + (available > 0 ? " takeable" : " spent");
+    el.dataset.item = item.id;
+    el.title = String(item.name).replace(/_/g, " ") + " \u00d7" + item.count +
+      (available > 0 ? " — click to take one" : " — the bench holds them all");
+    el.appendChild(itemIconEl(item));
+    const count = document.createElement("div");
+    count.className = "count";
+    count.textContent = available;
+    el.appendChild(count);
+    el.addEventListener("click", () => { ui_click(); benchTakeClick(item, available); });
+    benchPackEl.appendChild(el);
+  }
+  if (!view.items.length) {
+    benchPackEl.innerHTML = "<div style=\"color:#c9a27a\">the pack is empty</div>";
+  }
+
+  // The note line: the server's last word, or the hand's.
+  benchNoteEl.textContent = benchNote !== "" ? benchNote
+    : benchHeld !== null
+      ? "in hand: " + String(benchHeld.name).replace(/_/g, " ") + " — click a cell to place it"
+      : "";
+}
+
+document.getElementById("bench-swing").addEventListener("click", () => { benchSwingClick(); });
+
 // The panel's state is the client's: `hud()` says which panel is open and
 // what the text panel carries. The page mirrors it every frame, so a panel
 // opened from anywhere (a key, a proof, a future screen) shows up the same
@@ -475,7 +720,7 @@ function syncPanel(state) {
   if (!spec) return;
   const name = state.panel || "none";
   crosshairEl.style.display = state.modal ? "none" : "";
-  if (name === panelName && name !== "pack" && name !== "text") {
+  if (name === panelName && name !== "pack" && name !== "text" && name !== "bench") {
     panelEl.classList.remove("visible");
     return;
   }
@@ -484,6 +729,7 @@ function syncPanel(state) {
     panelEl.classList.remove("visible");
     packKey = "";
     textKey = "";
+    benchEl.classList.remove("visible");
     return;
   }
   panelName = name;
@@ -492,7 +738,14 @@ function syncPanel(state) {
     panelTitleEl.textContent = "the pack";
     packGridEl.style.display = "";
     textBodyEl.style.display = "none";
+    benchEl.classList.remove("visible");
     paintPack(JSON.parse(pack_view()));
+  } else if (name === "bench") {
+    panelTitleEl.textContent = "the bench";
+    packGridEl.style.display = "none";
+    textBodyEl.style.display = "none";
+    benchEl.classList.add("visible");
+    paintBench(false);
   } else if (name === "text") {
     const view = JSON.parse(pack_view());
     const key = view.text_title + "\u0000" + view.text_body;
@@ -503,6 +756,7 @@ function syncPanel(state) {
     }
     packGridEl.style.display = "none";
     textBodyEl.style.display = "";
+    benchEl.classList.remove("visible");
   }
 }
 
@@ -591,6 +845,10 @@ window.__westworld = {
   open_text,
   pack_view,
   eat_item,
+  // The bench (Phase 1b, unit 2): the grid the server answers, and the
+  // item the result slot draws.
+  craft_grid,
+  item_view,
   ui_spec,
   // A page that asks the client a question before the client has finished
   // loading must not throw: the answer is "not ready yet".
@@ -643,9 +901,10 @@ window.addEventListener("keydown", (e) => {
   togglePause();
 });
 
-// The pack and the debug screen have their own keys. `I` is the pack's
-// contract (WESTERN-LAYER.md § 2.1): the key toggles the panel, and the
-// panel takes the mouse without pausing the world.
+// The pack, the bench and the debug screen have their own keys. `I` is the
+// pack's contract (WESTERN-LAYER.md § 2.1) and `B` the bench's (Phase 1b,
+// unit 2): the key toggles the panel, and the panel takes the mouse without
+// pausing the world.
 window.addEventListener("keydown", (e) => {
   if (titleVisible) return;
   if (e.key === "i" || e.key === "I") {
@@ -654,6 +913,13 @@ window.addEventListener("keydown", (e) => {
       closePanel();
     } else {
       openPanel("pack");
+    }
+  } else if (e.key === "b" || e.key === "B") {
+    e.preventDefault();
+    if (panelName === "bench") {
+      closePanel();
+    } else {
+      openPanel("bench");
     }
   } else if (e.key === "F3") {
     e.preventDefault();
@@ -675,6 +941,18 @@ window.addEventListener("keydown", (e) => {
   <button id="panel-close" class="close">×</button>
   <div id="pack-grid"></div>
   <div id="text-body"></div>
+  <div id="bench">
+    <div id="bench-main">
+      <div id="bench-grid"></div>
+      <div id="bench-result-wrap">
+        <div id="bench-result" class="bslot"></div>
+        <div id="bench-result-label">made</div>
+      </div>
+      <div id="bench-pack"></div>
+    </div>
+    <div id="bench-note"></div>
+    <button id="bench-swing">swing the hammer</button>
+  </div>
 </div>
 <div id="compass">
   <div class="needle"></div>
