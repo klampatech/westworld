@@ -12,8 +12,10 @@
 //! of work and is not claimed here. What the clock is for is that a schedule
 //! has something to be a schedule *of*.
 
-/// Hours in a day. The clock is a plain number of hours in `0..24`, and it
-/// wraps rather than counting days: nothing in the slice needs a date.
+/// Hours in a day. The hour is a plain number in `0..24` that wraps; the
+/// **day** beside it never wraps, because the board's postings need a date
+/// to expire against (Phase 1c: a posting carries a deadline in days, and
+/// "by day 4" is only a promise if something counts the days).
 pub const HOURS: f32 = 24.0;
 
 /// The world's clock.
@@ -23,6 +25,9 @@ pub struct Clock {
     hour: f32,
     /// How many real seconds one whole day takes.
     day_length: f32,
+    /// The day of the world, counted from the first morning. It never wraps:
+    /// a deadline is a number that only moves forward.
+    day: u32,
 }
 
 impl Clock {
@@ -34,17 +39,31 @@ impl Clock {
         Self {
             hour: hour.rem_euclid(HOURS),
             day_length: day_length.max(1.0),
+            // The world begins on its first day: day 1, not day 0, so a
+            // posting seeded on the first morning and read that same evening
+            // has not already run out.
+            day: 1,
         }
     }
 
     /// Advance by `seconds` of real time.
     pub fn advance(&mut self, seconds: f32) {
-        self.hour = (self.hour + seconds * HOURS / self.day_length).rem_euclid(HOURS);
+        let total = self.hour + seconds * HOURS / self.day_length;
+        // Every whole turn of the hour hand is a day: the day count carries
+        // what the hour wraps away.
+        self.day += (total / HOURS).floor() as u32;
+        self.hour = total.rem_euclid(HOURS);
     }
 
     /// The hour of the day, in `0..24`.
     pub fn hour(&self) -> f32 {
         self.hour
+    }
+
+    /// The day of the world, from 1. It never wraps: a board posting's
+    /// deadline is a day, and a deadline that wraps is not a deadline.
+    pub fn day(&self) -> u32 {
+        self.day
     }
 
     /// How many real seconds a whole day takes.
@@ -127,6 +146,44 @@ mod tests {
         assert!(!Clock::new(6.0, 600.0).is_night());
         assert!(Clock::new(18.0, 600.0).is_night());
         assert!(Clock::new(2.0, 600.0).is_night());
+    }
+
+    #[test]
+    fn the_world_begins_on_its_first_day() {
+        // Day 1, not day 0: a posting seeded on the first morning has not
+        // already run out on the evening it is read.
+        assert_eq!(Clock::new(9.0, 1440.0).day(), 1);
+    }
+
+    #[test]
+    fn a_whole_day_of_seconds_carries_the_day_and_wraps_the_hour() {
+        let mut clock = Clock::new(22.0, 600.0);
+        // One hour on (25 s of a 600 s day): still day 1, hour 23.
+        clock.advance(25.0);
+        assert_eq!(clock.day(), 1);
+        assert!((clock.hour() - 23.0).abs() < 1e-4);
+        // The next hour turns midnight: day 2, hour 0.
+        clock.advance(25.0);
+        assert_eq!(clock.day(), 2);
+        assert!(clock.hour().abs() < 1e-4);
+        // And two hours past midnight: day 2, hour 2.
+        clock.advance(50.0);
+        assert_eq!(clock.day(), 2);
+        assert!((clock.hour() - 2.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn the_day_never_runs_backwards_or_stops() {
+        let mut clock = Clock::new(0.0, 1.0);
+        // A tenth of a second on a one-second day is 2.4 hours: the day has
+        // not turned, the hour has.
+        clock.advance(0.1);
+        assert_eq!(clock.day(), 1);
+        assert!((clock.hour() - 2.4).abs() < 1e-4);
+        // A whole day on: day 2, hour 2.4.
+        clock.advance(1.0);
+        assert_eq!(clock.day(), 2);
+        assert!((clock.hour() - 2.4).abs() < 1e-4);
     }
 
     #[test]

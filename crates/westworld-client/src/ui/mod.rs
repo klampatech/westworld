@@ -75,6 +75,17 @@ pub struct UiSpec {
     /// The grid's shake amplitude at impact, in unscaled pixels. **A
     /// proposal: decision #2's.**
     pub bench_shake_px: u32,
+    /// One posting card's width, unscaled (Phase 1c's board). UI-DESIGN
+    /// § 6 proposes 440 × 56; the card that answers "what is being asked,
+    /// who wants it, where, by when, and what is the pay" (UI-DESIGN § 4.3)
+    /// needs three lines at the body's line height, so the height here is
+    /// the measured need — **a proposal: the posting's shape is decision
+    /// #4 (WESTERN-LAYER § 7.3), and it is Kyle's.**
+    pub card_w: u32,
+    /// One posting card's height, unscaled. See `card_w`.
+    pub card_h: u32,
+    /// The gap between cards, unscaled (UI-DESIGN § 6: 8 px).
+    pub card_gap: u32,
 }
 
 impl Default for UiSpec {
@@ -94,6 +105,9 @@ impl Default for UiSpec {
             bench_swing_ms: 640,
             bench_impact_pct: 58,
             bench_shake_px: 3,
+            card_w: 440,
+            card_h: 76,
+            card_gap: 8,
         }
     }
 }
@@ -143,6 +157,10 @@ pub enum Panel {
     /// The bench (Phase 1b, unit 2): the shaped grid the server answers.
     /// The page lays the shape out; the server decides whether it crafts.
     Bench,
+    /// The town board (Phase 1c, unit 1): the postings the server owns,
+    /// read at the board. The page lists them; the server decides whether
+    /// one may be taken (D30/D32).
+    Board,
     /// Server-owned text: a posting, a price, a deed, a refusal read in full.
     Text,
 }
@@ -153,6 +171,7 @@ impl Panel {
             Panel::None => "none",
             Panel::Pack => "pack",
             Panel::Bench => "bench",
+            Panel::Board => "board",
             Panel::Text => "text",
         }
     }
@@ -164,6 +183,7 @@ impl Panel {
         match name {
             "pack" => Panel::Pack,
             "bench" => Panel::Bench,
+            "board" => Panel::Board,
             "text" => Panel::Text,
             _ => Panel::None,
         }
@@ -231,6 +251,21 @@ impl UiState {
             self.close();
         } else {
             self.open(Panel::Bench);
+        }
+    }
+
+    /// Toggle the board screen — the `N` key's contract (Phase 1c, unit 1):
+    /// the same modal rule as the pack and the bench — the panel takes the
+    /// mouse, the world keeps running — and the postings inside it are the
+    /// server's records, never the client's guess (D30). The page opens the
+    /// board by asking the server (`open_board`), so a player far from the
+    /// board is refused before the panel ever opens; this toggle is the
+    /// state machine's own contract, tested natively.
+    pub fn toggle_board(&mut self) {
+        if self.panel == Panel::Board {
+            self.close();
+        } else {
+            self.open(Panel::Board);
         }
     }
 
@@ -368,6 +403,7 @@ mod tests {
     fn an_unknown_panel_name_closes_rather_than_opens() {
         assert_eq!(Panel::parse("pack"), Panel::Pack);
         assert_eq!(Panel::parse("bench"), Panel::Bench);
+        assert_eq!(Panel::parse("board"), Panel::Board);
         assert_eq!(Panel::parse("text"), Panel::Text);
         assert_eq!(Panel::parse("nonsense"), Panel::None);
         assert_eq!(Panel::parse(""), Panel::None);
@@ -392,6 +428,52 @@ mod tests {
         ui.toggle_bench();
         ui.toggle_pack();
         assert_eq!(ui.panel, Panel::Pack, "closing the bench left the pack");
+    }
+
+    #[test]
+    fn the_board_card_carries_its_proposed_numbers() {
+        // UI-DESIGN § 6 proposes a 440 × 56 card with an 8 px gap; the card
+        // that answers "what is being asked, who wants it, where, by when,
+        // and what is the pay" needs three lines at the body's line height,
+        // so the height is the measured need. **A proposal: the posting's
+        // shape is decision #4 (WESTERN-LAYER § 7.3) — if this test moves,
+        // the design moved; say so in the spec, do not just edit the
+        // numbers.**
+        let s = UiSpec::default();
+        assert_eq!(s.card_w, 440);
+        assert_eq!(s.card_h, 76);
+        assert_eq!(s.card_gap, 8);
+        // The card fits the panel's inner width, and three lines of the
+        // body's line height fit the card: title, body and meta each get a
+        // line, and the padding does not eat them.
+        let inner = s.panel_w - 2 * s.pad;
+        assert!(s.card_w <= inner, "the card is wider than the panel");
+        assert!(
+            3 * s.body_lh <= s.card_h,
+            "the card cannot carry three lines"
+        );
+        // The list scrolls when it overflows — a list that cannot scroll is
+        // a list that breaks (UI-DESIGN § 2): the panel holds at least two
+        // cards' worth, so a board with more scrolls.
+        assert!(2 * (s.card_h + s.card_gap) <= s.panel_h);
+    }
+
+    #[test]
+    fn toggle_board_opens_and_closes_only_the_board() {
+        let mut ui = UiState::new();
+        ui.toggle_board();
+        assert_eq!(ui.panel, Panel::Board);
+        assert!(ui.modal());
+        ui.toggle_board();
+        assert_eq!(ui.panel, Panel::None);
+        // Toggling the board from the bench takes it over, and closing it
+        // from the bench leaves the bench alone.
+        ui.open(Panel::Bench);
+        ui.toggle_board();
+        assert_eq!(ui.panel, Panel::Board);
+        ui.toggle_bench();
+        assert_eq!(ui.panel, Panel::Bench);
+        ui.close();
     }
 
     #[test]

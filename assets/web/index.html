@@ -299,6 +299,53 @@
     #bench.smashing #bench-grid, #bench-burst span, #bench-result.flash {
       animation-duration: 1ms; }
   }
+  /* The board (Phase 1c, unit 1): the postings the server owns, read at
+     the board. Every number is the client's own (`ui_spec()`: card_w,
+     card_h, card_gap) — the page keeps no second copy of any number
+     (UI-DESIGN.md § 1). The colours are the palette's own, named at the
+     top of this file; no hex is invented here. The list scrolls when it
+     overflows — a list that cannot scroll is a list that breaks
+     (UI-DESIGN.md § 2) — and the empty case says so, because a board with
+     nothing nailed to it is a board the player should be able to see. */
+  #board { display: none; flex: 1; flex-direction: column;
+    gap: calc(var(--card-gap) * var(--s)); min-height: 0; }
+  #board.visible { display: flex; }
+  #board-place { color: #c9a27a;
+    font-size: calc(var(--body-px) * var(--s) * .85); }
+  #board-list { display: flex; flex-direction: column;
+    gap: calc(var(--card-gap) * var(--s)); overflow-y: auto; min-height: 0; }
+  .pcard { position: relative; width: calc(var(--card-w) * var(--s));
+    min-height: calc(var(--card-h) * var(--s));
+    background: rgba(232,220,200,.07); border: 1px solid rgba(232,220,200,.18);
+    border-radius: 2px; box-sizing: border-box;
+    padding: calc(var(--card-gap) * var(--s) * .75) calc(96px * var(--s))
+             calc(var(--card-gap) * var(--s) * .75) calc(var(--pad) * var(--s) * .6);
+    display: flex; flex-direction: column; gap: 2px; }
+  .pcard.done { opacity: .55; }
+  .phead { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+  .ptag { color: var(--rust); text-transform: uppercase; letter-spacing: 1px;
+    white-space: nowrap;
+    font-size: calc(var(--body-px) * var(--s) * .72); }
+  .ptitle { color: var(--paper); font-size: calc(var(--heading-px) * var(--s));
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pbody { color: #c9a27a; font-size: calc(var(--body-px) * var(--s) * .9);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pmeta { color: #c9a27a; font-size: calc(var(--body-px) * var(--s) * .8);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ptake { position: absolute; right: calc(var(--pad) * var(--s) * .5);
+    top: 50%; transform: translateY(-50%); padding: 4px 12px;
+    background: rgba(232,220,200,.12); border: 1px solid rgba(232,220,200,.22);
+    border-radius: 3px; color: var(--paper); cursor: pointer;
+    font: calc(var(--body-px) * var(--s))/1.4 ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+  .ptake:hover { background: rgba(181,80,43,.28); border-color: var(--rust); }
+  /* The taken stamp: nailed at a slight angle, the way a posting that is
+     done gets marked — the board's own record of the world changing. */
+  .pstamp { position: absolute; right: calc(var(--pad) * var(--s) * .5);
+    top: 50%; transform: translateY(-50%) rotate(-6deg);
+    color: var(--rust); border: 1px solid var(--rust); border-radius: 2px;
+    padding: 2px 8px; text-transform: uppercase; letter-spacing: 1px;
+    font-size: calc(var(--body-px) * var(--s) * .8); }
+  .bempty { color: #c9a27a; font-size: calc(var(--body-px) * var(--s)); }
   /* The compass: a simple indicator of which way is north. */
   #compass { position: fixed; right: 16px; top: 16px; width: 60px; height: 60px;
     background: rgba(27,20,16,.72); border: 1px solid rgba(232,220,200,.22);
@@ -328,7 +375,7 @@
 <div id="note" class="hidden"></div>
 <div id="status">loading the country…</div>
 <script type="module">
-import init, { start, hud, set_look, teleport, set_sensitivity, hotbar, select_slot, set_edits, set_reconcile, edit_at_crosshair, block_at, eye, mount_nearest, dismount, horses, animals, npcs, players, ui_click, play_sound, set_volume, crafts, craft, craft_grid, item_view, ui_spec, set_panel, open_text, pack_view, eat_item } from "/client.js";
+import init, { start, hud, set_look, teleport, set_sensitivity, hotbar, select_slot, set_edits, set_reconcile, edit_at_crosshair, block_at, eye, mount_nearest, dismount, horses, animals, npcs, players, ui_click, play_sound, set_volume, crafts, craft, craft_grid, item_view, ui_spec, set_panel, open_text, pack_view, eat_item, open_board, board_view, accept_posting } from "/client.js";
 
 const canvas = document.getElementById("view");
 const hudEl = document.getElementById("hud");
@@ -437,6 +484,12 @@ function paint(state) {
     `net   ${state.reconcile ? "reconciling" : "OFF"}  ${state.pending_inputs} in flight  ` +
     `acked ${state.acked ?? "-"}  err ${fmt(state.error, 3)}  fixes ${state.corrections}`;
   clickEl.classList.toggle("hidden", state.locked);
+  // The board's own hint: a country with a town has a board to read, and
+  // `N` is its key. The server still decides whether the player is at it
+  // (D32) — the hint only says where to walk.
+  clickEl.textContent =
+    "click to look around \u00b7 WASD walk \u00b7 shift sprint \u00b7 space jump \u00b7 " +
+    "E ride \u00b7 I pack \u00b7 B bench" + (state.board ? " \u00b7 N board" : "");
 }
 
 // The pause menu: ESC is the gateway to every setting the client exposes.
@@ -549,6 +602,12 @@ function setupPanelSpec() {
   rootStyle.setProperty("--pan-dx", spec.bench_pan_dx + "px");
   rootStyle.setProperty("--swing-ms", spec.bench_swing_ms + "ms");
   rootStyle.setProperty("--shake-px", spec.bench_shake_px + "px");
+  // The board's card numbers (Phase 1c): the client owns them, the page
+  // draws them — proposals until Kyle settles the posting's shape
+  // (decision #4, WESTERN-LAYER § 7.3).
+  rootStyle.setProperty("--card-w", spec.card_w + "px");
+  rootStyle.setProperty("--card-h", spec.card_h + "px");
+  rootStyle.setProperty("--card-gap", spec.card_gap + "px");
   fitScale();
   window.addEventListener("resize", fitScale);
 }
@@ -648,6 +707,9 @@ const benchGridEl = document.getElementById("bench-grid");
 const benchResultEl = document.getElementById("bench-result");
 const benchPackEl = document.getElementById("bench-pack");
 const benchNoteEl = document.getElementById("bench-note");
+const boardEl = document.getElementById("board");
+const boardPlaceEl = document.getElementById("board-place");
+const boardListEl = document.getElementById("board-list");
 
 function benchItem(id) {
   // The page draws items, it does not name them: the registry's name and
@@ -931,6 +993,83 @@ benchResultEl.addEventListener("animationend", (e) => {
   }
 });
 
+// The board (Phase 1c, unit 1): the postings the server owns, read at the
+// board. The page draws what the server said — every card is a server
+// record, every word is the server's — and the take button asks the server
+// to take it: the world changes because the server changed it, and the
+// client only draws the change (D30/D32). The cards are drawn from the
+// client's own `ui_spec()` numbers; the page keeps no second copy of any
+// number (UI-DESIGN.md § 1).
+let boardKey = "";
+function paintBoard(view, client) {
+  const key = JSON.stringify(view) + "\u0000" + client;
+  if (key === boardKey) return;
+  boardKey = key;
+  boardPlaceEl.textContent = "the town board — day " + (view.day ?? "?");
+  boardListEl.innerHTML = "";
+  const postings = view.postings || [];
+  if (!postings.length) {
+    const empty = document.createElement("div");
+    empty.className = "bempty";
+    empty.textContent = "the board is bare";
+    boardListEl.appendChild(empty);
+    return;
+  }
+  for (const p of postings) {
+    const el = document.createElement("div");
+    el.className = "pcard" + (p.status === "open" ? "" : " done");
+    const head = document.createElement("div");
+    head.className = "phead";
+    const tag = document.createElement("span");
+    tag.className = "ptag";
+    tag.textContent = String(p.kind).replace(/_/g, " ");
+    head.appendChild(tag);
+    const title = document.createElement("span");
+    title.className = "ptitle";
+    title.textContent = p.title;
+    head.appendChild(title);
+    el.appendChild(head);
+    const body = document.createElement("div");
+    body.className = "pbody";
+    body.textContent = p.body;
+    el.appendChild(body);
+    const meta = document.createElement("div");
+    meta.className = "pmeta";
+    let metaText = p.owner + " \u00b7 " + p.reward;
+    if (p.deadline !== null && p.deadline !== undefined) {
+      metaText += " \u00b7 by day " + p.deadline;
+    }
+    if (p.status === "taken") {
+      metaText += p.taken_by === client
+        ? " \u00b7 taken by you on day " + (p.taken_day ?? "?")
+        : " \u00b7 taken on day " + (p.taken_day ?? "?");
+    } else if (p.status === "expired") {
+      metaText += " \u00b7 run out";
+    }
+    meta.textContent = metaText;
+    el.appendChild(meta);
+    el.title = p.title + " \u2014 " + p.body + "\n" + p.owner + ", " + p.place +
+      (p.deadline !== null && p.deadline !== undefined ? ", by day " + p.deadline : "") +
+      ", " + p.reward;
+    if (p.status === "open") {
+      const btn = document.createElement("button");
+      btn.className = "ptake";
+      btn.textContent = "take it";
+      btn.addEventListener("click", () => {
+        ui_click();
+        accept_posting(p.id);
+      });
+      el.appendChild(btn);
+    } else {
+      const stamp = document.createElement("div");
+      stamp.className = "pstamp";
+      stamp.textContent = p.status === "taken" ? "taken" : "run out";
+      el.appendChild(stamp);
+    }
+    boardListEl.appendChild(el);
+  }
+}
+
 // The panel's state is the client's: `hud()` says which panel is open and
 // what the text panel carries. The page mirrors it every frame, so a panel
 // opened from anywhere (a key, a proof, a future screen) shows up the same
@@ -942,7 +1081,14 @@ function syncPanel(state) {
   const name = state.panel || "none";
   const wasBench = panelName === "bench";
   crosshairEl.style.display = state.modal ? "none" : "";
-  if (name === panelName && name !== "pack" && name !== "text" && name !== "bench") {
+  // The panel takes the mouse whenever it opens — however it opened (a
+  // key, a proof, the board's server-gated ask): the lock is released the
+  // moment the modal is up, and the next click on the canvas takes it back.
+  // The world keeps running underneath; only the body's keys wait (D70).
+  if (state.modal && document.pointerLockElement !== null) {
+    document.exitPointerLock();
+  }
+  if (name === panelName && name !== "pack" && name !== "text" && name !== "bench" && name !== "board") {
     panelEl.classList.remove("visible");
     paintHand(name);
     return;
@@ -954,6 +1100,7 @@ function syncPanel(state) {
     textKey = "";
     benchEl.classList.remove("visible");
     benchEl.classList.remove("panning");
+    boardEl.classList.remove("visible");
     paintHand(name);
     return;
   }
@@ -964,6 +1111,7 @@ function syncPanel(state) {
     packGridEl.style.display = "";
     textBodyEl.style.display = "none";
     benchEl.classList.remove("visible");
+    boardEl.classList.remove("visible");
     paintPack(JSON.parse(pack_view()));
     paintHand(name);
   } else if (name === "bench") {
@@ -971,6 +1119,7 @@ function syncPanel(state) {
     packGridEl.style.display = "none";
     textBodyEl.style.display = "none";
     benchEl.classList.add("visible");
+    boardEl.classList.remove("visible");
     // The camera settles onto the bench once per open (Phase 1b, unit 3):
     // the panel's contents slide in by one cell's width — the player's own
     // eyes moving to the bench, never a cutscene (D70). The world keeps
@@ -983,6 +1132,14 @@ function syncPanel(state) {
     }
     paintBench(false);
     paintHand(name);
+  } else if (name === "board") {
+    panelTitleEl.textContent = "the board";
+    packGridEl.style.display = "none";
+    textBodyEl.style.display = "none";
+    benchEl.classList.remove("visible");
+    boardEl.classList.add("visible");
+    paintBoard(JSON.parse(board_view()), state.client);
+    paintHand(name);
   } else if (name === "text") {
     const view = JSON.parse(pack_view());
     const key = view.text_title + "\u0000" + view.text_body;
@@ -994,6 +1151,7 @@ function syncPanel(state) {
     packGridEl.style.display = "none";
     textBodyEl.style.display = "";
     benchEl.classList.remove("visible");
+    boardEl.classList.remove("visible");
     paintHand(name);
   }
 }
@@ -1045,6 +1203,13 @@ function tick() {
     } else if (state.craft_refusal) {
       noteEl.textContent = "the server refused: " + state.craft_refusal;
       noteEl.classList.remove("hidden");
+    } else if (state.board_refusal) {
+      // The board's refusal is part of the feature (Phase 1c): the server
+      // says why the board could not be read or the posting taken — "the
+      // board is 34 blocks away — walk to it", "that posting is already
+      // taken" — and the note carries it verbatim.
+      noteEl.textContent = "the server refused: " + state.board_refusal;
+      noteEl.classList.remove("hidden");
     } else if (!state.edits) {
       noteEl.textContent = "edits are off (?edit=0)";
       noteEl.classList.remove("hidden");
@@ -1083,6 +1248,11 @@ window.__westworld = {
   open_text,
   pack_view,
   eat_item,
+  // The board (Phase 1c, unit 1): the postings the server owns, the read
+  // at the board, and the take.
+  open_board,
+  board_view,
+  accept_posting,
   // The bench (Phase 1b, unit 2): the grid the server answers, and the
   // item the result slot draws.
   craft_grid,
@@ -1159,6 +1329,16 @@ window.addEventListener("keydown", (e) => {
     } else {
       openPanel("bench");
     }
+  } else if (e.key === "n" || e.key === "N") {
+    e.preventDefault();
+    if (panelName === "board") {
+      closePanel();
+    } else {
+      // The board opens by asking the server (Phase 1c): the panel shows
+      // up only on the yes, and a refusal — "the board is 34 blocks away"
+      // — is the note's, not a silent failure.
+      open_board();
+    }
   } else if (e.key === "F3") {
     e.preventDefault();
     toggleDebug();
@@ -1205,6 +1385,10 @@ window.addEventListener("keydown", (e) => {
     </div>
     <div id="bench-note"></div>
     <button id="bench-swing">swing the hammer</button>
+  </div>
+  <div id="board">
+    <div id="board-place"></div>
+    <div id="board-list"></div>
   </div>
 </div>
 <div id="bench-hand" aria-hidden="true">

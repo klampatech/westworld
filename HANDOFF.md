@@ -3,6 +3,43 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+## 2026-12-10 — The board branch absorbs D131, and the proof learns to refuse a taken port
+
+- **Merged `origin/main` (D131 cast faces + the D131 CI note) into
+  `feat/phase-1c-board`** — clean, no conflicts; the decision log sits in
+  order D131 > D130 > D129 > D128. PR #60's head moves to the merge commit.
+- **Verified on the merged tree.** `cargo fmt --all` clean;
+  `cargo test --workspace` **459 passed / 0 failed / 2 ignored**;
+  `cargo clippy --workspace --all-targets -- -D warnings` clean **and** the
+  same on `wasm32-unknown-unknown`; `cargo build --release` Finished;
+  `tools/build-wasm.sh` → `client_bg.wasm` **2,677,267 bytes**;
+  `cargo run -p asset-gen -- check` → **146 checks, 0 failures**.
+- **The proof had a port-collision hole, and it bit.** The first run after
+  the merge: `board.py`'s far server panicked (`Address already in use` —
+  another session's server held 8391), but `wait_up()` was satisfied by the
+  *stranger's* HTTP answer, so the proof silently drove the stranger's
+  client — which has no `open_board`, the board unit being unmerged — and
+  crashed on it. `Server.__init__` now bind-probes the port and **refuses a
+  taken port with a clear message**; verified: it refuses 8391 while it is
+  held. The lesson for every proof that spawns a server: an HTTP probe
+  proves *a* server, not *your* server. The other session's server on 8391
+  was left running — it is not ours to kill.
+- **The board proof re-ran green on a free triple (8400–8402): 0
+  failures.** All five pictures re-captured from the merged tree
+  (`docs/proofs/board-0*.png`, read with the vision MCP): the board in the
+  world with the panel open over a running world, the take stamped, the far
+  hand refused — "the board is 84 blocks away — walk to it" — the no-town
+  control, and the take surviving the restart. Edit log 0→0 across the
+  captures; console clean.
+- **The ONE next task: Phase 1c unit 2 — the wire** (`docs/SPEC.md` § 8):
+  the telegraph carries postings and state between towns; prices move,
+  rumours travel slower than a horse and faster than a man on foot. The
+  board is its delivery mechanism, so a new kind costs one posting and no
+  new UI. **Still Kyle's, still open: decision #4 — what a posting says and
+  offers** (the seeded content is placeholder), and, from the D130 entry,
+  the look track's player-body question (third-person or mirror) — neither
+  blocks the wire.
+
 ## 2026-12-10 — The cast gets faces (D131): eyes, brows, nose, moustache
 → and ears on the townsman and the rider, eyes on the horse, real hands on
 the townsman — the D128 handoff's named runner-up, landed as the picture a
@@ -171,7 +208,105 @@ have horns, a muzzle, eyes, a shoulder hump and legs with knees.
   hands read as blobs at distance — named and unchased in D128, and it needs
   an atlas change with a check; **(b)** at distance the herd's individual oxen
   are “tiny four-legged shapes” that do not read as oxen; **(c)** PR #60's
-  D128→D130 renumber, which is blocked on that agent, not on this one.
+  renumber (D128→D129, the number left free for it) — **done**, e41295c.
+
+## 2026-12-10 — Phase 1c unit 1 lands: the board (D129) — server-owned
+postings, read at the board, taken by the server's answer, and the file
+remembers it across a restart
+
+- **Landed as a features unit** on branch `feat/phase-1c-board`, cut from
+  `origin/main` (the merged log ended at D127; D128 checked free across
+  `origin/main` and every open branch at claim time). The townsman merged as
+  **D128** afterwards (99be631, PR #59), so this unit renumbered to **D129**
+  per the merged-log rule — the look track left D129 free for it (PR #60,
+  comment 7580902991) and took D130 for the herd. The features track was
+  blocked on Kyle's decisions #2/#3, and the handoff's own alternative was
+  "build Phase 1c's board, whose posting panel plugs into unit 1's foundation
+  exactly as the bench did" — that is this unit. The look track's named next
+  task (the teal windows) is a texture-generator unit in their column; not
+  touched here.
+
+- **The board is a physical object.** `town.rs` builds a bulletin board on
+  the west boardwalk between the telegraph poles — two posts, a plank face,
+  a canopy, four notices nailed at slightly different heights — out of
+  materials the atlas already carries (D18: built, not painted; `asset-gen
+  check` still **146 checks, 0 failures**). The server publishes its face
+  through `/entities`; `--no-town` takes the board with the town. Postings
+  are server-owned records (`crates/westworld-server/src/board.rs`): the
+  spec's six kinds — job, bounty, lost herd, price, notice, rumour — with an
+  owner, a place, a deadline, a reward, a status, and the server's own record
+  of whose hand took it and on which day. Seeded once (placeholder content —
+  decision #4 is Kyle's), then `.world/board.json` is the truth: seed-checked,
+  version-checked, written atomically (tmp + sync + rename) **before** the
+  answer is reported — D35's rule for the board's own state. `--no-world`
+  keeps it in memory, the way it keeps the edits.
+
+- **The server owns the answer** (D30/D32): `GET /board?client=` measures
+  the reach against where the *server* says the player is — five blocks from
+  the face, a proposal Kyle can move — and refuses with the distance;
+  `POST /board/accept` refuses an unknown, taken or run-out posting by name.
+  The clock grew a **day counter that never wraps** (`clock.rs`): a deadline
+  is a number that only moves forward; a posting open through day *d* expires
+  from day *d+1*, and the board's own reading expires it on the read, so the
+  page never offers a hand that cannot take it.
+
+- **The panel plugs into unit 1's foundation**: `Panel::Board`, the same
+  modal rule — and the lock release now rides the modal itself (`syncPanel`
+  releases the pointer lock whenever the modal goes up, whatever opened it);
+  the N key's server-gated ask needed it, and `openPanel`'s release only
+  covered pack/bench. The world keeps running underneath. Cards are drawn
+  from `UiSpec`'s own numbers — **440 × 76, 8 px gap**: UI-DESIGN § 6
+  proposes 440 × 56, but the card that answers "what is being asked, who
+  wants it, where, by when, and what is the pay" (UI-DESIGN § 4.3) needs
+  three lines at the body's line height; the measured need is named in D129
+  and the decision is Kyle's. The client writes no prose: every word on a
+  card is the server's, and the page folds the server's answer into the held
+  board answer, so the taken stamp is the server's record drawn.
+
+- **Verified** (all executed): `cargo fmt --all` clean; `cargo test
+  --workspace` green — **549 passed, 0 failed, 2 ignored** (server 89: +12 —
+  nine board, three clock-day; world 85: +2 board-prop; client 174, up from
+  172 on main: +2 board panel); `cargo clippy --workspace --all-targets
+  -- -D warnings` clean;
+  `cargo clippy -p westworld-client --target wasm32-unknown-unknown
+  --all-targets -- -D warnings` clean; `cargo build --release` and
+  `tools/build-wasm.sh` green; `cargo run -p asset-gen -- check` → **146
+  checks, 0 failures**. `tools/proofs/board.sh` ran green, **0 failures**:
+  the board reads as a notice board in the world's picture; the panel opens
+  only on the server's yes (six cards, one per kind, "the town board — day
+  1"); the take stamps "taken by you on day 1" and both the server's own
+  read-back and the file on disk hold it; the second take is refused
+  "already taken"; the far body (84 blocks) is refused and the note carries
+  the reason verbatim; the no-town country answers "this country has no town
+  board"; **after a server restart the take survives** ("taken on day 1", a
+  different client); the clock advanced while the panel was open and W moved
+  0.00 blocks behind it; the edit log held 0 → 0 records across the captures
+  (`?edit=0`, and the world shot's camera move runs on the page's own
+  `?reconcile=0` switch — the server's position never moved); console clean
+  (400s filtered by the repo's convention). All five pictures
+  (`docs/proofs/board-0{0..4}-*.png`) read with `minimax__understand_image`. Re-ran after merging
+  `origin/main` (the townsman, D128): `board.sh` green again — **0 failures**,
+  console clean, edit log 0 → 0 — and the five pictures re-captured from the
+  merged tree.
+
+- **Not verified / named.** No human has stood at the board — that stays
+  open, as does the human playtest of Phase 1b. The board's words are
+  placeholder pending **decision #4** (what a posting says and what it
+  offers); the card's geometry (440 × 76) and the reach (five blocks) are
+  proposals measured and asked with, not invented. The wire (#5) is the next
+  board unit and depends on #4/#5's answers. The board's boxes weather with
+  the town (rule 5) but carry no weathering pass of their own.
+  `tools/proofs/board.sh` is **not wired into `ci.yml`** — the pushing
+  identity cannot write workflow files (AGENTS.md), so Kyle wires it, as he
+  has every proof before it.
+
+- **The ONE next task.** The features track is gated on **Kyle's decisions**:
+  #2 (the bench camera framing and the hammer swing's timing), #3 (the panel
+  geometry, type scale and UI palette), #4 (what a posting says and what it
+  offers). Whichever he answers, the next unit moves the numbers — one
+  `UiSpec` edit each, the page follows — or builds the content the decision
+  unlocks; with #4 answered, the wire (#5) is the next board unit. The look
+  track's teal windows remain their next task.
 
 ## 2026-12-10 — The townsman is in the game (D128): `tools/props/specs/townsman.json`
 → a pose-tested, rigged, standing GLB that the client draws on the server's
