@@ -3,6 +3,83 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+## 2026-12-10 — Unit 3's PR survives the merge with the look track:
+D125 → D127, and the two load races that made its CI red are fixed — the
+smash tail rides its own `animationend`, and the proofs wait on their own
+events
+
+- **Merged `origin/main`** (the look track's D122–D125: the props pipeline,
+  the GLB horse, the re-posed neck) into `feat/phase-1b-ui-foundation` and
+  **renumbered unit 3's decision D125 → D127**: a decision's number belongs
+  to the merged log, the look track merged D124 and D125 while this branch
+  was open, and the open branch renumbers. **D126 is left a gap for the look
+  track.** The spec's decision log, § 8's progress paragraph and this file
+  carry the new number; no code or test references a D-number. PR #57's
+  title and body follow the branch.
+- **PR #57's CI was red on two runs with two different failures — both load
+  races in the proof and the page's tail, not defects in the feature.**
+  (1) *"the hammer's swing never ended"*: the page removed `.smashing` on a
+  wall-clock timer (`swingMs + 300`); on a stalled box the animation's first
+  frame is delayed, the timer cancels the swing before `animationend`, and
+  the end event never fires. (2) *"the HUD note does not carry the refusal"*:
+  the proof read `#note` once; that line is repainted every frame and under
+  `?edit=0` its rest text is "edits are off", so a single read can land on a
+  frame before the refusal arrived. Locally the proof was 5/5 green on an
+  idle box and CI was 2/2 red on a loaded one — the brief's load-flake
+  signature, with the mechanism found, not guessed.
+- **The product fix** (`assets/web/index.html`): the smash's tail now rides
+  the hammer's own `animationend` (`bench-smash`), with a safety timer
+  (`(swingMs+300)*4 + 1500`) as the belt for the case where the animation
+  never ends (the bench hidden mid-smash). It is the page's own rule — a
+  frozen frame holds the moment instead of eating it — applied to the class
+  removal that was still on a wall clock. The double-swing guard
+  (`benchSwinging`) resets on the same event; the second click at +120 ms is
+  still swallowed, and the refusal path never reaches the tail at all.
+- **The proof fix** (`tools/proofs/bench-smash.py`, my column): the
+  non-capture path polls for the `hammer_end` mark (deadline 8 s and up)
+  instead of a fixed 1.24 s sleep, and the refusal check **waits** for the
+  HUD note to carry "the server refused" before reading it — the assertion
+  is unchanged; a note that never arrives still fails the run.
+- **Verified, with the numbers.** `cargo fmt --check` clean;
+  `cargo test --workspace` **530 passed, 0 failed, 2 ignored** (the merge
+  brought the look track's tests: +7 over unit 3's 523); clippy clean on
+  host **and** `wasm32-unknown-unknown` with `-D warnings`;
+  `cargo build --release` and `tools/build-wasm.sh` clean; `asset-gen check`
+  **146 checks, 0 failures**. `bench-smash` ran **twice green, 0 failures**
+  after the fix (35 s each, fresh servers on 8330/8331); the regressions
+  `bench-grid`, `craft` and `ui-panel` all re-ran green against the merged
+  tree. The re-captured pictures are in the diff (bench-smash ×8,
+  bench-grid ×5, craft ×2, ui-panel ×2 — the proofs rewrite them on every
+  run) and were read with the vision MCP: the impact frame holds the frozen
+  shards and the glowing result slot over the cleared grid ("made: 1
+  hammer"), the refusal frame carries the server's verbatim reason in **both**
+  the bench note and the HUD note ("that is not make a hammer: the stick is
+  at the top-right — make a hammer wants it at the middle-left"), and the
+  hand carries the juniper log ("in hand: juniper log — click a cell to
+  place it"). The edit log held the same 2 records across the captures
+  (`?edit=0`, D38), the console stayed clean, and every API refusal answered
+  400.
+- **What was NOT verified.** The fix has not run on a *loaded* box — the
+  CI that produced the red is the load — though both races are removed by
+  construction (event waits, no wall-clock reads); the next CI run on this
+  branch is the proof of that. A human playtest is still Kyle's: Phase 1b
+  is mechanically complete, not fun.
+- **The ONE next task — unchanged from unit 3's entry: Kyle's two
+  decisions, asked with the numbers measured.** **(a) Decision #2 — the
+  bench camera framing and the hammer swing's timing**: the pan is 320 ms
+  over 42 px (one slot + one gutter); the swing is a 640 ms timeline —
+  wind-up to 30%, fall to 52%, impact hold at 58%, recover by 100% — with a
+  3 px grid shake at the impact and an 8-shard, 480 ms burst; all five
+  numbers live in `UiSpec` and the page draws them. **(b) Decision #3 — the
+  panel geometry, type scale and UI palette**: the bench is 480×320, a 3×3
+  of 40 px slots, 2 px gutter, 16 px pad, 24 px to the result slot, 14/20
+  body monospace, 18 Rye heading, the palette's canyon red on hover, no new
+  hex — built against UI-DESIGN § 6's proposals, not settled. Kyle answers
+  (or sends the mocks per UI-DESIGN's contract) and the next unit either
+  moves the numbers — one `UiSpec` edit each, the page follows — or builds
+  Phase 1c's board, whose posting panel plugs into unit 1's foundation
+  exactly as the bench did.
+
 ## 2026-12-09 — The GLB horse's head is un-tucked (D125): the neck reaches
 forward, the muzzle is at the front of the face, and the mounted view now
 holds the neck — D124's named finding closes with a model change and a

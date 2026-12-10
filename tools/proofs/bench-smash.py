@@ -343,8 +343,19 @@ def swing_and_watch(page, out, capture=False, double_swing=False):
         # The impact has landed (the burst gated it); the marks are whole.
         time.sleep(0.3)
     else:
-        # The timeline runs out whether or not the frame was caught.
-        time.sleep(max(0.0, swing_ms / 1000.0 + 0.6))
+        # The timeline runs out, watched by its own event: the hammer's
+        # animationend is the swing's end, and a loaded box delays the
+        # animation's first frame — a wall-clock sleep here reads the
+        # marks before the end event is dispatched (CI, twice, failed
+        # "the hammer's swing never ended" on exactly that race). Poll
+        # for the mark with a deadline far past the timeline;
+        # check_smash judges what arrived.
+        deadline = time.time() + max(8.0, swing_ms / 1000.0 * 4.0 + 3.0)
+        while time.time() < deadline:
+            if page.evaluate("() => window.__smash.hammer_end !== null"):
+                break
+            time.sleep(0.05)
+        time.sleep(0.15)  # the grid's shake ends with the timeline; let its mark land
     marks = page.evaluate("() => window.__smash")
     marks["caught"] = capture
     return marks
@@ -835,6 +846,19 @@ def run(args, port, report, failures, server, diag):
             failures.append("the refusal never reached the bench's note line")
         dom = bench_dom(page)
         note = page.evaluate("() => document.getElementById('bench-note').textContent")
+        # The HUD's note line is repainted every frame from the client's
+        # own state, and under `?edit=0` its rest text is "edits are off"
+        # — wait for the refusal to reach the line rather than reading a
+        # frame that has not run yet (CI failed the single read on
+        # exactly that race). The assertion below is unchanged.
+        try:
+            page.wait_for_function(
+                "() => document.getElementById('note').textContent"
+                ".includes('the server refused')",
+                timeout=5000,
+            )
+        except Exception:
+            pass  # the read below judges it
         hud_note = page.evaluate("() => document.getElementById('note').textContent")
         report["refusal"] = {"bench_note": note, "hud_note": hud_note, "smashing": dom["smashing"]}
         for wanted in ("make a hammer", "top-right", "middle-left", "stick"):

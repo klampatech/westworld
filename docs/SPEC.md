@@ -1444,6 +1444,13 @@ client-side effect and **must not decide anything**.
   spent by the time the head falls. A client that disconnects mid-swing
   keeps nothing it did not earn and loses nothing it did. A second
   swing mid-smash is ignored — one answer at a time.
+- **The smash's tail rides the hammer's own `animationend`, not a wall
+  clock** (hardened at the D127 merge): a loaded box delays the
+  animation's first frame, and a wall-clock class removal would cancel
+  the swing before it lands its end — the page's rule that a frozen frame
+  holds the moment instead of eating it, applied to the tail. A safety
+  timer settles the bench if the animation never ends (the bench hidden
+  mid-smash), and the proofs wait on the same events they judge.
 - **The numbers are proposals, and the decision is Kyle's.** The pan's
   duration and travel, the swing's timeline, the impact's moment and the
   shake's amplitude live in `UiSpec`, served by `ui_spec()` and drawn

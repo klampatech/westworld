@@ -824,11 +824,29 @@ async function benchSwingClick() {
     benchResultEl.classList.add("flash");
     paintBench(true);
   }, impactMs);
-  window.setTimeout(() => {
+  // The tail rides the hammer's own animationend, not a wall clock: a
+  // loaded box delays the animation's first frame, and a wall-clock
+  // removal would cancel the swing before it lands its end — the page's
+  // own rule, a frozen frame holds the moment instead of eating it. The
+  // safety timer is the belt and braces: if the animation never ends
+  // (the bench hidden mid-smash, the animation cancelled), the bench
+  // still settles and takes a second swing.
+  const hammerEl = document.getElementById("bench-hammer");
+  let smashedSettled = false;
+  const settleSmash = () => {
+    if (smashedSettled) return;
+    smashedSettled = true;
+    hammerEl.removeEventListener("animationend", onSmashEnd);
     benchEl.classList.remove("smashing");
     benchSwinging = false;
     paintBench(true);
-  }, swingMs + 300);
+  };
+  const onSmashEnd = (e) => {
+    if (e.animationName !== "bench-smash") return;
+    settleSmash();
+  };
+  hammerEl.addEventListener("animationend", onSmashEnd);
+  window.setTimeout(settleSmash, (swingMs + 300) * 4 + 1500);
 }
 
 function paintBench(force) {
