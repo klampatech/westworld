@@ -103,15 +103,48 @@
   #title button:hover { background: rgba(232,220,200,.22); }
   #title.hidden { display: none; }
 
-  /* The inventory screen: the body's pack, drawn from the server's own answer. */
-  #inventory { position: fixed; left: 50%; top: 50%; transform: translate(-50%,-50%);
-    padding: 24px; background: rgba(27,20,16,.92); border: 1px solid rgba(232,220,200,.22);
-    border-radius: 3px; min-width: 400px; max-width: 600px; display: none; z-index: 150; }
-  #inventory.visible { display: block; }
-  #inventory h2 { margin: 0 0 16px 0; font-size: 18px; color: var(--paper); }
-  #inventory .item { padding: 8px; margin: 4px 0; background: rgba(232,220,200,.08);
+  /* The panel: the modal every western screen plugs into (Phase 1b, unit 1).
+     Its geometry and type scale come from the client's own `ui_spec()` — the
+     page keeps no second copy of any number (UI-DESIGN.md § 1: the
+     implementation is specified in numbers). The colours are the palette's
+     own, already named at the top of this file; no hex is invented here.
+     `--s` is the panel scale, `min(1, viewport_height / ref_h)` with a floor,
+     recomputed on resize — the same rule the client's UiSpec carries. */
+  #panel { position: fixed; left: 50%; top: 50%; transform: translate(-50%,-50%);
+    width: calc(var(--panel-w) * var(--s)); height: calc(var(--panel-h) * var(--s));
+    padding: calc(var(--pad) * var(--s)); box-sizing: border-box;
+    background: rgba(27,20,16,.92); border: 1px solid rgba(232,220,200,.22);
+    border-radius: 3px; display: none; z-index: 150; flex-direction: column; }
+  #panel.visible { display: flex; }
+  #panel h2 { margin: 0 0 calc(var(--pad) * var(--s) * .6) 0;
+    font-size: calc(var(--heading-px) * var(--s)); color: var(--paper); }
+  #panel .close { position: absolute; top: calc(var(--pad) * var(--s) * .5);
+    right: calc(var(--pad) * var(--s) * .5); padding: 2px 10px;
+    background: rgba(232,220,200,.12); border: 1px solid rgba(232,220,200,.22);
+    border-radius: 3px; color: var(--paper); cursor: pointer;
+    font: calc(var(--body-px) * var(--s))/1.4 ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+  #panel .close:hover { background: rgba(232,220,200,.22); }
+  /* The slot grid: as wide as the panel's inner width allows (`--cols` from
+     the client's own arithmetic) and scrolling when it overflows — a grid
+     that cannot scroll is a grid that breaks (UI-DESIGN.md § 2). */
+  #pack-grid { display: grid; grid-template-columns: repeat(var(--cols),
+      calc(var(--slot) * var(--s))); gap: calc(var(--gutter) * var(--s));
+    overflow-y: auto; align-content: start; flex: 1; }
+  .pslot { position: relative; width: calc(var(--slot) * var(--s));
+    height: calc(var(--slot) * var(--s)); background: rgba(232,220,200,.08);
     border: 1px solid rgba(232,220,200,.12); border-radius: 3px; }
-  #inventory .item.selected { border-color: var(--rust); background: rgba(181,80,43,.28); }
+  .pslot.food { cursor: pointer; }
+  .pslot.food:hover { border-color: var(--rust); background: rgba(181,80,43,.28); }
+  .pslot .icon { position: absolute; inset: 12%; background-repeat: no-repeat; }
+  .pslot .glyph { position: absolute; inset: 0; display: flex; align-items: center;
+    justify-content: center; color: #c9a27a;
+    font-size: calc(var(--heading-px) * var(--s) * .8); }
+  .pslot .count { position: absolute; right: 3px; bottom: 1px; color: #c9a27a;
+    font-size: calc(var(--body-px) * var(--s) * .8); }
+  /* The text panel: server-owned words, read in full. */
+  #text-body { font-size: calc(var(--body-px) * var(--s));
+    line-height: calc(var(--body-lh) * var(--s)); overflow-y: auto;
+    white-space: pre-wrap; flex: 1; }
   /* The compass: a simple indicator of which way is north. */
   #compass { position: fixed; right: 16px; top: 16px; width: 60px; height: 60px;
     background: rgba(27,20,16,.72); border: 1px solid rgba(232,220,200,.22);
@@ -127,7 +160,7 @@
   /* D80 — where each face earns its place. */
   #title h1 { font-family: 'Rye', ui-serif, Georgia, serif; font-size: 46px;
     letter-spacing: .015em; }
-  #inventory h2, #pause h2 { font-family: 'Rye', ui-serif, Georgia, serif;
+  #panel h2, #pause h2 { font-family: 'Rye', ui-serif, Georgia, serif;
     letter-spacing: .04em; }
 </style>
 </head>
@@ -141,7 +174,7 @@
 <div id="note" class="hidden"></div>
 <div id="status">loading the country…</div>
 <script type="module">
-import init, { start, hud, set_look, teleport, set_sensitivity, hotbar, select_slot, set_edits, set_reconcile, edit_at_crosshair, block_at, eye, mount_nearest, dismount, horses, animals, npcs, players, ui_click, play_sound, set_volume, crafts, craft } from "/client.js";
+import init, { start, hud, set_look, teleport, set_sensitivity, hotbar, select_slot, set_edits, set_reconcile, edit_at_crosshair, block_at, eye, mount_nearest, dismount, horses, animals, npcs, players, ui_click, play_sound, set_volume, crafts, craft, ui_spec, set_panel, open_text, pack_view, eat_item } from "/client.js";
 
 const canvas = document.getElementById("view");
 const hudEl = document.getElementById("hud");
@@ -322,32 +355,154 @@ document.addEventListener("mousedown", () => {
   if (titleVisible) dismissTitle();
 });
 
-// The inventory screen: the body's pack, drawn from the server's own answer.
-const inventoryEl = document.getElementById("inventory");
-const invItemsEl = document.getElementById("inv-items");
+// The panel system (Phase 1b, unit 1): one modal, every screen plugs into
+// it. The geometry comes from the client's `ui_spec()` — the page carries no
+// second copy of any number. The modal rule is the load-bearing one
+// (WESTERN-LAYER.md § 2.1): opening a panel RELEASES the pointer lock and
+// the body takes no new input, but the world keeps running underneath — the
+// frame loop, the server's clock, the chunk stream. Closing the panel leaves
+// the lock released; the next click on the country takes it back, the way
+// every click-to-look game does.
+const panelEl = document.getElementById("panel");
+const panelTitleEl = document.getElementById("panel-title");
+const packGridEl = document.getElementById("pack-grid");
+const textBodyEl = document.getElementById("text-body");
+const crosshairEl = document.getElementById("crosshair");
 
-let inventoryVisible = false;
+// The spec arrives from the client, and the client only exists after
+// `init()` — so the numbers are read once the module has booted, not at
+// page evaluation. Until then the panel carries its fallback geometry and
+// draws nothing (no panel is open before the world exists).
+let spec = null;
+let scaleVal = 1;
+const rootStyle = document.documentElement.style;
 
-function toggleInventory() {
-  inventoryVisible = !inventoryVisible;
-  inventoryEl.classList.toggle("visible", inventoryVisible);
-  if (inventoryVisible) {
-    paintInventory();
+function setupPanelSpec() {
+  spec = JSON.parse(ui_spec());
+  rootStyle.setProperty("--panel-w", spec.panel_w + "px");
+  rootStyle.setProperty("--panel-h", spec.panel_h + "px");
+  rootStyle.setProperty("--slot", spec.slot + "px");
+  rootStyle.setProperty("--gutter", spec.gutter + "px");
+  rootStyle.setProperty("--pad", spec.pad + "px");
+  rootStyle.setProperty("--body-px", spec.body_px + "px");
+  rootStyle.setProperty("--body-lh", spec.body_lh + "px");
+  rootStyle.setProperty("--heading-px", spec.heading_px + "px");
+  rootStyle.setProperty("--cols", spec.cols);
+  fitScale();
+  window.addEventListener("resize", fitScale);
+}
+
+function fitScale() {
+  if (!spec) return;
+  const s = Math.max(0.1, Math.min(1, window.innerHeight / spec.ref_h));
+  scaleVal = s;
+  rootStyle.setProperty("--s", s);
+}
+
+// The atlas, for the slot icons: each block item's icon is cropped from the
+// tile the server's manifest named (D18). The page fetches the same PNG the
+// client decodes; no second atlas exists.
+const atlasImg = new Image();
+atlasImg.src = "/atlas.png";
+// When the atlas arrives, the cached pack picture is stale (icons were
+// glyphs): drop the key so the next frame repaints with the real tiles.
+atlasImg.onload = () => { packKey = ""; };
+
+function openPanel(name) {
+  // The client owns the state; the page only asks and releases the mouse.
+  set_panel(name);
+  if (name) {
+    document.exitPointerLock();
   }
 }
 
-function paintInventory() {
-  const state = JSON.parse(hud());
-  if (!state.survival || !state.survival.pack) {
-    invItemsEl.innerHTML = "<div class=\"item\">empty</div>";
+function closePanel() {
+  set_panel("");
+}
+
+document.getElementById("panel-close").addEventListener("click", () => {
+  ui_click();
+  closePanel();
+});
+
+let packKey = "";
+function paintPack(view) {
+  const key = JSON.stringify(view.items);
+  if (key === packKey) return;
+  packKey = key;
+  packGridEl.innerHTML = "";
+  for (const item of view.items) {
+    const el = document.createElement("div");
+    el.className = "pslot" + (item.food ? " food" : "");
+    el.title = String(item.name).replace(/_/g, " ") + " ×" + item.count +
+      (item.food ? " — click to eat one" : "");
+    if (item.tile && atlasImg.complete && atlasImg.naturalWidth > 0) {
+      const slotPx = spec.slot * scaleVal;
+      const k = slotPx * 0.76 / item.tile.w;
+      const icon = document.createElement("div");
+      icon.className = "icon";
+      icon.style.backgroundImage = "url(/atlas.png)";
+      icon.style.backgroundSize = (atlasImg.naturalWidth * k) + "px auto";
+      icon.style.backgroundPosition = (-item.tile.x * k) + "px " + (-item.tile.y * k) + "px";
+      el.appendChild(icon);
+    } else {
+      const glyph = document.createElement("div");
+      glyph.className = "glyph";
+      glyph.textContent = String(item.name).replace(/_/g, " ").charAt(0).toUpperCase();
+      el.appendChild(glyph);
+    }
+    const count = document.createElement("div");
+    count.className = "count";
+    count.textContent = item.count;
+    el.appendChild(count);
+    if (item.food) {
+      el.addEventListener("click", () => { ui_click(); eat_item(item.id); });
+    }
+    packGridEl.appendChild(el);
+  }
+  if (!view.items.length) {
+    packGridEl.innerHTML = "<div style=\"color:#c9a27a\">the pack is empty</div>";
+  }
+}
+
+// The panel's state is the client's: `hud()` says which panel is open and
+// what the text panel carries. The page mirrors it every frame, so a panel
+// opened from anywhere (a key, a proof, a future screen) shows up the same
+// way, and the crosshair goes away exactly when the panel takes the mouse.
+let panelName = "none";
+let textKey = "";
+function syncPanel(state) {
+  if (!spec) return;
+  const name = state.panel || "none";
+  crosshairEl.style.display = state.modal ? "none" : "";
+  if (name === panelName && name !== "pack" && name !== "text") {
+    panelEl.classList.remove("visible");
     return;
   }
-  invItemsEl.innerHTML = "";
-  for (const item of state.survival.pack) {
-    const el = document.createElement("div");
-    el.className = "item";
-    el.textContent = item.name.replace(/_/g, " ") + " ×" + item.count;
-    invItemsEl.appendChild(el);
+  if (name === "none") {
+    panelName = name;
+    panelEl.classList.remove("visible");
+    packKey = "";
+    textKey = "";
+    return;
+  }
+  panelName = name;
+  panelEl.classList.add("visible");
+  if (name === "pack") {
+    panelTitleEl.textContent = "the pack";
+    packGridEl.style.display = "";
+    textBodyEl.style.display = "none";
+    paintPack(JSON.parse(pack_view()));
+  } else if (name === "text") {
+    const view = JSON.parse(pack_view());
+    const key = view.text_title + "\u0000" + view.text_body;
+    if (key !== textKey) {
+      textKey = key;
+      panelTitleEl.textContent = view.text_title || "—";
+      textBodyEl.textContent = view.text_body || "";
+    }
+    packGridEl.style.display = "none";
+    textBodyEl.style.display = "";
   }
 }
 
@@ -387,6 +542,7 @@ function tick() {
     paint(state);
     paintHotbar();
     paintCraftbar();
+    syncPanel(state);
     if (state.ready) {
       updateCompass(state);
       updateDebug(state);
@@ -429,6 +585,13 @@ window.__westworld = {
   ui_click,
   play_sound,
   set_volume,
+  // The panel system (Phase 1b, unit 1): the proofs drive the screens
+  // through these, exactly as a person's keys would.
+  set_panel,
+  open_text,
+  pack_view,
+  eat_item,
+  ui_spec,
   // A page that asks the client a question before the client has finished
   // loading must not throw: the answer is "not ready yet".
   state: () => {
@@ -450,6 +613,10 @@ init().then(() => {
   set_edits(editsOn);
   set_reconcile(reconcileOn);
   start("view");
+  // The client exists now: read its spec numbers once, before the first
+  // frame, so the panel draws from the client's own geometry from the
+  // start.
+  setupPanelSpec();
   requestAnimationFrame(tick);
   const poll = setInterval(() => {
     const state = window.__westworld.state();
@@ -462,21 +629,32 @@ init().then(() => {
   statusEl.textContent = "the client did not start: " + e;
 });
 
-// ESC toggles the pause menu — but only once the game has started; ESC on
-// the title screen has nothing to pause.
+// ESC closes an open panel first — the panel took the mouse, so ESC gives
+// it back — and only then toggles the pause menu. On the title screen ESC
+// has nothing to close and nothing to pause.
 window.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
   if (titleVisible) return;
   e.preventDefault();
+  if (panelName !== "none") {
+    closePanel();
+    return;
+  }
   togglePause();
 });
 
-// The inventory and the debug screen have their own keys.
+// The pack and the debug screen have their own keys. `I` is the pack's
+// contract (WESTERN-LAYER.md § 2.1): the key toggles the panel, and the
+// panel takes the mouse without pausing the world.
 window.addEventListener("keydown", (e) => {
   if (titleVisible) return;
   if (e.key === "i" || e.key === "I") {
     e.preventDefault();
-    toggleInventory();
+    if (panelName === "pack") {
+      closePanel();
+    } else {
+      openPanel("pack");
+    }
   } else if (e.key === "F3") {
     e.preventDefault();
     toggleDebug();
@@ -492,9 +670,11 @@ window.addEventListener("keydown", (e) => {
   <button id="play">Play</button>
 </div>
 
-<div id="inventory">
-  <h2>inventory</h2>
-  <div id="inv-items"></div>
+<div id="panel">
+  <h2 id="panel-title">the pack</h2>
+  <button id="panel-close" class="close">×</button>
+  <div id="pack-grid"></div>
+  <div id="text-body"></div>
 </div>
 <div id="compass">
   <div class="needle"></div>
