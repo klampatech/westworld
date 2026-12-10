@@ -1364,6 +1364,53 @@ This spec is ready to be built when:
 
 Each decision is atomic: when, what, why, and what was rejected.
 
+**D122 — 2026-12-10 — The 3D pipeline at volume exists: `tools/props/build.py`
+takes a JSON model spec and emits a rendered, pose-tested, rig-verified, block
+remeshed, skinned glTF — and the first model through it is a rigged horse
+(`tools/props/specs/horse.json` → `assets/models/horse/`).**
+
+The focus named the first art unit after the two defects: a general
+spec→rigged-glTF pipeline, then models made with it. `build.py` is that
+pipeline: the spec is the source of truth (D21 req 3 — no hand-placed
+vertices, no model data in the script), the output is GLB with the armature
+plus a blocks-remeshed variant (D21 req 2 — consumable by the voxel
+pipeline, proven not asserted), and the runbook § 4 traps are baked in:
+cone radius order, world-position skinning, one vertex group per bone named
+for the bone, two-nearest-bone blending, depsgraph updates before every
+measurement, and exports scoped to the model so the proof world never rides
+into the GLB. A rig is proven by the **pose test**: the named part's
+evaluated-mesh travel must exceed 2 cm or the build **fails** (exit 1) — a
+rig that does not move the mesh does not ship. Specs may pin a part to one
+bone (`"bone"`) when proximity would guess wrong; joints get sphere balls
+pinned to the swinging bones so a posed limb closes its joint.
+
+The horse: 31 parts, 1852 tris, 1.81 m to the ears, 17-bone rig (spine,
+neck, head, tail, three bones per leg), faceted per the D76 treatment. The
+render is the judge (D81) and it took four passes, each read with the vision
+API on the render and fixed against what the picture showed: pass 1 — the
+tail pointed down-FORWARD (a stray appendage under the chest; the rot solved
+wrong), legs too thin, hooves gapped off the cannon bones; pass 2 — the mane
+cone's bottom tip poked out past the chest as a dark sliver (shortened and
+tucked onto the neck ridge), withers sphere read as a shoulder spike
+(deleted — the neck alone joins clean once extended into the chest); pass 3
+— the posed leg opened a gap at the shoulder (joint balls pinned to the
+upper-leg bones, gentler walk-beat pose); pass 4 reads "recognizable horse,
+acceptable stylised game asset" with the tail attachment and hoof
+transitions named as the remaining polish. The side view exists because the
+front view hides the tail — a model is reviewed in both.
+
+**Verified:** `blender --background --factory-startup --python
+tools/props/build.py -- --spec tools/props/specs/horse.json` → BUILD OK;
+height 1.809 m, 1852 tris, 31 parts; `front_upper_leg.L` travels 0.229 m
+under the pose (rig moves the mesh); blocks remesh 344 verts / 756 tris at
+voxel 0.07; `horse-rigged.glb` (243 KB) and `horse-blocks.glb` (26 KB)
+committed under `assets/models/horse/`; proofs `docs/proofs/d122-horse-
+{rest,posed,side}.png`, each read with the vision API. **Not verified:** the
+models are not yet consumed by the game — no crate loads them (the client's
+render path is the next unit's problem); no human has seen the horse in the
+world; the GLBs are not yet CI-diffed (the runbook's pinned-tarball Blender
+for CI is still open).
+
 **D119 — 2026-12-09 — The two visible defects Kyle named are fixed by
 warming the glass, calming the road and giving the shadow's carry the
 surface's own grain: the teal windows are warm panes, the sunlit street holds
