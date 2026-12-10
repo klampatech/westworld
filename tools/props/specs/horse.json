@@ -464,6 +464,42 @@
       "bone": "head"
     },
     {
+      "name": "eye.L",
+      "prim": "sphere",
+      "scale": [
+        0.02,
+        0.02,
+        0.02
+      ],
+      "loc": [
+        0.086,
+        0.998,
+        1.602
+      ],
+      "segments": 8,
+      "rings": 5,
+      "mat": "mane",
+      "bone": "head"
+    },
+    {
+      "name": "eye.R",
+      "prim": "sphere",
+      "scale": [
+        0.02,
+        0.02,
+        0.02
+      ],
+      "loc": [
+        -0.086,
+        0.998,
+        1.602
+      ],
+      "segments": 8,
+      "rings": 5,
+      "mat": "mane",
+      "bone": "head"
+    },
+    {
       "name": "muzzle",
       "prim": "sphere",
       "scale": [
@@ -892,5 +928,19 @@
       1.15
     ],
     "lens": 50
+  },
+  "_faces_comment": "D131: two eyes where the box horse had none \u2014 small dark spheres just proud of the cheek sphere (centre [0, 0.95, 1.58], radius 0.105), in the mane material the horse already carries. The atlas is untouched.",
+  "render_face": {
+    "cam_loc": [
+      1.5,
+      2.6,
+      1.9
+    ],
+    "cam_target": [
+      0,
+      1.0,
+      1.55
+    ],
+    "lens": 85
   }
 }

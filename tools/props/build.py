@@ -733,6 +733,8 @@ def main():
     bpy.context.scene.camera = cam
     cam_alt = add_camera(spec["render_alt"], "cam_alt") \
         if "render_alt" in spec else None
+    cam_face = add_camera(spec["render_face"], "cam_face") \
+        if "render_face" in spec else None
 
     log = []
 
@@ -774,6 +776,17 @@ def main():
         bpy.context.scene.camera = cam_alt
         bpy.context.scene.render.filepath = os.path.join(out,
                                                          f"{name}-side.png")
+        bpy.ops.render.render(write_still=True)
+        say(f"  wrote {bpy.context.scene.render.filepath}")
+        bpy.context.scene.camera = cam
+
+    if cam_face:
+        # the face close-up is not decoration either (D131): a cast figure's
+        # face is the part a human looks at, and a full-body camera cannot
+        # prove an eye is on the head. The face gets its own picture.
+        bpy.context.scene.camera = cam_face
+        bpy.context.scene.render.filepath = os.path.join(out,
+                                                         f"{name}-face.png")
         bpy.ops.render.render(write_still=True)
         say(f"  wrote {bpy.context.scene.render.filepath}")
         bpy.context.scene.camera = cam
