@@ -34,8 +34,18 @@ to hit, not results you inherited.
 
 ## Hard rules
 
-- **Never push to `main`.** Branch → PR → review → merge. Kyle merges; you
-  never approve your own work and never merge.
+- **Never push to `main`.** Branch → PR → **CI green → merge**. Use a
+  **merge commit** (`--merge`), never a squash — a squash rewrites the
+  commits and the next stacked PR's diff swallows the previous PR's work.
+- **You merge your own PRs in this repo.** Kyle's standing permission
+  (2026-12-09): **if the PR's CI is green, merge it. No approval review is
+  required here, and no human tap is needed.** Never park a green PR as
+  "awaiting Kyle's merge" — merge it, then say what you merged. (Every
+  other repo still needs Kyle's hand on the merge.)
+- **You still never approve.** Approving is a separate act and it is not
+  yours: never write an approval review in Kyle's name, and never submit
+  one under your own identity to satisfy a ruleset. The permission above is
+  to **merge**, not to approve.
 - **Every PR must land with `docs/SPEC.md` updated.** A PR that ships code
   without updating the spec is incomplete — it left the load-bearing artifact
   stale, and the next session re-does finished work.
