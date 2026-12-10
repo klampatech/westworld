@@ -3,6 +3,84 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+## 2026-12-10 — The rigged horse is in the game (D124): `westworld-client`
+now speaks glTF — a dependency-free GLB loader, CPU skinning with a
+procedural walk, and the server serving `horse-rigged.glb` so every horse
+in the town is drawn from the D122 model, not the box channel.
+
+- **Landed as an art unit** on branch `feat/d124-glb-horse-in-game`, cut
+  from the D122 branch (PR #53 is open and this branch is stacked on it —
+  **#53 must merge first**). **D124** is the number: at claim time the
+  merged log ended at D121 and the only open branch claimed D122; mid-session
+  PR #54 (another agent's Phase 1b unit 2) merged claiming D123, so this
+  unit took the next free number.
+
+- **The loader** (`crates/westworld-client/src/gltf.rs`, no new crate
+dependency): GLB 2 parsing — JSON chunk, accessors/bufferViews (SCALAR→MAT4,
+  f32/u16/u8), node hierarchy, skin joints with inverse bind matrices — and
+  CPU skinning. The rig is posed procedurally (`Pose { gait, stride }`:
+  diagonal leg swings in radians with lower-leg lag, the same channel the box
+  horse uses), lit with the same sun/shadow/ambient terms as the model
+  channel (`sunlit`, `ChunkStore::light`, the `Sun` struct), and mapped onto
+  the atlas (`coat`→`horse_coat`, `hoof`/`mane`→`horse_dark`,
+  `muzzle`→`leather`) in the same 11-float vertex format the terrain and box
+  models use — so the GLB horse lands in the existing draw path, not a new
+  one. A missing GLB is a silent fallback to the box horse; an **invalid**
+  GLB is a hard boot error, never a quiet downgrade.
+
+- **The integration.** The server serves
+  `/models/horse/horse-rigged.glb` (`model/gltf-binary`, verified 200). The
+  client fetches it at boot and installs it in `GameState`; `entity_meshes`
+  draws every horse entity from the GLB when present, else the box model.
+  The rider seat still comes from the **box** horse's saddle, so the sim's
+  mounted eye height (D30, server-owned) is untouched — the GLB changes what
+  the horse looks like, never where the body is.
+
+- **Verified** (all executed): `cargo test --workspace` green (client 167,
+  including 7 new gltf tests — the committed GLB parses, 17 bones, weights
+  sum to 1, hooves on the ground at rest, height 1.6–2.0 m, a walking pose
+  differs from standing, lit/unlit in a flat test world, every vertex finite,
+  indices valid, the GLB back agrees with the box saddle's seat within
+  tolerance, and the riding pose carries the horse whole under the rider's
+  eyes); `cargo clippy --workspace --all-targets -D warnings` clean;
+  release + `wasm32-unknown-unknown` release builds; the route serves 200;
+  **entity triangles 3,660 → 10,468 with the same four horses** — the
+  numerical proof the GLB horses are drawn. Pictures, daylight servers
+  (`--hour 11 --day-length 86400`), before (origin/main box horse) and after
+  at the same cameras, each read with `minimax__understand_image`:
+  `docs/proofs/d124-horse-{glb,box}-street.png`, `-closeup.png`,
+  `d124-horse-glb-side.png`, `d124-ride-{glb,box}-at-the-rail.png`,
+  `d124-ride-{glb,box}-rider.png` (the rider shot is a second tab's view of
+  the mounted body — the camera never sees its own rider). The side and
+  close-up reads: coherent animal, hooves on the ground, no detached pieces,
+  tail and ears reading where the box horse had none.
+
+- **Two measured findings, named not hidden.** (1) The D122 horse's head is
+  **tucked**: the muzzle wraps back over the barrel (measured — muzzle at
+  z +0.07…+0.25 while the head's face-end is at z −0.38; the neck rises from
+  the low front to the high rear). At street distance it reads "horse" (the
+  four D122 render passes stand), but up close the head/neck join is
+  ambiguous and the muzzle is not at the front of the face. (2) Consequently
+  the **mounted first-person view** loses the horse's neck: the box horse's
+  neck reaches forward into frame at natural pitch; the GLB's tucked head
+  sits below the frame edge (the horse **is** drawn while mounted — visible
+  at pitch ≤ −0.3 and in every third-person shot; the yaw-π riding pose is
+  pinned by a permanent test — finite, 1852 tris, hooves on the ground, the
+  back below the rider's eyes, geometry forward of the rider). Both are
+  **model-pose** problems, not loader problems.
+
+- **The ONE next task.** **Re-pose the GLB horse's neck and head** in
+  `tools/props/specs/horse.json` to the forward-facing silhouette the box
+  horse set: neck reaching ~1.3 m forward with its top near 1.9 m, head at
+  the neck's end, muzzle at the front of the face. That single art change
+  puts the horse back into the riding view and fixes the ambiguous head
+  read; the loop is fast (a `build.py` run is ~7 s, the GLB bounds are
+  probeable without the game), but the new pose must earn its keep the D122
+  way — render passes read with the vision API, the gltf tests re-run, and
+  the mounted view re-photographed. An unreviewed neck experiment (rot 48°,
+  depth 1.0) was tried and **reverted** in this unit: it moved the neck but
+  the head stayed tucked, and an unreviewed model change does not ship.
+
 ## 2026-12-10 — The 3D pipeline at volume exists and the first model through
 it is a rigged horse (D122): `tools/props/build.py` — spec in, rendered,
 pose-tested, rig-verified, block-remeshed, skinned glTF out.

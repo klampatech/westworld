@@ -1364,6 +1364,76 @@ This spec is ready to be built when:
 
 Each decision is atomic: when, what, why, and what was rejected.
 
+**D124 — 2026-12-10 — The client speaks glTF: a dependency-free GLB
+loader with CPU skinning and a procedural walk draws the D122 horse in the
+game, served by the server like every other model — the box horse remains
+as fallback and as the seat the sim's mounted eye height is written
+against.**
+
+D122 shipped models the game could not see. This is the unit that makes
+them visible, and the decision is **where** the glTF lives: a new module in
+`westworld-client` (`gltf.rs`), no new crate dependency. The loader parses
+GLB 2 (JSON chunk, accessors/bufferViews, node hierarchy, skin joints with
+inverse bind matrices), skins on the CPU, and poses the rig procedurally
+from the same `Pose { gait, stride }` channel the box models use —
+diagonal leg swings with lower-leg lag. The output is the **same**
+11-float vertex format, the **same** atlas material mapping idea, and the
+**same** sun/shadow/ambient lighting terms as the model channel, so a GLB
+horse lands in the existing draw path instead of inventing a second one.
+A missing GLB falls back to the box horse silently; an invalid GLB is a
+hard boot error — the game never quietly downgrades a broken asset.
+
+The server serves `/models/horse/horse-rigged.glb` (`model/gltf-binary`)
+beside the model JSONs; the client fetches it at boot behind the same
+server-owned world state (D13 — no offline path; the GLB is content the
+server publishes, not a client-side file). `entity_meshes` draws every
+horse entity from the GLB when present. The rider seat still comes from the
+**box** horse's saddle: the sim's mounted eye height is server-owned (D30)
+and written against the box rider, so the GLB changes what the horse looks
+like and never where the body is.
+
+**Rejected:** a glTF crate (`gltf`/`bevy`-adjacent) — the loader is ~700
+lines for the subset this repo needs (one skinned mesh, no textures, no
+animation channels), and a dependency this small would be heavier than the
+code; GPU skinning via a second shader program — the client's render path
+is one terrain program plus the model channel, and CPU skinning of a 1852-
+tri horse at four entities is free; the blocks variant (`horse-blocks.glb`)
+— it is the voxel-pipeline proof (D21 req 2), not the in-game model; the
+smooth-shaded look — the GLB keeps the faceted D76/D81 treatment because
+that is the treatment the renders were judged under.
+
+**Verified:** `cargo test --workspace` green — seven new gltf tests (the
+committed GLB parses; 17 bones; weights sum to 1; rest pose hooves on the
+ground, height 1.6–2.0 m; a walking pose differs from standing; lit and
+unlit in a flat test world; every vertex finite, indices valid; the GLB
+back agrees with the box saddle's seat; the riding pose carries the horse
+whole under the rider's eyes) — 167 client tests total;
+`cargo clippy --workspace --all-targets -D warnings` clean; release and
+`wasm32-unknown-unknown` release builds; the route answers 200
+`model/gltf-binary`; **entity triangles 3,660 → 10,468 with the same four
+horses** — the numerical proof the GLB horses are the ones drawn. Pictures
+on daylight servers (`--hour 11 --day-length 86400`), before (origin/main)
+after at identical cameras, each read with the vision API:
+`docs/proofs/d124-horse-{glb,box}-{street,closeup}.png`,
+`d124-horse-glb-side.png`, `d124-ride-{glb,box}-at-the-rail.png`,
+`d124-ride-{glb,box}-rider.png`. The reads: coherent animals, hooves on the
+ground, no detached pieces, tail and ears reading where the box horse had
+none.
+
+**Not verified / named:** no human has seen it yet. The D122 horse's head
+is **tucked** — the muzzle wraps back over the barrel (measured: muzzle at
+z +0.07…+0.25 while the head's face-end is at z −0.38) — so up close the
+head/neck join reads ambiguous, and the **mounted first-person view** loses
+the neck the box horse's forward reach keeps in frame (the GLB horse **is**
+drawn while mounted: visible at pitch ≤ −0.3 and in every third-person
+shot; the yaw-π riding pose is pinned by a permanent test — finite, 1852
+tris, hooves on the ground, back below the rider's eyes). Both
+are model-pose problems for the next unit, not loader defects: re-pose the
+neck/head in `tools/props/specs/horse.json` to the box horse's forward
+silhouette and re-earn the render passes. An unreviewed neck experiment
+(rot 48°, depth 1.0) was tried and reverted here — it moved the neck but
+the head stayed tucked, and an unreviewed model change does not ship.
+
 **D122 — 2026-12-10 — The 3D pipeline at volume exists: `tools/props/build.py`
 takes a JSON model spec and emits a rendered, pose-tested, rig-verified, block
 remeshed, skinned glTF — and the first model through it is a rigged horse
