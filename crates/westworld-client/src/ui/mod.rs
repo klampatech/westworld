@@ -112,6 +112,9 @@ pub enum Panel {
     None,
     /// The pack: what am I carrying.
     Pack,
+    /// The bench (Phase 1b, unit 2): the shaped grid the server answers.
+    /// The page lays the shape out; the server decides whether it crafts.
+    Bench,
     /// Server-owned text: a posting, a price, a deed, a refusal read in full.
     Text,
 }
@@ -121,6 +124,7 @@ impl Panel {
         match self {
             Panel::None => "none",
             Panel::Pack => "pack",
+            Panel::Bench => "bench",
             Panel::Text => "text",
         }
     }
@@ -131,6 +135,7 @@ impl Panel {
     pub fn parse(name: &str) -> Panel {
         match name {
             "pack" => Panel::Pack,
+            "bench" => Panel::Bench,
             "text" => Panel::Text,
             _ => Panel::None,
         }
@@ -186,6 +191,18 @@ impl UiState {
             self.close();
         } else {
             self.open(Panel::Pack);
+        }
+    }
+
+    /// Toggle the bench screen — the `B` key's contract (Phase 1b, unit 2):
+    /// the same modal rule as the pack — the panel takes the mouse, the
+    /// world keeps running — and the grid inside it is a proposal the server
+    /// answers, never a fact the client keeps (D30).
+    pub fn toggle_bench(&mut self) {
+        if self.panel == Panel::Bench {
+            self.close();
+        } else {
+            self.open(Panel::Bench);
         }
     }
 
@@ -300,9 +317,31 @@ mod tests {
     #[test]
     fn an_unknown_panel_name_closes_rather_than_opens() {
         assert_eq!(Panel::parse("pack"), Panel::Pack);
+        assert_eq!(Panel::parse("bench"), Panel::Bench);
         assert_eq!(Panel::parse("text"), Panel::Text);
         assert_eq!(Panel::parse("nonsense"), Panel::None);
         assert_eq!(Panel::parse(""), Panel::None);
+    }
+
+    #[test]
+    fn toggle_bench_opens_and_closes_only_the_bench() {
+        let mut ui = UiState::new();
+        ui.toggle_bench();
+        assert_eq!(ui.panel, Panel::Bench);
+        assert!(ui.modal());
+        ui.toggle_bench();
+        assert_eq!(ui.panel, Panel::None);
+        // Toggling the bench from the pack takes it over, and closing it
+        // from the pack leaves the pack alone.
+        ui.open(Panel::Pack);
+        ui.toggle_bench();
+        assert_eq!(ui.panel, Panel::Bench);
+        ui.toggle_pack();
+        assert_eq!(ui.panel, Panel::Pack);
+        ui.close();
+        ui.toggle_bench();
+        ui.toggle_pack();
+        assert_eq!(ui.panel, Panel::Pack, "closing the bench left the pack");
     }
 
     #[test]
