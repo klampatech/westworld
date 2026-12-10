@@ -3892,15 +3892,20 @@ mod tests {
         );
         assert!((WALK_Z0 as f32..=WALK_Z1 as f32).contains(&SHOP_STAND[1]));
         // And the store wears a sign: the shop has a name and a sign in the
-        // world, not only a name in a table.
+        // world, not only a name in a table. Since D136 the store's sign is
+        // the painted hero overlay — the six `store_sign_*` slices in
+        // `plan.boxes`, held by `the_store_sign_is_painted_and_reads_in_order`
+        // — and a painted board is deliberately not on `plan.signs` (the
+        // weathering pass must not take it down). Before D136 it was a plain
+        // board in `plan.signs`. Either way, the store wears one.
         let store_i = plan
             .buildings
             .iter()
             .position(|b| b.name == "general store")
             .expect("the general store is in the plan");
         assert!(
-            plan.signs.iter().any(|(bi, _)| *bi == store_i),
-            "the general store wears a sign"
+            plan.buildings[store_i].painted_sign || plan.signs.iter().any(|(bi, _)| *bi == store_i),
+            "the general store wears no sign"
         );
     }
 

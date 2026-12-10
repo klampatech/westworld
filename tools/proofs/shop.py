@@ -345,12 +345,15 @@ def run(args, report, failures):
             report["joined"] = {"client": client, "position": state["position"]}
             edits_before = get(f"http://localhost:{port}/edits")["revision"]
 
-            # The store stands west of the forecourt; the camera on the
-            # boardwalk sees the storefront, the door and its sign. The z is
-            # 35, not the door's 38: the telegraph pole at z 38 (POLE_X 30.5)
-            # stands square in front of the door from the boardwalk, and a
-            # picture with a post through it proves nothing.
-            page.evaluate("() => window.__westworld.teleport(31.5, 64.0, 35.0)")
+            # The store stands west of the forecourt; the camera stands on
+            # the door's own axis, four and a half blocks out on the
+            # boardwalk, and sees the storefront, the door and D136's
+            # painted sign — close and square on, the way D136's own proof
+            # shoots it, so the name reads in the picture and not only in
+            # the panel. (The pole at z 38, x 30.5 stands behind this
+            # camera, not in its frame; the first shot from z 35 caught it
+            # square in front of the door and proved nothing.)
+            page.evaluate("() => window.__westworld.teleport(29.5, 64.0, 38.5)")
             page.evaluate("() => window.__westworld.set_look(1.5708, 0.0)")
             time.sleep(0.6)
             page.click("#play")

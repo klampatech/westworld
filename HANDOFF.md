@@ -168,6 +168,23 @@ ROADMAP F1 COMPLETE
   `cargo build --release` Finished. `tools/build-wasm.sh` →
   `client_bg.wasm` **2,690,538 bytes**. `cargo run -p asset-gen -- check`:
   **146 checks, 0 failures**.
+- **Re-verified after the merge.** origin/main moved under this unit (PR
+  #68, D136 — the store's painted sign — merged mid-turn); this branch
+  merged it back (D136 > D135 > D134 in the log, both handoff entries kept,
+  D136 on top). The combined tree: `cargo test --workspace` **585 passed, 0
+  failed** (D136's four sign tests included; this unit's store-door test
+  re-held against the painted sign — a painted board is deliberately not on
+  `plan.signs`, and the test now says so), clippy clean native and wasm32,
+  release builds Finished, `asset-gen check` **176 checks, 0 failures**
+  (D136's thirty sign checks included). The shop proof re-ran green on the
+  merged tree, and **the trap it caught is worth keeping**: the first
+  re-run served `target/wasm-release/`'s module from *before* the merge,
+  and D136's sign rendered as a blank panel — a merge that moves core code
+  moves the client too, so **run `tools/build-wasm.sh` after any merge**,
+  not just `cargo build --release` (which writes a different directory the
+  server never serves). With the fresh module (2,691,568 bytes) the
+  storefront picture shows the painted sign reading **GENERAL STORE**, and
+  all five pictures were re-shot from the final tree.
 - **The proof.** `tools/proofs/shop.py` + `shop.sh` (new — both mine) ran
   green on port **8460** with **0 failures**; the bind probe refused nothing
   (8460–8463 free). The numbers the report carries: the store file seeded
