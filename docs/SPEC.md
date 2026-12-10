@@ -1262,7 +1262,7 @@ is cheaper because this phase exists.
 **Playtest acceptance:** a posting appears in one town, and the player finds
 it there.
 
-**Phase 1c progress (2026-12-10, D128): unit 1 — the board — has landed.**
+**Phase 1c progress (2026-12-10, D129): unit 1 — the board — has landed.**
 The bulletin board stands on the town's west boardwalk — a physical object
 the generator builds and the server publishes, not a marker — and the
 postings on it are **server-owned records**: the spec's six kinds (job,
@@ -1417,6 +1417,193 @@ This spec is ready to be built when:
 ## 12. Decisions log
 
 Each decision is atomic: when, what, why, and what was rejected.
+
+**D129 — 2026-12-10 — Phase 1c unit 1 lands: the board. Postings are
+server-owned records — the spec's six kinds, with an owner, a place, a
+deadline and a reward — seeded on the town's board, read at the board behind
+a server-measured reach, and taken by the server's answer, written to
+`.world/board.json` before the answer is reported. What a posting *says* and
+what it *offers* stays decision #4, Kyle's: the seeded content is placeholder
+in the spec's own kinds, and the machinery is the part that ships.**
+
+Claimed D128 before the townsman merged (99be631, PR #59); renumbered to
+**D129** per the merged-log rule — the look track left D129 free for this
+unit (PR #60, comment 7580902991) and took D130 for the herd.
+
+`docs/WESTERN-LAYER.md` § 2.3 makes the board the expansion's spine: a train
+robbery, a bounty hunt, an escort job and a missing cow are otherwise four
+bespoke systems with four UIs and four triggers — on the board they are the
+same thing, **a posting**, so a new western feature costs one new posting
+kind and no new delivery. This unit lands that machinery and holds the line
+the document draws: the server owns the postings, and the client reads them.
+
+- **The board is a physical object.** The generator builds it on the west
+  boardwalk between the telegraph poles — two posts, a plank face, a canopy,
+  and four notices nailed at slightly different heights — out of materials
+  the atlas already carries (D18: built, not painted). The server publishes
+  its face through `/entities`; the client tells the player where to walk
+  and decides nothing about where the board stands (D24). `--no-town` takes
+  the board with the town, the same negative control the ambience uses.
+- **Postings are server-owned records** (`board.rs`): kind — the spec's own
+  six, job, bounty, lost herd, price, notice, rumour — title, body, owner,
+  place, deadline, reward, status, and the server's own record of whose hand
+  took it and on which day. The roster grows by adding a kind; the delivery
+  does not change.
+- **The server owns the answer** (D30/D32): `GET /board` measures the reach
+  against where the *server* says the player is — five blocks from the face,
+  a proposal Kyle can move — and refuses with the distance ("the board is 84
+  blocks away — walk to it"). `POST /board/accept` refuses an unknown, taken
+  or run-out posting by name, and the taken card says whose hand took it.
+  The clock grew a **day counter that never wraps**: a deadline is a number
+  that only moves forward, and a posting open through day *d* expires from
+  day *d+1* — the board's own reading expires it on the read, so the page
+  never offers a hand that cannot take it.
+- **The board is a file, not a memory** (D35's rule, for the board's own
+  state): `.world/board.json`, seed-checked and version-checked, written
+  atomically (temporary file, synced, renamed over the old) *before* the
+  accept answers — a posting the server cannot remember is never reported as
+  taken. A torn or foreign file is refused, never guessed at. `--no-world`
+  keeps the board in memory, the way it keeps the edits.
+- **The panel plugs into unit 1's foundation**: `Panel::Board`, the same
+  modal rule — the lock is released when the modal goes up, whatever opened
+  it, and the world keeps running underneath (the clock advances, W moves
+  the body nowhere behind the open panel). The cards are drawn from
+  `UiSpec`'s own numbers — 440 × 76 with an 8 px gap. UI-DESIGN § 6 proposes
+  440 × 56; the card that answers "what is being asked, who wants it, where,
+  by when, and what is the pay" (UI-DESIGN § 4.3) needs three lines at the
+  body's line height, so the height is the measured need — named here, and
+  the decision is Kyle's.
+- **The client writes no prose**: every word on a card is the server's, and
+  the page folds the server's answer into the held board answer, so the
+  taken stamp is the server's record drawn, not the client's guess. A board
+  with nothing on it says so — the empty case is a case the player can see.
+- **Rejected: the board as a quest log.** No map marker, no corner list, no
+  client-side posting cache that outlives the server's answer. The board is
+  a physical object and its records are the server's; the wire (#5) will
+  carry them between towns, and this is the half that makes that possible.
+- **Rejected: rewards as currency.** Money is Phase 2's (#11); until then a
+  reward is a string the server owns, and decision #4 settles what it offers.
+- **What stays open — decision #4, Kyle's:** what a posting says and what
+  it offers. The seeded six are placeholders in the spec's own kinds; the
+  kinds, the fields and the state machine are the machinery, and the words
+  wait for the decision. The card's geometry (440 × 76) and the reach (five
+  blocks) are proposals measured and asked with, not invented.
+
+**D128 — 2026-12-10 — The townsman goes through the 3D pipeline and into the
+game: `tools/props/specs/townsman.json` → a pose-tested rigged standing GLB
+(11 bones, 1840 tris, 1.985 m), served at `/models/townsman/townsman-
+rigged.glb` and drawn by the client on the server's NPC — the third figure
+of the cast through the pipeline, after the horse (D124) and the rider
+(D126).**
+
+The townsman was the runner-up the D126 handoff named: the last cast figure
+still drawn as a box on every NPC. The spec is 31 parts and 11 bones —
+root/spine/head plus thigh+shin and upper_arm+fore_arm per side — a
+**standing** figure at the box townsman's origin convention: the root is the
+feet, because the server publishes the NPC's position as his feet. **1840
+tris, height 1.985 m.** The materials are the six the box townsman already
+uses (`skin`, `cloth_light`, `cloth_dark`, `leather`, `horse_coat`,
+`horse_dark` — the hat and neckerchief ride the horse's two dark tiles, as
+they did on the box) — all in the atlas, all passing through `atlas_material`
+unchanged, so the atlas is untouched and no art-direction check moves. The
+pose test swings `thigh_upper.L` −35° and measures `boot.L` travel **0.595
+m**; a rig that does not move the mesh fails the build, as D122 set it.
+
+Two build-and-read passes, each judged on the picture: (1) the first read —
+the hat reads, the figure reads as western wardrobe — with defects named:
+the cameras cropped the hat crown and the boots, the neckerchief read as a
+collar ring with no tail, the shins were stilts, the arms merged into the
+torso, the boots over-reached; (2) the fix pass added the scarf tail,
+thickened the shins, moved the arms off the torso, shrank the boots, and
+re-framed both cameras to hold the whole figure. The reads now: the front
+"reads successfully as a stylized 19th-century western townsman… wide-brimmed
+hat… neckerchief and its visible tail… boots clearly attached and visible…
+arms hanging naturally at the sides"; the side "the entire figure is
+visible, including boots on the ground… no obvious detached or floating
+geometry"; and the posed render "the figure appears intact… the forward-
+swung leg connects cleanly at the hip… no obvious gaps, torn joints, or
+detached polygonal pieces". What remains named and unchased: the face is a
+featureless mannequin oval and the hands read as blobs at distance — material
+and proportion items for a later unit that can change the atlas with a
+check, not geometry breaks.
+
+The in-game wiring mirrors D124's horse and D126's rider exactly: the server
+serves `/models/townsman/townsman-rigged.glb` (`model/gltf-binary`); the
+client fetches it **optionally** (a server without it leaves the box townsman;
+a client that cannot parse it says so instead of drawing nothing), and
+`entity_meshes` draws the GLB townsman at the published feet when it is
+present and the box townsman when it is not — one of the two, never both.
+
+The client's `SWING` table grows the townsman's own gait, and the bone
+naming is part of the contract: the table matches bones **by name across
+every GLB**, so each model's limbs carry names of its own — the horse's are
+`front_`/`back_`, the townsman's are `thigh_upper`/`shin_lower` and
+`upper_arm`/`fore_arm` (deliberately not the rider's `arm_upper`/`leg_upper`,
+which would swing the rider's limbs on the horse's gait or vice versa). The
+amplitudes and phases are the box townsman's own gait carried over part for
+part (thighs 0.0/0.5 at 0.5 rad, shins with them at 0.22, arms on the
+diagonal against the legs at 0.4) — the GLB townsman walks exactly as the
+box townsman walked, on the server's published gait (D47), because the server
+owns the body (D30) and the client only swings what is published.
+
+Five new tests pin the contract: the committed GLB parses (11 bones, 1840
+tris, weights sum to 1); the townsman stands on the ground at its root (boots
+within 0.1 m of the pose's y, height between 1.8 and 2.1 m — a man, not a
+giant or a child); a walking townsman differs from a standing one (the SWING
+entries move the limbs); the GLB townsman and the box townsman agree on the
+ground convention within 0.25 m at the same pose (the contract the server's
+published feet are written against); and the townsman is drawn once from
+either channel (the GLB takes over when the server sent one — the same rule
+D124 set for the horse). **177 client tests, 0 failed.**
+
+Reproducibility holds for the third model: two independent builds of the
+townsman spec produce **byte-identical** rigged and blocks GLBs (`cmp`
+clean) — D126's requirement-3 fix carries.
+
+**Rejected:** repainting the atlas for townsman materials (guardrail 1 — the
+atlas is painted only from `materials.rs`, and the townsman uses the box's
+six existing tiles; the horse's two dark tiles already carry hat and
+neckerchief on the box); a walk cycle beyond the published gait (the server
+owns the body, D30 — a client-side cycle would desync from the published
+velocity, and the box channel's gait is the look the game has); shared bone
+names across the cast (the SWING table matches by name; a shared name would
+swing the wrong model's limbs — the naming is the contract, and the test
+suite pins it); touching `crates/westworld-client/src/ui` or the Phase 1b
+worktree (another session owns that, per the contract); and chasing the
+remaining read items (featureless face, blob hands) with more spec passes —
+they are material/proportion items, and the box townsman carried the same
+materials.
+
+**Verified** (all executed): `blender --background --factory-startup --python
+tools/props/build.py` → **BUILD OK** (1.985 m, 1840 tris, 31 parts,
+`boot.L` travels 0.595 m, blocks remesh 1800 verts / 900 tris at voxel 0.08
+m), and two independent builds produce **byte-identical** GLBs (rigged and
+blocks — `cmp` clean); `cargo fmt --all` clean; `cargo test --workspace`
+green (177 client tests including the five new ones, against the **committed**
+bytes); `cargo clippy --workspace --all-targets -- -D warnings` clean; the
+wasm-target clippy clean; `cargo build --release` green; `tools/build-wasm.sh`
+green; `cargo run -p asset-gen -- check` → **146 checks, 0 failures** (the
+atlas is untouched — the townsman uses existing tiles). The route answered
+200 `model/gltf-binary` at **236,852 bytes** (the committed file) and
+`tools/proofs/townsman-glb.sh` exited 0 on both runs. The numerical proof the
+client drew what it fetched: the observer's entity triangles move **9,556 →
+11,168** (+1,612 = the GLB townsman's 1840 minus the box townsman's 228)
+between the before and after runs at identical cameras on a daylight server
+(`--hour 11 --day-length 86400`, D125's trap), the townsman standing at the
+bank's stop the whole time — the server owns him, the proof only walks the
+player to him. Pictures: `docs/proofs/d128-townsman-{before,after}-
+{street,closeup}.png` (before "deliberately crude, boxy, low-poly… primitive
+and Minecraft-like rather than refined"; after "more refined than a stack of
+boxes… the hat, head, neckerchief, torso, separated legs, arms, and overall
+stance establish a readable human silhouette… no obvious major broken or
+detached geometry", and at street distance "reads clearly as a person
+standing at a doorstep… muted brown, tan, and dark-gray colors fit the scene's
+warm palette… no obvious character-rendering glitch"), the model renders
+`d128-townsman-model-{rest,side,posed}.png` — each read with
+`minimax__understand_image`. **Not verified:** no human has seen the
+townsman in the game yet; the blocks variant is a D21 requirement-2 proof
+artifact — the game does not draw it; the before wasm was built from
+`origin/main` as it stood on 2026-12-10.
 
 **D127 — 2026-12-09 — Phase 1b unit 3 lands: the bench's presentation. The
 stick and the hammer join the registry as carried items, the graph grows
@@ -6935,74 +7122,6 @@ minifig no matter what the prompt says, so that needs a three-way prototype
 render rather than an argument. Rejected: picking the direction from
 reference boards alone; shipping any pixel of these renders; deciding the
 character treatment by prompt.
-
-**D128 — 2026-12-10 — Phase 1c unit 1 lands: the board. Postings are
-server-owned records — the spec's six kinds, with an owner, a place, a
-deadline and a reward — seeded on the town's board, read at the board behind
-a server-measured reach, and taken by the server's answer, written to
-`.world/board.json` before the answer is reported. What a posting *says* and
-what it *offers* stays decision #4, Kyle's: the seeded content is placeholder
-in the spec's own kinds, and the machinery is the part that ships.**
-
-`docs/WESTERN-LAYER.md` § 2.3 makes the board the expansion's spine: a train
-robbery, a bounty hunt, an escort job and a missing cow are otherwise four
-bespoke systems with four UIs and four triggers — on the board they are the
-same thing, **a posting**, so a new western feature costs one new posting
-kind and no new delivery. This unit lands that machinery and holds the line
-the document draws: the server owns the postings, and the client reads them.
-
-- **The board is a physical object.** The generator builds it on the west
-  boardwalk between the telegraph poles — two posts, a plank face, a canopy,
-  and four notices nailed at slightly different heights — out of materials
-  the atlas already carries (D18: built, not painted). The server publishes
-  its face through `/entities`; the client tells the player where to walk
-  and decides nothing about where the board stands (D24). `--no-town` takes
-  the board with the town, the same negative control the ambience uses.
-- **Postings are server-owned records** (`board.rs`): kind — the spec's own
-  six, job, bounty, lost herd, price, notice, rumour — title, body, owner,
-  place, deadline, reward, status, and the server's own record of whose hand
-  took it and on which day. The roster grows by adding a kind; the delivery
-  does not change.
-- **The server owns the answer** (D30/D32): `GET /board` measures the reach
-  against where the *server* says the player is — five blocks from the face,
-  a proposal Kyle can move — and refuses with the distance ("the board is 84
-  blocks away — walk to it"). `POST /board/accept` refuses an unknown, taken
-  or run-out posting by name, and the taken card says whose hand took it.
-  The clock grew a **day counter that never wraps**: a deadline is a number
-  that only moves forward, and a posting open through day *d* expires from
-  day *d+1* — the board's own reading expires it on the read, so the page
-  never offers a hand that cannot take it.
-- **The board is a file, not a memory** (D35's rule, for the board's own
-  state): `.world/board.json`, seed-checked and version-checked, written
-  atomically (temporary file, synced, renamed over the old) *before* the
-  accept answers — a posting the server cannot remember is never reported as
-  taken. A torn or foreign file is refused, never guessed at. `--no-world`
-  keeps the board in memory, the way it keeps the edits.
-- **The panel plugs into unit 1's foundation**: `Panel::Board`, the same
-  modal rule — the lock is released when the modal goes up, whatever opened
-  it, and the world keeps running underneath (the clock advances, W moves
-  the body nowhere behind the open panel). The cards are drawn from
-  `UiSpec`'s own numbers — 440 × 76 with an 8 px gap. UI-DESIGN § 6 proposes
-  440 × 56; the card that answers "what is being asked, who wants it, where,
-  by when, and what is the pay" (UI-DESIGN § 4.3) needs three lines at the
-  body's line height, so the height is the measured need — named here, and
-  the decision is Kyle's.
-- **The client writes no prose**: every word on a card is the server's, and
-  the page folds the server's answer into the held board answer, so the
-  taken stamp is the server's record drawn, not the client's guess. A board
-  with nothing on it says so — the empty case is a case the player can see.
-- **Rejected: the board as a quest log.** No map marker, no corner list, no
-  client-side posting cache that outlives the server's answer. The board is
-  a physical object and its records are the server's; the wire (#5) will
-  carry them between towns, and this is the half that makes that possible.
-- **Rejected: rewards as currency.** Money is Phase 2's (#11); until then a
-  reward is a string the server owns, and decision #4 settles what it offers.
-- **What stays open — decision #4, Kyle's:** what a posting says and what
-  it offers. The seeded six are placeholders in the spec's own kinds; the
-  kinds, the fields and the state machine are the machinery, and the words
-  wait for the decision. The card's geometry (440 × 76) and the reach (five
-  blocks) are proposals measured and asked with, not invented.
-
 ---
 
 ## 13. Session log

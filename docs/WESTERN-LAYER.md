@@ -160,7 +160,7 @@ body, its reward, its deadline), how the board reads at a distance, and how
 the wire's traffic is visible to the player (telegraph poles clacking? a
 message arriving at the office?).
 
-**Landed (2026-12-10, D128): the board's machinery.** The bulletin board
+**Landed (2026-12-10, D129): the board's machinery.** The bulletin board
 stands on the town's west boardwalk — a physical object the generator builds
 and the server publishes — and its postings are server-owned records: the
 six kinds above, with an owner, a place, a deadline and a reward, seeded

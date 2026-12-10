@@ -41,6 +41,7 @@
 //! GET  /models/rider.json     the generated rider model
 //! GET  /models/rider/rider-rigged.glb   the rigged rider (D126)
 //! GET  /models/townsman.json  the generated townsman model
+//! GET  /models/townsman/townsman-rigged.glb   the rigged townsman (D128)
 //! GET  /models/player.json    the generated standing player model
 //! GET  /models/animal.json    the generated animal model
 //! GET  /sounds.json           the sound manifest
@@ -395,6 +396,10 @@ async fn main() {
         .route("/models/horse.json", get(model_horse))
         .route("/models/rider.json", get(model_rider))
         .route("/models/townsman.json", get(model_townsman))
+        .route(
+            "/models/townsman/townsman-rigged.glb",
+            get(model_townsman_glb),
+        )
         .route("/models/player.json", get(model_player))
         .route("/models/animal.json", get(model_animal))
         .route("/models/horse/horse-rigged.glb", get(model_horse_glb))
@@ -1304,6 +1309,14 @@ async fn model_rider(State(state): State<Arc<AppState>>) -> Response {
     file(
         &state.models.join("rider.json"),
         "application/json; charset=utf-8",
+    )
+    .await
+}
+
+async fn model_townsman_glb(State(state): State<Arc<AppState>>) -> Response {
+    file(
+        &state.models.join("townsman/townsman-rigged.glb"),
+        "model/gltf-binary",
     )
     .await
 }

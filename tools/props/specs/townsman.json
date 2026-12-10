@@ -1,0 +1,797 @@
+{
+ "name": "townsman",
+ "_comment": "The townsman (D128): a STANDING figure, root at the feet \u2014 the same origin convention the box townsman uses (assets/models/townsman.json), because the server publishes his position on the ground and the client draws him there. Blender space: +y forward (the direction he faces), +z up. Standing pose baked into the part placement: legs straight with the feet a hand apart, arms hanging at the sides with a slight bend at the elbow, hat on, neckerchief on. The rig is real (11 bones, connected chains) and pose-tested by swinging the left thigh \u2014 the townsman's gait is his own (the client swings the legs by the published gait, D47), and a rig that does not move the mesh fails the build.",
+ "materials": {
+  "skin": [
+   0.776,
+   0.541,
+   0.388
+  ],
+  "cloth_light": [
+   0.604,
+   0.561,
+   0.486
+  ],
+  "cloth_dark": [
+   0.239,
+   0.208,
+   0.18
+  ],
+  "leather": [
+   0.353,
+   0.231,
+   0.149
+  ],
+  "horse_coat": [
+   0.478,
+   0.29,
+   0.18
+  ],
+  "horse_dark": [
+   0.169,
+   0.114,
+   0.086
+  ]
+ },
+ "_materials_comment": "The six materials the box townsman is drawn with, at the atlas palette's own hexes (materials.rs: skin #c68a63, cloth_light #9a8f7c, cloth_dark #3d352e, leather #5a3b26, horse_coat #7a4a2e for the neckerchief, horse_dark #2b1d16 for the hat). They pass through the client's atlas_material() unchanged, so the GLB townsman lands on the same atlas tiles the box townsman does.",
+ "bones": [
+  {
+   "name": "root",
+   "head": [
+    0,
+    0,
+    0.05
+   ],
+   "tail": [
+    0,
+    0,
+    0.98
+   ]
+  },
+  {
+   "name": "spine",
+   "head": [
+    0,
+    0,
+    0.98
+   ],
+   "tail": [
+    0,
+    0.02,
+    1.5
+   ],
+   "parent": "root"
+  },
+  {
+   "name": "head",
+   "head": [
+    0,
+    0.02,
+    1.5
+   ],
+   "tail": [
+    0,
+    0.04,
+    1.78
+   ],
+   "parent": "spine"
+  },
+  {
+   "name": "thigh_upper.L",
+   "head": [
+    0.1,
+    0,
+    0.98
+   ],
+   "tail": [
+    0.11,
+    0.02,
+    0.54
+   ],
+   "parent": "root"
+  },
+  {
+   "name": "shin_lower.L",
+   "head": [
+    0.11,
+    0.02,
+    0.54
+   ],
+   "tail": [
+    0.11,
+    0.0,
+    0.12
+   ],
+   "parent": "thigh_upper.L"
+  },
+  {
+   "name": "thigh_upper.R",
+   "head": [
+    -0.1,
+    0,
+    0.98
+   ],
+   "tail": [
+    -0.11,
+    0.02,
+    0.54
+   ],
+   "parent": "root"
+  },
+  {
+   "name": "shin_lower.R",
+   "head": [
+    -0.11,
+    0.02,
+    0.54
+   ],
+   "tail": [
+    -0.11,
+    0.0,
+    0.12
+   ],
+   "parent": "thigh_upper.R"
+  },
+  {
+   "name": "upper_arm.L",
+   "head": [
+    0.19,
+    0.02,
+    1.46
+   ],
+   "tail": [
+    0.21,
+    0.06,
+    1.18
+   ],
+   "parent": "spine"
+  },
+  {
+   "name": "fore_arm.L",
+   "head": [
+    0.21,
+    0.06,
+    1.18
+   ],
+   "tail": [
+    0.21,
+    0.14,
+    0.94
+   ],
+   "parent": "upper_arm.L"
+  },
+  {
+   "name": "upper_arm.R",
+   "head": [
+    -0.19,
+    0.02,
+    1.46
+   ],
+   "tail": [
+    -0.21,
+    0.06,
+    1.18
+   ],
+   "parent": "spine"
+  },
+  {
+   "name": "fore_arm.R",
+   "head": [
+    -0.21,
+    0.06,
+    1.18
+   ],
+   "tail": [
+    -0.21,
+    0.14,
+    0.94
+   ],
+   "parent": "upper_arm.R"
+  }
+ ],
+ "_bones_comment": "The bone names are the townsman's own and deliberately do NOT collide with the rider's (arm_upper.L, leg_upper.L) or the horse's (front_upper.L): the client's SWING table matches bones by name across every GLB, and a shared name would swing the wrong model. thigh_upper/shin_lower/upper_arm/fore_arm are unique to this rig.",
+ "parts": [
+  {
+   "name": "pelvis",
+   "prim": "cube",
+   "size": [
+    0.26,
+    0.22,
+    0.19
+   ],
+   "loc": [
+    0,
+    0.01,
+    1.02
+   ],
+   "mat": "cloth_light",
+   "bone": "root"
+  },
+  {
+   "name": "waist",
+   "prim": "sphere",
+   "scale": [
+    0.145,
+    0.12,
+    0.1
+   ],
+   "loc": [
+    0,
+    0.01,
+    1.15
+   ],
+   "segments": 10,
+   "rings": 6,
+   "mat": "cloth_light",
+   "bone": "spine"
+  },
+  {
+   "name": "torso",
+   "prim": "cone",
+   "r1": 0.15,
+   "r2": 0.175,
+   "depth": 0.44,
+   "loc": [
+    0,
+    0.015,
+    1.34
+   ],
+   "rot": [
+    -3,
+    0,
+    0
+   ],
+   "segments": 12,
+   "mat": "cloth_dark",
+   "bone": "spine"
+  },
+  {
+   "name": "chest",
+   "prim": "sphere",
+   "scale": [
+    0.165,
+    0.12,
+    0.095
+   ],
+   "loc": [
+    0,
+    0.025,
+    1.5
+   ],
+   "segments": 10,
+   "rings": 6,
+   "mat": "cloth_dark",
+   "bone": "spine"
+  },
+  {
+   "name": "neckerchief",
+   "prim": "cube",
+   "size": [
+    0.27,
+    0.28,
+    0.07
+   ],
+   "loc": [
+    0,
+    -0.01,
+    1.52
+   ],
+   "mat": "horse_coat",
+   "bone": "spine"
+  },
+  {
+   "name": "scarf_tail",
+   "prim": "cube",
+   "size": [
+    0.1,
+    0.05,
+    0.2
+   ],
+   "loc": [
+    0,
+    0.15,
+    1.38
+   ],
+   "rot": [
+    6,
+    0,
+    0
+   ],
+   "mat": "horse_coat",
+   "bone": "spine"
+  },
+  {
+   "name": "belt",
+   "prim": "cube",
+   "size": [
+    0.29,
+    0.22,
+    0.06
+   ],
+   "loc": [
+    0,
+    0.005,
+    1.06
+   ],
+   "mat": "leather",
+   "bone": "root"
+  },
+  {
+   "name": "neck",
+   "prim": "cone",
+   "r1": 0.055,
+   "r2": 0.05,
+   "depth": 0.12,
+   "loc": [
+    0,
+    0.03,
+    1.58
+   ],
+   "segments": 10,
+   "mat": "skin",
+   "bone": "head"
+  },
+  {
+   "name": "head",
+   "prim": "sphere",
+   "scale": [
+    0.115,
+    0.125,
+    0.135
+   ],
+   "loc": [
+    0,
+    0.04,
+    1.72
+   ],
+   "segments": 12,
+   "rings": 7,
+   "mat": "skin",
+   "bone": "head"
+  },
+  {
+   "name": "hat_brim",
+   "prim": "cube",
+   "size": [
+    0.42,
+    0.42,
+    0.025
+   ],
+   "loc": [
+    0,
+    0.04,
+    1.82
+   ],
+   "mat": "horse_dark",
+   "bone": "head"
+  },
+  {
+   "name": "hat_crown",
+   "prim": "cone",
+   "r1": 0.125,
+   "r2": 0.095,
+   "depth": 0.17,
+   "loc": [
+    0,
+    0.04,
+    1.9
+   ],
+   "segments": 12,
+   "mat": "horse_dark",
+   "bone": "head"
+  },
+  {
+   "name": "shoulder_joint.L",
+   "prim": "sphere",
+   "scale": [
+    0.058,
+    0.058,
+    0.058
+   ],
+   "loc": [
+    0.2,
+    0.02,
+    1.45
+   ],
+   "segments": 10,
+   "rings": 6,
+   "mat": "cloth_dark",
+   "bone": "upper_arm.L"
+  },
+  {
+   "name": "upper_arm.L",
+   "prim": "cone",
+   "r1": 0.048,
+   "r2": 0.062,
+   "depth": 0.3,
+   "loc": [
+    0.215,
+    0.04,
+    1.32
+   ],
+   "rot": [
+    7,
+    0,
+    -4
+   ],
+   "segments": 10,
+   "mat": "cloth_dark",
+   "bone": "upper_arm.L"
+  },
+  {
+   "name": "elbow_joint.L",
+   "prim": "sphere",
+   "scale": [
+    0.05,
+    0.05,
+    0.05
+   ],
+   "loc": [
+    0.21,
+    0.06,
+    1.17
+   ],
+   "segments": 10,
+   "rings": 6,
+   "mat": "cloth_dark",
+   "bone": "fore_arm.L"
+  },
+  {
+   "name": "forearm.L",
+   "prim": "cone",
+   "r1": 0.04,
+   "r2": 0.052,
+   "depth": 0.26,
+   "loc": [
+    0.21,
+    0.1,
+    1.06
+   ],
+   "rot": [
+    12,
+    0,
+    2
+   ],
+   "segments": 10,
+   "mat": "cloth_dark",
+   "bone": "fore_arm.L"
+  },
+  {
+   "name": "hand.L",
+   "prim": "sphere",
+   "scale": [
+    0.045,
+    0.05,
+    0.04
+   ],
+   "loc": [
+    0.21,
+    0.14,
+    0.92
+   ],
+   "segments": 10,
+   "rings": 6,
+   "mat": "skin",
+   "bone": "fore_arm.L"
+  },
+  {
+   "name": "shoulder_joint.R",
+   "prim": "sphere",
+   "scale": [
+    0.058,
+    0.058,
+    0.058
+   ],
+   "loc": [
+    -0.2,
+    0.02,
+    1.45
+   ],
+   "segments": 10,
+   "rings": 6,
+   "mat": "cloth_dark",
+   "bone": "upper_arm.R"
+  },
+  {
+   "name": "upper_arm.R",
+   "prim": "cone",
+   "r1": 0.048,
+   "r2": 0.062,
+   "depth": 0.3,
+   "loc": [
+    -0.215,
+    0.04,
+    1.32
+   ],
+   "rot": [
+    7,
+    0,
+    4
+   ],
+   "segments": 10,
+   "mat": "cloth_dark",
+   "bone": "upper_arm.R"
+  },
+  {
+   "name": "elbow_joint.R",
+   "prim": "sphere",
+   "scale": [
+    0.05,
+    0.05,
+    0.05
+   ],
+   "loc": [
+    -0.21,
+    0.06,
+    1.17
+   ],
+   "segments": 10,
+   "rings": 6,
+   "mat": "cloth_dark",
+   "bone": "fore_arm.R"
+  },
+  {
+   "name": "forearm.R",
+   "prim": "cone",
+   "r1": 0.04,
+   "r2": 0.052,
+   "depth": 0.26,
+   "loc": [
+    -0.21,
+    0.1,
+    1.06
+   ],
+   "rot": [
+    12,
+    0,
+    -2
+   ],
+   "segments": 10,
+   "mat": "cloth_dark",
+   "bone": "fore_arm.R"
+  },
+  {
+   "name": "hand.R",
+   "prim": "sphere",
+   "scale": [
+    0.045,
+    0.05,
+    0.04
+   ],
+   "loc": [
+    -0.21,
+    0.14,
+    0.92
+   ],
+   "segments": 10,
+   "rings": 6,
+   "mat": "skin",
+   "bone": "fore_arm.R"
+  },
+  {
+   "name": "hip_joint.L",
+   "prim": "sphere",
+   "scale": [
+    0.075,
+    0.07,
+    0.07
+   ],
+   "loc": [
+    0.1,
+    0,
+    0.97
+   ],
+   "segments": 10,
+   "rings": 6,
+   "mat": "cloth_light",
+   "bone": "thigh_upper.L"
+  },
+  {
+   "name": "thigh.L",
+   "prim": "cone",
+   "r1": 0.058,
+   "r2": 0.078,
+   "depth": 0.46,
+   "loc": [
+    0.105,
+    0.01,
+    0.76
+   ],
+   "rot": [
+    1,
+    0,
+    -2
+   ],
+   "segments": 10,
+   "mat": "cloth_light",
+   "bone": "thigh_upper.L"
+  },
+  {
+   "name": "knee_joint.L",
+   "prim": "sphere",
+   "scale": [
+    0.058,
+    0.058,
+    0.058
+   ],
+   "loc": [
+    0.11,
+    0.02,
+    0.54
+   ],
+   "segments": 10,
+   "rings": 6,
+   "mat": "cloth_light",
+   "bone": "shin_lower.L"
+  },
+  {
+   "name": "shin.L",
+   "prim": "cone",
+   "r1": 0.046,
+   "r2": 0.06,
+   "depth": 0.44,
+   "loc": [
+    0.11,
+    0.01,
+    0.33
+   ],
+   "rot": [
+    1,
+    0,
+    0
+   ],
+   "segments": 10,
+   "mat": "cloth_light",
+   "bone": "shin_lower.L"
+  },
+  {
+   "name": "boot.L",
+   "prim": "cube",
+   "size": [
+    0.13,
+    0.22,
+    0.11
+   ],
+   "loc": [
+    0.11,
+    0.03,
+    0.055
+   ],
+   "mat": "leather",
+   "bone": "shin_lower.L"
+  },
+  {
+   "name": "hip_joint.R",
+   "prim": "sphere",
+   "scale": [
+    0.075,
+    0.07,
+    0.07
+   ],
+   "loc": [
+    -0.1,
+    0,
+    0.97
+   ],
+   "segments": 10,
+   "rings": 6,
+   "mat": "cloth_light",
+   "bone": "thigh_upper.R"
+  },
+  {
+   "name": "thigh.R",
+   "prim": "cone",
+   "r1": 0.058,
+   "r2": 0.078,
+   "depth": 0.46,
+   "loc": [
+    -0.105,
+    0.01,
+    0.76
+   ],
+   "rot": [
+    1,
+    0,
+    2
+   ],
+   "segments": 10,
+   "mat": "cloth_light",
+   "bone": "thigh_upper.R"
+  },
+  {
+   "name": "knee_joint.R",
+   "prim": "sphere",
+   "scale": [
+    0.058,
+    0.058,
+    0.058
+   ],
+   "loc": [
+    -0.11,
+    0.02,
+    0.54
+   ],
+   "segments": 10,
+   "rings": 6,
+   "mat": "cloth_light",
+   "bone": "shin_lower.R"
+  },
+  {
+   "name": "shin.R",
+   "prim": "cone",
+   "r1": 0.046,
+   "r2": 0.06,
+   "depth": 0.44,
+   "loc": [
+    -0.11,
+    0.01,
+    0.33
+   ],
+   "rot": [
+    1,
+    0,
+    0
+   ],
+   "segments": 10,
+   "mat": "cloth_light",
+   "bone": "shin_lower.R"
+  },
+  {
+   "name": "boot.R",
+   "prim": "cube",
+   "size": [
+    0.13,
+    0.22,
+    0.11
+   ],
+   "loc": [
+    -0.11,
+    0.03,
+    0.055
+   ],
+   "mat": "leather",
+   "bone": "shin_lower.R"
+  }
+ ],
+ "pose_test": {
+  "bones": [
+   {
+    "bone": "thigh_upper.L",
+    "axis": [
+     1,
+     0,
+     0
+    ],
+    "degrees": -35
+   }
+  ],
+  "measure": "boot.L"
+ },
+ "voxel": 0.08,
+ "render": {
+  "cam_loc": [
+   2.7,
+   4.0,
+   1.3
+  ],
+  "cam_target": [
+   0,
+   0,
+   1.0
+  ],
+  "lens": 45
+ },
+ "render_alt": {
+  "cam_loc": [
+   5.4,
+   0.25,
+   1.25
+  ],
+  "cam_target": [
+   0,
+   0,
+   0.95
+  ],
+  "lens": 40
+ }
+}

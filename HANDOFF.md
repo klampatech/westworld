@@ -3,13 +3,16 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
-## 2026-12-10 — Phase 1c unit 1 lands: the board (D128) — server-owned
+## 2026-12-10 — Phase 1c unit 1 lands: the board (D129) — server-owned
 postings, read at the board, taken by the server's answer, and the file
 remembers it across a restart
 
 - **Landed as a features unit** on branch `feat/phase-1c-board`, cut from
-  `origin/main` (the merged log ended at D127; **D128** checked free across
-  `origin/main` and every open branch at claim time). The features track was
+  `origin/main` (the merged log ended at D127; D128 checked free across
+  `origin/main` and every open branch at claim time). The townsman merged as
+  **D128** afterwards (99be631, PR #59), so this unit renumbered to **D129**
+  per the merged-log rule — the look track left D129 free for it (PR #60,
+  comment 7580902991) and took D130 for the herd. The features track was
   blocked on Kyle's decisions #2/#3, and the handoff's own alternative was
   "build Phase 1c's board, whose posting panel plugs into unit 1's foundation
   exactly as the bench did" — that is this unit. The look track's named next
@@ -48,7 +51,7 @@ remembers it across a restart
   from `UiSpec`'s own numbers — **440 × 76, 8 px gap**: UI-DESIGN § 6
   proposes 440 × 56, but the card that answers "what is being asked, who
   wants it, where, by when, and what is the pay" (UI-DESIGN § 4.3) needs
-  three lines at the body's line height; the measured need is named in D128
+  three lines at the body's line height; the measured need is named in D129
   and the decision is Kyle's. The client writes no prose: every word on a
   card is the server's, and the page folds the server's answer into the held
   board answer, so the taken stamp is the server's record drawn.
@@ -74,7 +77,10 @@ remembers it across a restart
   (`?edit=0`, and the world shot's camera move runs on the page's own
   `?reconcile=0` switch — the server's position never moved); console clean
   (400s filtered by the repo's convention). All five pictures
-  (`docs/proofs/board-0{0..4}-*.png`) read with `minimax__understand_image`.
+  (`docs/proofs/board-0{0..4}-*.png`) read with `minimax__understand_image`. Re-ran after merging
+  `origin/main` (the townsman, D128): `board.sh` green again — **0 failures**,
+  console clean, edit log 0 → 0 — and the five pictures re-captured from the
+  merged tree.
 
 - **Not verified / named.** No human has stood at the board — that stays
   open, as does the human playtest of Phase 1b. The board's words are
@@ -94,6 +100,110 @@ remembers it across a restart
   `UiSpec` edit each, the page follows — or builds the content the decision
   unlocks; with #4 answered, the wire (#5) is the next board unit. The look
   track's teal windows remain their next task.
+
+## 2026-12-10 — The townsman is in the game (D128): `tools/props/specs/townsman.json`
+→ a pose-tested, rigged, standing GLB that the client draws on the server's
+NPC — the third cast figure through the pipeline, after the horse (D124)
+and the rider (D126). The figure every NPC wore as a box now has a hat, a
+neckerchief with a tail, separated legs and boots on the ground.
+
+- **Landed as an art unit** on branch `feat/d128-townsman-glb`, cut from
+  `origin/main` (log ended at D127 at claim time; D128 confirmed free across
+  `origin/main` and the open branches). **D128** is the number. This is the
+  runner-up batch the D126 handoff named; the other one there (teal windows)
+  was already closed by D119 — see the correction below that entry.
+
+- **The model.** 31 parts, 11 bones (root/spine/head, thigh+shin and
+  upper_arm+fore_arm per side), **1840 tris, height 1.985 m**, a standing
+  figure at the box townsman's origin convention — root at the feet, because
+  the server publishes the NPC's position as his feet. Materials are the six
+  the box townsman already uses (`skin`, `cloth_light`, `cloth_dark`,
+  `leather`, `horse_coat`, `horse_dark` — hat and neckerchief ride the
+  horse's dark tiles, as on the box) — all in the atlas, all passing through
+  `atlas_material` unchanged, so the atlas is untouched and no art-direction
+  check moves. The pose test swings `thigh_upper.L` −35° and measures
+  `boot.L` travel **0.595 m** — the build fails if the rig does not move the
+  mesh. Two build-and-read passes on the picture: (1) first read — the
+  wardrobe reads but the cameras cropped hat and boots, the neckerchief read
+  as a collar ring, the shins were stilts; (2) scarf tail added, shins
+  thickened, arms moved off the torso, boots shrunk, cameras re-framed to
+  hold the whole figure. The reads now: front "reads successfully as a
+  stylized 19th-century western townsman… neckerchief and its visible tail…
+  boots clearly attached and visible"; side "the entire figure is visible,
+  including boots on the ground… no obvious detached or floating geometry";
+  posed "the figure appears intact… no obvious gaps, torn joints, or detached
+  polygonal pieces".
+
+- **The in-game wiring.** Server route `/models/townsman/townsman-rigged.glb`
+  (`model/gltf-binary`); the client fetches it optionally the way D124 made
+  the horse and D126 the rider optional, parses it, and `entity_meshes`
+  draws the GLB townsman at the published feet when it is present and the box
+  townsman when it is not — one of the two, never both. The client's `SWING`
+  table grows the townsman's own gait, and the **bone naming is part of the
+  contract**: the table matches bones by name across every GLB, so the
+  townsman's limbs carry names of their own (`thigh_upper`/`shin_lower`,
+  `upper_arm`/`fore_arm` — not the rider's `arm_upper`/`leg_upper`), and the
+  amplitudes and phases are the box townsman's own gait carried over part for
+  part: the GLB walks exactly as the box walked, on the server's published
+  gait (D47), because the server owns the body (D30). Five new tests: the
+  committed GLB parses (11 bones, 1840 tris, weights sum to 1); the townsman
+  stands on the ground at its root (boots within 0.1 m of the pose's y, 1.8–
+  2.1 m tall); a walking townsman differs from a standing one; the GLB and
+  box townsman agree on the ground convention within 0.25 m; and the townsman
+  is drawn once from either channel. **177 client tests, 0 failed.** Two
+  independent builds produce **byte-identical** GLBs — D126's requirement-3
+  fix carries to the third model.
+
+- **The in-game proof** is `tools/proofs/townsman-glb.{py,sh}`. Before =
+  origin/main's wasm (the box townsman), built in a throwaway worktree;
+  after = this tree's wasm (the GLB townsman). Same server binary, same
+  daylight showcase (`--hour 11 --day-length 86400` — D125's trap), same
+  spawn; only the wasm swaps. The townsman stands at the bank's stop the
+  whole time — the server owns him (D30), the proof only walks the player to
+  him. Observer entity triangles: **9,556 → 11,168** (+1,612 = the GLB
+  townsman's 1840 minus the box townsman's 228). The reads: before
+  "deliberately crude, boxy, low-poly… primitive and Minecraft-like rather
+  than refined"; after "more refined than a stack of boxes… the hat, head,
+  neckerchief, torso, separated legs, arms, and overall stance establish a
+  readable human silhouette… no obvious major broken or detached geometry",
+  and at street distance "reads clearly as a person standing at a doorstep…
+  muted brown, tan, and dark-gray colors fit the scene's warm palette… no
+  obvious character-rendering glitch".
+
+- **Verified** (all executed): `blender --background --factory-startup
+  --python tools/props/build.py` → **BUILD OK** (1.985 m, 1840 tris, 31
+  parts, `boot.L` travels 0.595 m, blocks remesh 1800 verts / 900 tris at
+  voxel 0.08 m), and **two independent builds produce byte-identical GLBs**
+  (rigged and blocks); `cargo fmt --all` clean; `cargo test --workspace`
+  green (177 client tests including the five new ones, against the
+  **committed** bytes); `cargo clippy --workspace --all-targets -- -D
+  warnings` clean; `cargo clippy -p westworld-client --target
+  wasm32-unknown-unknown --all-targets -- -D warnings` clean; `cargo build
+  --release` green; `tools/build-wasm.sh` green; `cargo run -p asset-gen --
+  check` → **146 checks, 0 failures** (the atlas is untouched — the townsman
+  uses existing tiles). The route answered 200 `model/gltf-binary` at
+  **236,852 bytes** (the committed file) and `townsman-glb.sh` exited 0 on
+  both runs. Pictures: `docs/proofs/d128-townsman-{before,after}-
+  {street,closeup}.png` and the model renders
+  `d128-townsman-model-{rest,side,posed}.png` — each read with
+  `minimax__understand_image`.
+
+- **Not verified / named:** no human has seen the townsman in the game yet —
+  that stays open. The read names what remains: the face is a featureless
+  mannequin oval and the hands read as blobs at distance — material and
+  proportion items for a later unit that can change the atlas with a check,
+  not geometry breaks. The blocks variant is a D21 requirement-2 proof
+  artifact — the game does not draw it. The before wasm was built from
+  `origin/main` as it stood on 2026-12-10.
+
+- **The ONE next task.** **The player's own body through `build.py`** — the
+  fourth cast figure: `assets/models/player.json` is the box the second tab
+  draws the first one's body with (D18/D24), and the standing player is the
+  figure a human player looks at most of all. Follow the D128 pattern exactly
+  (spec → build → read → wire optionally → prove before/after), and the
+  standing player's origin convention is the feet, like the townsman's. The
+  runner-up batch, if the player closes clean, is **the animal through
+  `build.py`** (`assets/models/animal.json`, the herd the server publishes).
 
 ## 2026-12-10 — The rider is in the game (D126): `tools/props/specs/rider.json`
 → a pose-tested, rigged, seated GLB that the client draws on every horse it
@@ -215,6 +325,12 @@ shells, and the primitive face order that made exports non-reproducible.
   if the windows close clean, is **the townsman through `build.py`** — the
   next cast figure after the horse and the rider, drawn today as a box on
   every NPC in town.
+
+  *Correction, 2026-12-10 (D128 session): this task line was stale. The teal
+  windows were already fixed by D119 (PR #51) — the glass warmed to
+  `#d8c294` alongside the blown-out road and the stepped shadow edges. The
+  runner-up batch below is what landed: the townsman through `build.py`, as
+  D128.*
 
 ## 2026-12-10 — Unit 3's PR survives the merge with the look track:
 D125 → D127, and the two load races that made its CI red are fixed — the
