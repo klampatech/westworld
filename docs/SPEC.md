@@ -1394,6 +1394,122 @@ This spec is ready to be built when:
 
 Each decision is atomic: when, what, why, and what was rejected.
 
+**D128 — 2026-12-10 — The townsman goes through the 3D pipeline and into the
+game: `tools/props/specs/townsman.json` → a pose-tested rigged standing GLB
+(11 bones, 1840 tris, 1.985 m), served at `/models/townsman/townsman-
+rigged.glb` and drawn by the client on the server's NPC — the third figure
+of the cast through the pipeline, after the horse (D124) and the rider
+(D126).**
+
+The townsman was the runner-up the D126 handoff named: the last cast figure
+still drawn as a box on every NPC. The spec is 31 parts and 11 bones —
+root/spine/head plus thigh+shin and upper_arm+fore_arm per side — a
+**standing** figure at the box townsman's origin convention: the root is the
+feet, because the server publishes the NPC's position as his feet. **1840
+tris, height 1.985 m.** The materials are the six the box townsman already
+uses (`skin`, `cloth_light`, `cloth_dark`, `leather`, `horse_coat`,
+`horse_dark` — the hat and neckerchief ride the horse's two dark tiles, as
+they did on the box) — all in the atlas, all passing through `atlas_material`
+unchanged, so the atlas is untouched and no art-direction check moves. The
+pose test swings `thigh_upper.L` −35° and measures `boot.L` travel **0.595
+m**; a rig that does not move the mesh fails the build, as D122 set it.
+
+Two build-and-read passes, each judged on the picture: (1) the first read —
+the hat reads, the figure reads as western wardrobe — with defects named:
+the cameras cropped the hat crown and the boots, the neckerchief read as a
+collar ring with no tail, the shins were stilts, the arms merged into the
+torso, the boots over-reached; (2) the fix pass added the scarf tail,
+thickened the shins, moved the arms off the torso, shrank the boots, and
+re-framed both cameras to hold the whole figure. The reads now: the front
+"reads successfully as a stylized 19th-century western townsman… wide-brimmed
+hat… neckerchief and its visible tail… boots clearly attached and visible…
+arms hanging naturally at the sides"; the side "the entire figure is
+visible, including boots on the ground… no obvious detached or floating
+geometry"; and the posed render "the figure appears intact… the forward-
+swung leg connects cleanly at the hip… no obvious gaps, torn joints, or
+detached polygonal pieces". What remains named and unchased: the face is a
+featureless mannequin oval and the hands read as blobs at distance — material
+and proportion items for a later unit that can change the atlas with a
+check, not geometry breaks.
+
+The in-game wiring mirrors D124's horse and D126's rider exactly: the server
+serves `/models/townsman/townsman-rigged.glb` (`model/gltf-binary`); the
+client fetches it **optionally** (a server without it leaves the box townsman;
+a client that cannot parse it says so instead of drawing nothing), and
+`entity_meshes` draws the GLB townsman at the published feet when it is
+present and the box townsman when it is not — one of the two, never both.
+
+The client's `SWING` table grows the townsman's own gait, and the bone
+naming is part of the contract: the table matches bones **by name across
+every GLB**, so each model's limbs carry names of its own — the horse's are
+`front_`/`back_`, the townsman's are `thigh_upper`/`shin_lower` and
+`upper_arm`/`fore_arm` (deliberately not the rider's `arm_upper`/`leg_upper`,
+which would swing the rider's limbs on the horse's gait or vice versa). The
+amplitudes and phases are the box townsman's own gait carried over part for
+part (thighs 0.0/0.5 at 0.5 rad, shins with them at 0.22, arms on the
+diagonal against the legs at 0.4) — the GLB townsman walks exactly as the
+box townsman walked, on the server's published gait (D47), because the server
+owns the body (D30) and the client only swings what is published.
+
+Five new tests pin the contract: the committed GLB parses (11 bones, 1840
+tris, weights sum to 1); the townsman stands on the ground at its root (boots
+within 0.1 m of the pose's y, height between 1.8 and 2.1 m — a man, not a
+giant or a child); a walking townsman differs from a standing one (the SWING
+entries move the limbs); the GLB townsman and the box townsman agree on the
+ground convention within 0.25 m at the same pose (the contract the server's
+published feet are written against); and the townsman is drawn once from
+either channel (the GLB takes over when the server sent one — the same rule
+D124 set for the horse). **177 client tests, 0 failed.**
+
+Reproducibility holds for the third model: two independent builds of the
+townsman spec produce **byte-identical** rigged and blocks GLBs (`cmp`
+clean) — D126's requirement-3 fix carries.
+
+**Rejected:** repainting the atlas for townsman materials (guardrail 1 — the
+atlas is painted only from `materials.rs`, and the townsman uses the box's
+six existing tiles; the horse's two dark tiles already carry hat and
+neckerchief on the box); a walk cycle beyond the published gait (the server
+owns the body, D30 — a client-side cycle would desync from the published
+velocity, and the box channel's gait is the look the game has); shared bone
+names across the cast (the SWING table matches by name; a shared name would
+swing the wrong model's limbs — the naming is the contract, and the test
+suite pins it); touching `crates/westworld-client/src/ui` or the Phase 1b
+worktree (another session owns that, per the contract); and chasing the
+remaining read items (featureless face, blob hands) with more spec passes —
+they are material/proportion items, and the box townsman carried the same
+materials.
+
+**Verified** (all executed): `blender --background --factory-startup --python
+tools/props/build.py` → **BUILD OK** (1.985 m, 1840 tris, 31 parts,
+`boot.L` travels 0.595 m, blocks remesh 1800 verts / 900 tris at voxel 0.08
+m), and two independent builds produce **byte-identical** GLBs (rigged and
+blocks — `cmp` clean); `cargo fmt --all` clean; `cargo test --workspace`
+green (177 client tests including the five new ones, against the **committed**
+bytes); `cargo clippy --workspace --all-targets -- -D warnings` clean; the
+wasm-target clippy clean; `cargo build --release` green; `tools/build-wasm.sh`
+green; `cargo run -p asset-gen -- check` → **146 checks, 0 failures** (the
+atlas is untouched — the townsman uses existing tiles). The route answered
+200 `model/gltf-binary` at **236,852 bytes** (the committed file) and
+`tools/proofs/townsman-glb.sh` exited 0 on both runs. The numerical proof the
+client drew what it fetched: the observer's entity triangles move **9,556 →
+11,168** (+1,612 = the GLB townsman's 1840 minus the box townsman's 228)
+between the before and after runs at identical cameras on a daylight server
+(`--hour 11 --day-length 86400`, D125's trap), the townsman standing at the
+bank's stop the whole time — the server owns him, the proof only walks the
+player to him. Pictures: `docs/proofs/d128-townsman-{before,after}-
+{street,closeup}.png` (before "deliberately crude, boxy, low-poly… primitive
+and Minecraft-like rather than refined"; after "more refined than a stack of
+boxes… the hat, head, neckerchief, torso, separated legs, arms, and overall
+stance establish a readable human silhouette… no obvious major broken or
+detached geometry", and at street distance "reads clearly as a person
+standing at a doorstep… muted brown, tan, and dark-gray colors fit the scene's
+warm palette… no obvious character-rendering glitch"), the model renders
+`d128-townsman-model-{rest,side,posed}.png` — each read with
+`minimax__understand_image`. **Not verified:** no human has seen the
+townsman in the game yet; the blocks variant is a D21 requirement-2 proof
+artifact — the game does not draw it; the before wasm was built from
+`origin/main` as it stood on 2026-12-10.
+
 **D127 — 2026-12-09 — Phase 1b unit 3 lands: the bench's presentation. The
 stick and the hammer join the registry as carried items, the graph grows
 `split_stick` and `make_hammer` — the phase acceptance's "two planks and a

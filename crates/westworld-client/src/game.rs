@@ -177,6 +177,11 @@ pub struct Game {
     pub gltf_rider: Option<GltfModel>,
     /// The generated townsman, fetched from the server (D18, D24).
     pub townsman_model: Option<Model>,
+    /// The rigged GLB townsman, fetched from the server (D128). When it is
+    /// here, the townsman is drawn from it instead of from the box channel's
+    /// `townsman_model`; the gait is the same published one (D47), swung by
+    /// the client exactly as the box channel swings it.
+    pub gltf_townsman: Option<GltfModel>,
     /// The generated standing player, fetched from the server (D18, D24).
     /// This is what a second tab draws the first one's body with.
     pub player_model: Option<Model>,
@@ -217,6 +222,7 @@ impl Game {
             gltf_horse: None,
             gltf_rider: None,
             townsman_model: None,
+            gltf_townsman: None,
             player_model: None,
             animal_model: None,
             entities: Vec::new(),
@@ -243,6 +249,11 @@ impl Game {
     /// The rigged GLB rider arrived from the server (D126).
     pub fn set_gltf_rider(&mut self, rider: GltfModel) {
         self.gltf_rider = Some(rider);
+    }
+
+    /// The rigged GLB townsman arrived from the server (D128).
+    pub fn set_gltf_townsman(&mut self, townsman: GltfModel) {
+        self.gltf_townsman = Some(townsman);
     }
 
     /// The generated townsman arrived from the server.
@@ -443,7 +454,10 @@ impl Game {
 
         // The townsman. His gait is distance over stride, like the horse's
         // (D47), so a man who has stopped is not marching on the spot.
-        if let Some(model) = &self.townsman_model {
+        // D128: the rigged GLB townsman when the server sent one, the box
+        // channel's townsman when it did not — one of the two, never both,
+        // the same rule D124 set for the horse and D126 for the rider.
+        if self.gltf_townsman.is_some() || self.townsman_model.is_some() {
             for npc in &self.npcs {
                 let speed =
                     (npc.velocity[0] * npc.velocity[0] + npc.velocity[2] * npc.velocity[2]).sqrt();
@@ -453,13 +467,20 @@ impl Game {
                     gait: npc.distance / NPC_STRIDE,
                     stride: (speed / WALK_SPEED).clamp(0.0, 1.0),
                 };
-                out.push(mesh_model(
-                    model,
-                    &pose,
-                    &self.atlas,
-                    &self.store,
-                    &self.sun,
-                ));
+                match &self.gltf_townsman {
+                    Some(glb) => out.push(glb.mesh(&pose, &self.atlas, &self.store, &self.sun)),
+                    None => {
+                        if let Some(model) = &self.townsman_model {
+                            out.push(mesh_model(
+                                model,
+                                &pose,
+                                &self.atlas,
+                                &self.store,
+                                &self.sun,
+                            ));
+                        }
+                    }
+                }
             }
         }
 
@@ -1061,6 +1082,48 @@ mod tests {
             serde_json::from_str(include_str!("../../../assets/models/rider.json"))
                 .expect("the rider model parses"),
         )
+    }
+
+    fn npc(id: u32, position: [f32; 3]) -> NpcEntity {
+        NpcEntity {
+            id,
+            position,
+            yaw: 0.0,
+            velocity: [0.0; 3],
+            distance: 0.0,
+            stop: "bank".to_string(),
+            walking: false,
+            hour: 10.0,
+        }
+    }
+
+    #[test]
+    fn the_townsman_is_drawn_once_from_either_channel() {
+        // The box channel on its own: one townsman.
+        let mut game = Game::new(manifest());
+        game.on_chunk(ground_chunk(0, 0, 40));
+        let townsman: Model =
+            serde_json::from_str(include_str!("../../../assets/models/townsman.json")).unwrap();
+        game.set_townsman(townsman);
+        game.set_world_state(vec![npc(0, [8.5, 41.0, 8.5])], WorldClock::default());
+        assert_eq!(
+            game.entity_meshes().len(),
+            1,
+            "the box townsman was not drawn"
+        );
+        // D128: the GLB takes over when the server sent one — still one
+        // townsman, never both, the same rule D124 set for the horse.
+        game.set_gltf_townsman(
+            crate::gltf::GltfModel::parse(include_bytes!(
+                "../../../assets/models/townsman/townsman-rigged.glb"
+            ))
+            .expect("the committed townsman GLB parses"),
+        );
+        assert_eq!(
+            game.entity_meshes().len(),
+            1,
+            "the townsman was drawn twice, or not at all, with both channels here"
+        );
     }
 
     fn horse(id: u32, position: [f32; 3], rider: Option<&str>) -> HorseEntity {
