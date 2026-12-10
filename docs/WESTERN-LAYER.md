@@ -98,11 +98,13 @@ always had, and the difference is entirely **presentation** — the camera,
 the hands, the hammer, the impact. So the work splits cleanly:
 
 - **The grid is Layer 1** and is a change to what already exists. The recipe
-  table is currently a multiset of inputs (`saw_planks`, `smelt_glass`,
+  table was a multiset of inputs (`saw_planks`, `smelt_glass`,
   `press_adobe`, `frame_lamp`); a shaped grid means recipes carry a *shape*
-  — a set of positions, not a count. That is a change to `westworld-core`'s
-  recipe table and the server's craft handler, and it must be done server-
-  side, because the server owns the pack and therefore owns the answer.
+  — a set of positions, not a count. That was a change to `westworld-core`'s
+  recipe table and the server's craft handler, done server-side because the
+  server owns the pack and therefore owns the answer — **landed as unit 2
+  (D123)**: `RecipeDef` carries a `shape`, the counts are derived from it,
+  and `POST /craft` answers a nine-cell grid.
 - **The camera, the hands and the hammer are presentation.** The camera
   pans to the bench; the cursor carries a stack; the hammer swings; the
   result appears. It is the one piece of the whole expansion that is
@@ -110,7 +112,10 @@ the hands, the hammer, the impact. So the work splits cleanly:
 - **The grid's recipe shape must stay honest.** A shaped grid the server
   cannot validate is worse than the multiset: it invites the player to
   arrange something that does not work and never explains why. The server
-  answers with the recipe's shape when a craft is refused.
+  answers with the recipe's shape when a craft is refused — **D123's
+  refusal does exactly this**, naming the cell a misplaced item belongs
+  in ("the juniper_log is at the bottom-right — saw planks wants it at
+  the top-left").
 
 **A note on the animation.** The hammer smash is a client-side effect and
 must not decide anything. The server decides the craft; the client plays
