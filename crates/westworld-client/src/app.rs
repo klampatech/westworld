@@ -231,6 +231,22 @@ async fn boot(canvas: HtmlCanvasElement, _canvas_id: &str) -> Result<(), JsValue
     let animal_model: Model = serde_json::from_str(&fetch_text("/models/animal.json").await?)
         .map_err(|e| JsValue::from_str(&format!("the animal model is not JSON: {e}")))?;
 
+    // The rigged GLB horse (D124): the same horse the box channel draws,
+    // from the model the 3D pipeline built. It is optional on purpose — a
+    // server that does not serve it leaves the client on the box channel,
+    // and a client that cannot parse it says so instead of drawing nothing.
+    let gltf_horse = match fetch_bytes("/models/horse/horse-rigged.glb").await {
+        Ok(bytes) => match crate::gltf::GltfModel::parse(&bytes) {
+            Ok(model) => Some(model),
+            Err(why) => {
+                return Err(JsValue::from_str(&format!(
+                    "the rigged horse is not a GLB this client reads: {why}"
+                )))
+            }
+        },
+        Err(_) => None,
+    };
+
     // The sounds. They are fetched and decoded before the first frame, so a
     // game that starts silently because a file 404'd says so instead.
     let audio = Audio::new()?;
@@ -268,6 +284,9 @@ async fn boot(canvas: HtmlCanvasElement, _canvas_id: &str) -> Result<(), JsValue
 
     let mut game = Game::new(manifest);
     game.set_models(horse_model, rider_model);
+    if let Some(glb) = gltf_horse {
+        game.set_gltf_horse(glb);
+    }
     game.set_townsman(townsman_model);
     game.set_player_model(player_model);
     game.set_animal_model(animal_model);

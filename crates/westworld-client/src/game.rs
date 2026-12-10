@@ -15,6 +15,7 @@ use westworld_sim::{
     eye_height, PlayerInput, PlayerState, Sim, HORSE_WALK_SPEED, NPC_STRIDE, WALK_SPEED,
 };
 
+use crate::gltf::GltfModel;
 use crate::math::{cross, look_at, multiply, normalize, perspective, view_direction, Mat4};
 use crate::mesh::{mesh_chunk, Mesh, Sun};
 use crate::model_mesh::{mesh_model, seat, Pose};
@@ -163,6 +164,11 @@ pub struct Game {
     /// horses, rather than inventing one.
     pub horse_model: Option<Model>,
     pub rider_model: Option<Model>,
+    /// The rigged GLB horse, fetched from the server (D124). When it is
+    /// here, the horses are drawn from it instead of from the box channel's
+    /// `horse_model`; the box model still seats the rider, because its
+    /// saddle is the seat the simulation was written against.
+    pub gltf_horse: Option<GltfModel>,
     /// The generated townsman, fetched from the server (D18, D24).
     pub townsman_model: Option<Model>,
     /// The generated standing player, fetched from the server (D18, D24).
@@ -202,6 +208,7 @@ impl Game {
             quads: 0,
             horse_model: None,
             rider_model: None,
+            gltf_horse: None,
             townsman_model: None,
             player_model: None,
             animal_model: None,
@@ -219,6 +226,11 @@ impl Game {
     pub fn set_models(&mut self, horse: Model, rider: Model) {
         self.horse_model = Some(horse);
         self.rider_model = Some(rider);
+    }
+
+    /// The rigged GLB horse arrived from the server (D124).
+    pub fn set_gltf_horse(&mut self, horse: GltfModel) {
+        self.gltf_horse = Some(horse);
     }
 
     /// The generated townsman arrived from the server.
@@ -345,7 +357,7 @@ impl Game {
     pub fn entity_meshes(&self) -> Vec<Mesh> {
         let mut out = Vec::with_capacity(self.entities.len() * 2 + self.npcs.len());
         let own = self.sim.state();
-        if let (Some(horse_model), Some(rider_model)) = (&self.horse_model, &self.rider_model) {
+        if let Some(rider_model) = &self.rider_model {
             for entity in &self.entities {
                 let mine = entity.rider.as_deref() == Some(self.client.as_str())
                     && !self.client.is_empty();
@@ -367,15 +379,31 @@ impl Game {
                     gait: entity.distance / HORSE_STRIDE,
                     stride: (speed / HORSE_WALK_SPEED).clamp(0.0, 1.0),
                 };
-                out.push(mesh_model(
-                    horse_model,
-                    &pose,
-                    &self.atlas,
-                    &self.store,
-                    &self.sun,
-                ));
+                // D124: the rigged GLB horse when the server sent one, the
+                // box channel's horse when it did not. Same place, same
+                // heading, same gait — one of the two, never both.
+                match &self.gltf_horse {
+                    Some(glb) => out.push(glb.mesh(&pose, &self.atlas, &self.store, &self.sun)),
+                    None => {
+                        if let Some(horse_model) = &self.horse_model {
+                            out.push(mesh_model(
+                                horse_model,
+                                &pose,
+                                &self.atlas,
+                                &self.store,
+                                &self.sun,
+                            ));
+                        }
+                    }
+                }
                 if entity.rider.is_some() && !mine {
-                    if let Some(seat) = seat(horse_model, &pose) {
+                    // The seat is the box model's saddle: the simulation's
+                    // mounted eye height is written against it (D124's test
+                    // pins the GLB's back to within a few centimetres).
+                    if let Some(horse_model) = self.horse_model.as_ref() {
+                        let Some(seat) = seat(horse_model, &pose) else {
+                            continue;
+                        };
                         let rider = Pose {
                             position: seat,
                             ..pose

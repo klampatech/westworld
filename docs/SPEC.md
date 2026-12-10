@@ -1208,7 +1208,7 @@ the planks land in the pack, the clock ran 11:03 → 11:08 while the bench
 was open, W moved 0.00 blocks behind it, and the edit log held the same
 records across the captures.
 
-**Phase 1b progress (2026-12-09, D125): unit 3 — the bench — has landed.**
+**Phase 1b progress (2026-12-09, D127): unit 3 — the bench — has landed.**
 The stick and the hammer join the registry as carried items, and the
 graph grows `split_stick` (two planks down the left column → two sticks)
 and `make_hammer` (two planks across the top, a stick down from the left
@@ -1394,7 +1394,7 @@ This spec is ready to be built when:
 
 Each decision is atomic: when, what, why, and what was rejected.
 
-**D125 — 2026-12-09 — Phase 1b unit 3 lands: the bench's presentation. The
+**D127 — 2026-12-09 — Phase 1b unit 3 lands: the bench's presentation. The
 stick and the hammer join the registry as carried items, the graph grows
 `split_stick` and `make_hammer` — the phase acceptance's "two planks and a
 stick" becomes craftable — and the camera pan, the hand and the hammer
@@ -1402,6 +1402,8 @@ smash are client-side theatre over a craft the server already granted. The
 presentation numbers are proposals in `UiSpec`; the framing and the timing
 stay decision #2, Kyle's.**
 
+
+*Renumbered D125 → D127 at the merge of 2026-12-09: the look track merged D124 (the GLB horse) and D125 (the horse's re-posed neck) while this branch was open, and a decision's number belongs to the merged log. D126 is left a gap for the look track.*
 Unit 2's grid answers. Kyle's description needs the show on top of it:
 *the camera kinda pans over a "crafting table grid" and you place the
 items in there with your hands and SMASH IT with a big ol hammer*
@@ -1460,6 +1462,150 @@ client-side effect and **must not decide anything**.
 - **Rejected: the smash deciding anything.** No client-side craft check,
   no optimistic pack mutation, no animation that gates the answer. The
   timeline is theatre over a fact the server already owns.
+
+**D125 — 2026-12-10 — The GLB horse's neck and head are re-posed to the
+forward-facing silhouette: the neck reaches up-forward from the chest, the
+head sits at the neck's end with the muzzle forward and slightly down, and
+the neck now enters the mounted first-person frame — D124's tucked-head
+finding closes with a model change, proven before/after on daylight
+servers and read with the vision API.**
+
+D124 named the defect and handed it here: the D122 horse's head was tucked
+— the muzzle wrapped back over the barrel, the head/neck join read
+ambiguous up close, and the mounted view lost the neck the box horse's
+forward reach keeps in frame. The fix is the model, not the camera and not
+a measurement: `tools/props/specs/horse.json` re-poses the neck bone
+(`[0,0.52,1.22] → [0,0.88,1.62]`, up-forward from the withers), the head
+bone (`→ [0,1.18,1.48]`, forward and slightly down), the neck cone (rot
+−42°, base buried in the chest, top at the bone's end), the head cone
+(rot −120°, thick end at the skull, muzzle end forward), the muzzle
+(forward at y 1.28 — past the head's face-end, where a muzzle belongs),
+the ears (on top of the skull at the neck's end) and the mane (along the
+crest, mid-neck to poll). The cameras in the spec moved with the silhouette:
+the front render now shoots the head side, the side render frames the
+profile. Same 31 parts, same segment counts — 1852 tris, height 1.769 m,
+so the gltf tests' triangle and height assertions hold untouched.
+
+Three build-and-read passes, each judged on the picture: (1) the re-pose
+itself — front and side reads: "the neck does reach forward and upward
+from the chest", "no obvious gaps or detached parts"; (2) the side read
+found a stray dark sliver at the withers — the mane's bottom tip poking
+past the neck; (3) the mane shortened to run mid-neck-to-poll — the sliver
+classified as the mane itself, connected and along the crest, which is
+what a mane is; further tucking would lose it (D122's lesson runs both
+ways).
+
+The in-game proof is a new script, `tools/proofs/horse-repose.py`: walk
+past the rail horse (the horses face north and the spawn is south — a
+"walk up" photographs the tail, so the script walks past the head and
+turns back), closeup at the head, full silhouette from the north, mount,
+ride. Before/after at identical cameras on a daylight server
+(`--hour 11 --day-length 86400`, `--no-world`): the before ridden frame
+holds **no neck, no head, no ears**; the after ridden frame holds **the
+neck, the mane and the tops of the ears**, and they stay in frame while
+the horse moves. The closeup compare reads: before "the head is lower and
+mostly obscured", after "the neck extends forward and the head is raised
+higher".
+
+**Rejected:** fixing the riding camera's pitch instead of the model — the
+mounted view is the player's default view and the tucked head is an
+ambiguous close-up read regardless of pitch; the rot 48°/depth 1.0 neck
+experiment D124 reverted — it moved the neck but the head stayed tucked,
+and this unit re-poses the whole chain (neck bone, head bone, cones, muzzle,
+ears, mane) together; enlarging the neck/head further — the close-up read
+at distance calls the neck slightly undersized against the torso, but the
+box horse's proportions are the reference and the silhouette reads "horse"
+in every pass; a human has not seen it yet — that stays open.
+
+**Verified** (all executed): `blender --background … build.py` → BUILD OK,
+1852 tris, height 1.769 m, `front_upper_leg.L` travels 0.229 m under the
+pose test, blocks remesh written; `cargo test --workspace` green (167
+client tests including the seven gltf tests against the **new** committed
+GLB); `cargo clippy --workspace --all-targets -D warnings` clean;
+`cargo build --release` green. The server served the new GLB (route answered
+200 `model/gltf-binary`, 242,144 bytes — the re-posed file, not D124's
+243,272), and the after shots are the proof the client drew **that** file:
+the mounted frame holds the re-posed neck where D124's held nothing. Pictures: `docs/proofs/d125-repose-before-*.png` /
+`-after-*.png` (street, closeup, full, ridden, ridden-moving), the
+compares `d125-repose-compare-{closeup,ridden,full}.png`, and the model
+renders `d125-horse-repose-render{,-side,-posed}.png` — each read with
+`minimax__understand_image`. **Not verified:** no human has ridden the
+re-posed horse; the wasm client was not rebuilt (no client code changed —
+the GLB is fetched from the server at runtime, and the host test suite
+parses the committed file); the dark facets on the head in the game shots
+are the sun/shadow terms plus the leather muzzle map, present identically
+in the before shots — not a re-pose regression, but not yet a polish
+pass either.
+
+**D124 — 2026-12-10 — The client speaks glTF: a dependency-free GLB
+loader with CPU skinning and a procedural walk draws the D122 horse in the
+game, served by the server like every other model — the box horse remains
+as fallback and as the seat the sim's mounted eye height is written
+against.**
+
+D122 shipped models the game could not see. This is the unit that makes
+them visible, and the decision is **where** the glTF lives: a new module in
+`westworld-client` (`gltf.rs`), no new crate dependency. The loader parses
+GLB 2 (JSON chunk, accessors/bufferViews, node hierarchy, skin joints with
+inverse bind matrices), skins on the CPU, and poses the rig procedurally
+from the same `Pose { gait, stride }` channel the box models use —
+diagonal leg swings with lower-leg lag. The output is the **same**
+11-float vertex format, the **same** atlas material mapping idea, and the
+**same** sun/shadow/ambient lighting terms as the model channel, so a GLB
+horse lands in the existing draw path instead of inventing a second one.
+A missing GLB falls back to the box horse silently; an invalid GLB is a
+hard boot error — the game never quietly downgrades a broken asset.
+
+The server serves `/models/horse/horse-rigged.glb` (`model/gltf-binary`)
+beside the model JSONs; the client fetches it at boot behind the same
+server-owned world state (D13 — no offline path; the GLB is content the
+server publishes, not a client-side file). `entity_meshes` draws every
+horse entity from the GLB when present. The rider seat still comes from the
+**box** horse's saddle: the sim's mounted eye height is server-owned (D30)
+and written against the box rider, so the GLB changes what the horse looks
+like and never where the body is.
+
+**Rejected:** a glTF crate (`gltf`/`bevy`-adjacent) — the loader is ~700
+lines for the subset this repo needs (one skinned mesh, no textures, no
+animation channels), and a dependency this small would be heavier than the
+code; GPU skinning via a second shader program — the client's render path
+is one terrain program plus the model channel, and CPU skinning of a 1852-
+tri horse at four entities is free; the blocks variant (`horse-blocks.glb`)
+— it is the voxel-pipeline proof (D21 req 2), not the in-game model; the
+smooth-shaded look — the GLB keeps the faceted D76/D81 treatment because
+that is the treatment the renders were judged under.
+
+**Verified:** `cargo test --workspace` green — seven new gltf tests (the
+committed GLB parses; 17 bones; weights sum to 1; rest pose hooves on the
+ground, height 1.6–2.0 m; a walking pose differs from standing; lit and
+unlit in a flat test world; every vertex finite, indices valid; the GLB
+back agrees with the box saddle's seat; the riding pose carries the horse
+whole under the rider's eyes) — 167 client tests total;
+`cargo clippy --workspace --all-targets -D warnings` clean; release and
+`wasm32-unknown-unknown` release builds; the route answers 200
+`model/gltf-binary`; **entity triangles 3,660 → 10,468 with the same four
+horses** — the numerical proof the GLB horses are the ones drawn. Pictures
+on daylight servers (`--hour 11 --day-length 86400`), before (origin/main)
+after at identical cameras, each read with the vision API:
+`docs/proofs/d124-horse-{glb,box}-{street,closeup}.png`,
+`d124-horse-glb-side.png`, `d124-ride-{glb,box}-at-the-rail.png`,
+`d124-ride-{glb,box}-rider.png`. The reads: coherent animals, hooves on the
+ground, no detached pieces, tail and ears reading where the box horse had
+none.
+
+**Not verified / named:** no human has seen it yet. The D122 horse's head
+is **tucked** — the muzzle wraps back over the barrel (measured: muzzle at
+z +0.07…+0.25 while the head's face-end is at z −0.38) — so up close the
+head/neck join reads ambiguous, and the **mounted first-person view** loses
+the neck the box horse's forward reach keeps in frame (the GLB horse **is**
+drawn while mounted: visible at pitch ≤ −0.3 and in every third-person
+shot; the yaw-π riding pose is pinned by a permanent test — finite, 1852
+tris, hooves on the ground, back below the rider's eyes). Both
+are model-pose problems for the next unit, not loader defects: re-pose the
+neck/head in `tools/props/specs/horse.json` to the box horse's forward
+silhouette and re-earn the render passes. An unreviewed neck experiment
+(rot 48°, depth 1.0) was tried and reverted here — it moved the neck but
+the head stayed tucked, and an unreviewed model change does not ship.
 
 **D123 — 2026-12-09 — Phase 1b unit 2 lands: the shaped grid. Recipes now
 carry a *shape* — a set of positions on the bench's 3×3 grid — not a
@@ -1543,6 +1689,53 @@ preview reads, the granted craft reads in the pack.
 viewport; the phase acceptance's "two planks and a stick" — there is no
 stick item in the registry, and unit 3 adds it with the hammer, whose
 material WESTERN-LAYER § 2.2 flags as a question for Kyle.
+
+**D122 — 2026-12-10 — The 3D pipeline at volume exists: `tools/props/build.py`
+takes a JSON model spec and emits a rendered, pose-tested, rig-verified, block
+remeshed, skinned glTF — and the first model through it is a rigged horse
+(`tools/props/specs/horse.json` → `assets/models/horse/`).**
+
+The focus named the first art unit after the two defects: a general
+spec→rigged-glTF pipeline, then models made with it. `build.py` is that
+pipeline: the spec is the source of truth (D21 req 3 — no hand-placed
+vertices, no model data in the script), the output is GLB with the armature
+plus a blocks-remeshed variant (D21 req 2 — consumable by the voxel
+pipeline, proven not asserted), and the runbook § 4 traps are baked in:
+cone radius order, world-position skinning, one vertex group per bone named
+for the bone, two-nearest-bone blending, depsgraph updates before every
+measurement, and exports scoped to the model so the proof world never rides
+into the GLB. A rig is proven by the **pose test**: the named part's
+evaluated-mesh travel must exceed 2 cm or the build **fails** (exit 1) — a
+rig that does not move the mesh does not ship. Specs may pin a part to one
+bone (`"bone"`) when proximity would guess wrong; joints get sphere balls
+pinned to the swinging bones so a posed limb closes its joint.
+
+The horse: 31 parts, 1852 tris, 1.81 m to the ears, 17-bone rig (spine,
+neck, head, tail, three bones per leg), faceted per the D76 treatment. The
+render is the judge (D81) and it took four passes, each read with the vision
+API on the render and fixed against what the picture showed: pass 1 — the
+tail pointed down-FORWARD (a stray appendage under the chest; the rot solved
+wrong), legs too thin, hooves gapped off the cannon bones; pass 2 — the mane
+cone's bottom tip poked out past the chest as a dark sliver (shortened and
+tucked onto the neck ridge), withers sphere read as a shoulder spike
+(deleted — the neck alone joins clean once extended into the chest); pass 3
+— the posed leg opened a gap at the shoulder (joint balls pinned to the
+upper-leg bones, gentler walk-beat pose); pass 4 reads "recognizable horse,
+acceptable stylised game asset" with the tail attachment and hoof
+transitions named as the remaining polish. The side view exists because the
+front view hides the tail — a model is reviewed in both.
+
+**Verified:** `blender --background --factory-startup --python
+tools/props/build.py -- --spec tools/props/specs/horse.json` → BUILD OK;
+height 1.809 m, 1852 tris, 31 parts; `front_upper_leg.L` travels 0.229 m
+under the pose (rig moves the mesh); blocks remesh 344 verts / 756 tris at
+voxel 0.07; `horse-rigged.glb` (243 KB) and `horse-blocks.glb` (26 KB)
+committed under `assets/models/horse/`; proofs `docs/proofs/d122-horse-
+{rest,posed,side}.png`, each read with the vision API. **Not verified:** the
+models are not yet consumed by the game — no crate loads them (the client's
+render path is the next unit's problem); no human has seen the horse in the
+world; the GLBs are not yet CI-diffed (the runbook's pinned-tarball Blender
+for CI is still open).
 
 **D119 — 2026-12-09 — The two visible defects Kyle named are fixed by
 warming the glass, calming the road and giving the shadow's carry the
