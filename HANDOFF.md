@@ -3,6 +3,97 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+## 2026-12-09 — The two visible defects Kyle named are FIXED and the pictures
+prove it (D119): the teal windows are warm panes, the blown-out sunlit road
+is calmed, and the flat-magenta shadows keep their grain — a rendering unit
+that ends in before/after pictures, not a measurement.
+
+- **Landed as a fix unit** on branch `feat/d119-shadow-edge-softening`, cut
+  from `main` after #50. **D119** is the number (checked at claim time: the
+  merged log ends at D118 on `origin/main`, and no local worktree or remote
+  branch claims D119+ — the UI-foundation worktree's log still ends at D116).
+  D120 is left free for the concurrent UI-foundation agent. This unit touches
+  **no world code and no `crates/westworld-client/src/ui`** (the other
+  agent's): the change is two material colours, one shading-law term, and the
+  regenerated atlas.
+
+- **Defect A — the teal windows (D118 left it open; fixed here).** The window
+  panes were the glass material's own teal `#a8c0be`, which indoors read as
+  cold cyan rectangles with diagonal glint streaks against the warm room —
+  Kyle saw them as artifacts. `tools/asset-gen/src/materials.rs` now paints
+  glass `#d8c294` (a warm, muted pane warmed toward the horizon gold, still
+  the brighter/goldier of it against the bleached-wood walls `#c9b79a`) and
+  warms the pane's glint from a cool white to `[0.99,0.96,0.88]`. The atlas is
+  regenerated and **byte-reproducible** (built twice, `cmp` identical);
+  `asset-gen check` is **146 checks, 0 failures** (glass saturation 0.281,
+  structure 0.770 — muted, not candy; guardrail 1 never exercised: the base is
+  still painted from `materials.rs`, never pasted). Proof: the same interior
+  camera (`--spawn 44,38 --hour 11 --day-length 86400`) before and after —
+  `docs/proofs/d119-interior-before.png` / `-after.png`. The MiniMax read:
+  top "muted cold teal/greenish-cyan" panes, bottom "warm yellow-brown/amber
+  … no longer read as cold teal/cyan artifacts … blend into the warm western
+  interior", and **nothing else moved** (walls, floor, lighting unchanged).
+
+- **Defect B — the blown-out road and the flat shadows (fixed here).** Two
+  levers, both "fix the read, not the numbers": (1) `road_dust` deepened
+  `#dcc09a → #d2b189` along the same warm hue, so the sunlit street holds
+  colour and paving texture in full sun instead of going creamy/near-white;
+  (2) the shadow carry is no longer flat — `render/mod.rs::shade()` and the
+  `webgl2.rs` GLSL mirror now modulate the shade by the **texture's own
+  luminance** (`grain = 0.55 + 0.90·tex_lum`, one scalar over the channels so
+  the hue stays the shade's), so a shadowed road keeps its grain instead of
+  going a flat magenta field. The grain crosses the old flat carry at mid
+  luminance, so the D66/D92 plum read is unchanged on average — the
+  street-attribution plum test still passes. The shadow **edge** stair-stepping
+  is addressed the way the diagnosis asked — by cutting the lit/shadow
+  contrast, not by re-deriving the shadow geometry: at 3× the same edge reads
+  "acceptably smooth for a voxel game … no obvious 1-metre grid steps" where
+  before it read "very jagged, pronounced blocky stair-stepped edges."
+  Proof: the same street camera (`--spawn 36,50 --hour 9`) before/after —
+  `docs/proofs/d119-street-before.png` / `-after.png`; the read: the bottom
+  road "retains more warm yellow-orange colour and visible paving/grain",
+  the bottom shadows "preserve more of the road's surface texture … not
+  completely flat", and the frame "reads more coherently as a warm western
+  scene … improved rather than fully polished." A magnified right-shadow crop
+  confirms the plum mean `(54,32,48)` now carries visible grain/mottling.
+
+- **Verified** (all against the merged tree + this branch). `cargo fmt --all
+  -- --check` clean; `cargo clippy --workspace --all-targets -- -D warnings`
+  clean **and** `cargo clippy -p westworld-client --target wasm32-unknown-
+  unknown --all-targets -- -D warnings` clean (the GLSL module is wasm-only —
+  linted for the wasm target too); `cargo test --workspace` **496 passed, 0
+  failed, 2 ignored** (was 495, +1 the new `a_shadow_keeps_the_grain_of_its_
+  surface` test; the client lib went 150 → 151); `cargo build --release` and
+  `tools/build-wasm.sh` clean; `asset-gen check` **146/0**; atlas
+  byte-reproducible; `tools/proofs/town.sh` **8/8 frames, no shot failed** and
+  the approach frame re-read with no regression ("retains a strong warm golden
+  tone … shadows read as textured plum … no obvious z-fighting … cohere into a
+  warm western scene"). **Not verified:** a human playtest (Kyle's); the reads
+  are the MiniMax vision API's; the mesher was NOT changed (no supersampled
+  soft shadows — the edge read was fixed by contrast, per the diagnosis).
+
+- **What was deliberately not done.** No mesher supersampling / true soft
+  shadows — the diagnosis said "fix the read, not the numbers," and the edge
+  already reads acceptably smooth once the contrast is cut; a 4× shadow-ray
+  cost on the browser's main thread is a real regression risk for a difference
+  the frame no longer shows. No desaturating of the plum — the shadow's violet
+  is the concept's signature (D66/D92) and the measured mean is the approved
+  plum, only now with grain. No facade 1 m-panel chase (D118's fourth open
+  item — a unit of its own). No `tools/props/build.py` yet — that is the next
+  unit. The untracked `docs/proofs/closeup-hotel-front-shelf.png` is still the
+  prior session's crop read, left uncommitted (twelfth entry now).
+
+- **The ONE next task.** **The 3D pipeline at volume** (the focus's named
+  first art unit after the two defects): build `tools/props/build.py` — a
+  general headless-Blender script that takes a model spec and emits a rigged
+  glTF, holding D21's four requirements (not a voxelised minifig; consumable
+  by the voxel pipeline; reproducible from source; glTF in, glTF out) and the
+  runbook § 4 traps (cone radius order, z-fighting overlap, depsgraph update,
+  numpy for the glTF export, the by-name vertex-group rig). Then use it to
+  make the next batch of models (the cast, horses, riders). Read
+  `/home/kyle/.hermes/westworld/art-runbook.md` § 4 and
+  `tools/props/character-prototype.py` first. There is no agent-owned graphics
+  **defect** left open; this is the art-at-volume work Kyle asked for.
 ## 2026-12-09 — Phase 1b unit 1 lands: the UI foundation — the panel system
 every western screen plugs into, a pack screen over a live world, and a
 modal that takes the mouse without pausing the world (D121)

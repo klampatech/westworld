@@ -119,6 +119,12 @@ void main() {
     float s = clamp(v_sun, 0.0, 1.0);
     float sh = clamp(v_shadow, 0.0, 1.0);
     float tn = clamp(v_turned, 0.0, 1.0);
+    // D119: the carry keeps the surface's own grain — the shade modulated
+    // by the texture's luminance, one scalar over the channels so the hue
+    // stays the shade's. The 0.55/0.90 must equal the Rust grain in
+    // render/mod.rs, or the two backends drift.
+    float tex_lum = dot(tex, vec3(0.2126, 0.7152, 0.0722));
+    float grain = 0.55 + 0.90 * clamp(tex_lum, 0.0, 1.0);
     // D69: the light is the shade's own violet in a cast shadow, and the sun
     // plus the dusty fill in sun — a face the sun reaches is filled, not
     // carried. The 0.6 must equal SHADE_MIX in render/mod.rs, and the
@@ -140,8 +146,9 @@ void main() {
     // D118: and weighed by the light that FILLS it — a shadow's colour is
     // the sky light it stands in, so a shadow in the open keeps its plum
     // and an interior keeps its material instead of going flat violet.
-    // The 0.6 must equal SHADE_MIX in render/mod.rs.
-    vec3 col = mix(tex * light, u_shade, 0.6 * sh * reaches);
+    // The 0.6 must equal SHADE_MIX in render/mod.rs. D119: the carry is the
+    // shade at the surface's own grain, not a flat field.
+    vec3 col = mix(tex * light, u_shade * grain, 0.6 * sh * reaches);
     // D118: a shadow is never void — a fragment with no light at all still
     // carries the shade's own faint plum. The 0.10 must equal SHADE_FLOOR
     // in render/mod.rs.

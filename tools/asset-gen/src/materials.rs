@@ -230,10 +230,16 @@ pub const MATERIALS: [Material; 29] = [
     },
     Material {
         name: "glass",
-        hex: 0xa8c0be,
+        // D119: the panes were the sky's own teal (#a8c0be), and indoors
+        // they read as cool cyan rectangles against the warm room — Kyle
+        // saw them as artifacts. A window is glass, not sky: warmed toward
+        // the horizon gold and kept muted, it reads as a pane catching the
+        // day, and it still stands apart from the bleached-wood walls
+        // (#c9b79a) by being the brighter, goldier of the two.
+        hex: 0xd8c294,
         kind: Kind::Glass,
         allows_green: false,
-        note: "window glass",
+        note: "window glass — warm pane, not sky",
     },
     Material {
         name: "lamp_amber",
@@ -244,7 +250,12 @@ pub const MATERIALS: [Material; 29] = [
     },
     Material {
         name: "road_dust",
-        hex: 0xdcc09a,
+        // D119: at #dcc09a the sunlit street read creamy and washed out
+        // under full light — the glare against the plum shadows was what
+        // made the quantised shadow edges read as glitches. Deepened a few
+        // units along the same warm hue: the street is still the palest
+        // ground in town, but it holds colour and texture in full sun.
+        hex: 0xd2b189,
         kind: Kind::Sand,
         allows_green: false,
         note: "the pale dust of a street",
@@ -605,7 +616,9 @@ fn paint_glass(base: [f64; 3], seed: u64, u: f64, v: f64) -> [f64; 3] {
     // whole cycle across the tile in both directions.
     let glint = ((u + v) * TAU).sin();
     if glint > 0.85 {
-        c = mix(c, [0.97, 0.97, 0.94], 0.4);
+        // D119: the glint was a cool white streak; warmed with the pane it
+        // reads as daylight on glass instead of a cold artifact.
+        c = mix(c, [0.99, 0.96, 0.88], 0.4);
     }
     // Dust gathered in the pane, as a smooth bump that wraps.
     let grime = 0.5 - 0.5 * (v * TAU).cos();
