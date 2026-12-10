@@ -3,6 +3,117 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+## 2026-12-10 — The general store has a painted sign: roadmap F1's art half, hero overlay
+→ (D136): the generated sign is committed as an overlay, composited by
+→ asset-gen over the generated base, sliced six ways — one tile per block of
+→ the board — and the name reads “GENERAL STORE” from the street, upright and
+→ left-to-right. The mesher, the renderer and the wire format did not change.
+
+- **Landed as an art unit** on branch `feat/d136-store-sign`, cut from
+  `origin/main` at `f90ddb5` (the D133 merge), rebased onto `d87b6aa` (the
+  D134 merge). **D136** is the number — see the collision note below.
+
+- **The D-number collision, named.** This unit claimed D135 at 14:23; the
+  features track's `feat/f1-money-store` branch committed D135 for the money
+  feature at 14:40 — a true simultaneous claim, neither merged at claim time.
+  Their branch is further along its CI and the money feature is the roadmap's
+  keystone, so **this unit renumbers to D136**; D135 belongs to their branch
+  when it lands. The features branch also lands F1's code half — the purse,
+  the price list, the trade — which is the other half of the same roadmap
+  feature this unit's sign belongs to.
+
+- **The unit.** The roadmap is the queue and no feature carries a
+  `ROADMAP F<n>` marker yet, so the unit is the **highest-ranked feature's
+  art half: F1 — money, prices, and a store**. Of F1's art list, the shelf
+  and crate props already stand in the town (the storefront shelf, D107; the
+  boardwalk crates and barrels), and the money/price panel's own face lives
+  in `crates/westworld-client/src/ui` — the features track's column, which
+  this contract forbids touching. What was mine is the store's painted
+  signage, and it is the hero overlay the roadmap names: the single most
+  visible thing the store was missing.
+
+- **The mechanism (D136).** The mesher repeats a tile once per block, so a
+  six-block board wearing one material would show the name six times. The
+  generated sign (`concept-art/store-sign-03.png`, three generations — the
+  first two put the board in a landscape; the third filled the frame) is
+  committed as `assets/overlays/store-sign.png`, and `tools/asset-gen/src/
+  sign.rs` crops the text band off it (5% inset, a 6:1 band 52% down —
+  measured off the picture), downsamples it deterministically, modulates it
+  by the bleached-wood base tile's tonal drift, and slices it six ways.
+  `check_atlas` measures every overlay tile — green, variation, structure,
+  saturation — on the composite: **176 checks, 0 failures**. Six new blocks
+  (24–29, `store_sign_0..5`) wear the six tiles; `town.rs` builds the store's
+  board from six one-block boxes in reading order. The painted board is not
+  on `plan.signs`, so the fallen-sign weathering leaves it standing. The
+  atlas stays byte-reproducible from `materials.rs` (116 painted tiles, plus
+  the six overlay tiles CI diffs); the atlas is served from disk, so no
+  client code changed at all.
+
+- **Two wrong renders, caught by looking.** The tile lands turned 90° on the
+  wall (the mesher's side-face UVs run `q0` up the box's height), so the
+  band is pre-rotated — but the first render came out **mirrored** (the
+  derivation assumed the viewer's right was +z; `math.rs`'s view basis makes
+  it `cross(forward, up)` = **−z** when facing the west row), and the second
+  came out with the **word order reversed** (“RETOL SRANGE” — slice 0 stood
+  at the south end). The corrected mapping is
+  `slice[r][c] = band[31-c][32i+(31-r)]` with slice 0 at the board's north
+  end; the third render reads “GENERAL STORE … upright and complete … no
+  visible mirroring”. Both facts are now held by tests, not by the algebra
+  that got them wrong twice.
+
+- **The pictures.** `docs/proofs/d136-store-sign-before.png` / `-after.png`
+  (the close camera, `--spawn 30,38 --yaw π/2 --pitch 0.18`), the street pair
+  `d136-store-sign-street-before/after.png`, and the stacked pair
+  `d136-store-sign-before-after.png`. Before: “a blank, worn sign board
+  above the storefront … no text or lettering”. After: “large painted
+  lettering reading GENERAL STORE … upright and readable”. Daylight showcase
+  discipline: every proof server ran `--hour 11 --day-length 86400
+  --no-world` on its own port (8420–8422), every capture `?edit=0` via
+  town.py, nothing clicked.
+
+- **Verified, and what each command printed.** `cargo test --workspace`:
+  **566 passed, 0 failed** (the world crate 86 → 87 with
+  `the_store_sign_is_painted_and_reads_in_order`; asset-gen 73 → 76 with the
+  sign module's three tests; the atlas tests re-based to 122 tiles). `cargo
+  fmt --all` clean. `cargo clippy --workspace --all-targets -- -D warnings`
+  clean (two warnings in sign.rs found and fixed). `cargo build --release`
+  Finished; `cargo build --release -p westworld-client --target
+  wasm32-unknown-unknown` Finished; `tools/build-wasm.sh` rebuilt the served
+  client. `asset-gen build` wrote the atlas: **176 checks, 0 failures**,
+  tiles 116 → 122, town boxes 503 → 508 (the < 600 bound holds). The
+  regression (`tools/proofs/town.sh`, 8 frames) re-shot clean after the
+  change. **Not verified:** a human has not run it — the reads are the
+  MiniMax vision API's; the lettering is soft at 32 px per block by
+  construction and reads at storefront distance, not at pixel-peep distance;
+  only the west row's east-facing front was shot (the slices are rotated for
+  that face alone); the software renderer was not shot separately.
+
+- **ROADMAP F1 ART** — with the split named: the money/price panel's own
+  face and the coin's icon are the features track's UI column (`ui/` is
+  theirs by contract); the coin item itself is theirs to register when the
+  purse lands. Everything the art track owns in F1 — the signage, the
+  overlay pipeline, the tiles, the blocks, the wiring — is in the game and
+  photographed. The hero-overlay machinery (`sign.rs` + the overlay pass in
+  `check_atlas`) is now reusable: F3's wanted poster and F9's deed are the
+  next overlays, and the rotation lesson (screen-right is `cross(forward,
+  up)`, and the slice order follows from it) is written into `sign.rs`'s
+  header so the next overlay does not re-learn it.
+
+- **The ONE next task: roadmap F2's art half — the posting card's reward
+  line and progress, a seal per posting kind, and the icon for each
+  objective type** (F1's features half is not marked complete; F2 is the
+  next unmarked feature, and the board's postings are already in the world,
+  so F2's art can be built and photographed against the live board without
+  waiting). The posting UI's DOM face is `ui/` — the features track's;
+  what is mine is the seal/icon art and whatever atlas tiles they need.
+  **Not the handoff's stale facade items** — the roadmap is the queue, and
+  the facade polish tier is where pixel-level work goes, not here.
+
+- **One stray file left untracked on purpose:**
+  `docs/proofs/closeup-hotel-front-shelf.png` was in the tree when this unit
+  started (an earlier session's proof, never committed). Left for whoever
+  owns it; this diff is only files this unit touched.
+
 ## 2026-12-10 — Phase 1c unit 2 lands: the wire (D134) — the telegraph
 → carries a price and a rumour to the town's board, the files remember the
 → landing, and the restart does not post it twice
@@ -75,6 +186,7 @@ where the build actually is.
   Ask him with these numbers; do not guess them. **Runner-up, if he wants a
   unit before answering:** wire the board and wire proofs into CI (above),
   or the look track's player-body question if he has an answer for it.
+
 
 ## 2026-12-10 — The bright patch on the west row is identified and fixed
 → (D133): it was the general store's north-gable side window — bare glass,

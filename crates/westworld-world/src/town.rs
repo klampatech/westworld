@@ -177,6 +177,11 @@ pub struct Building {
     pub parapet: i32,
     pub porch: bool,
     pub sign: bool,
+    /// Whether the sign board is **painted** (D136, roadmap F1): the
+    /// general store's board wears the sliced hero overlay instead of bare
+    /// bleached wood. Only a six-block board can wear it — the band is
+    /// sliced six ways, one tile per block.
+    pub painted_sign: bool,
     /// The z of the middle of the door.
     pub door_z: i32,
     /// How many blocks wide the door is.
@@ -415,6 +420,7 @@ struct Spec {
     parapet: i32,
     porch: bool,
     sign: bool,
+    painted_sign: bool,
     door_z: i32,
     door_width: i32,
     door_height: i32,
@@ -443,6 +449,7 @@ fn building_specs() -> Vec<Building> {
             parapet: s.parapet,
             porch: s.porch,
             sign: s.sign,
+            painted_sign: s.painted_sign,
             door_z: s.door_z,
             door_width: s.door_width,
             door_height: s.door_height,
@@ -478,6 +485,7 @@ fn building_specs() -> Vec<Building> {
             parapet: 1,
             porch: false,
             sign: true,
+            painted_sign: false,
             door_z: 24,
             door_width: 1,
             door_height: 2,
@@ -493,6 +501,9 @@ fn building_specs() -> Vec<Building> {
             parapet: 1,
             porch: false,
             sign: true,
+            // The store's name is painted (D136, roadmap F1): the hero
+            // overlay, sliced six ways, one tile per block of the board.
+            painted_sign: true,
             door_z: 38,
             door_width: 1,
             door_height: 2,
@@ -508,6 +519,7 @@ fn building_specs() -> Vec<Building> {
             parapet: 1,
             porch: false,
             sign: true,
+            painted_sign: false,
             door_z: 51,
             door_width: 3,
             door_height: 3,
@@ -523,6 +535,7 @@ fn building_specs() -> Vec<Building> {
             parapet: 1,
             porch: false,
             sign: true,
+            painted_sign: false,
             door_z: 64,
             door_width: 1,
             door_height: 2,
@@ -542,6 +555,7 @@ fn building_specs() -> Vec<Building> {
             parapet: 2,
             porch: true,
             sign: true,
+            painted_sign: false,
             door_z: 24,
             door_width: 1,
             door_height: 2,
@@ -557,6 +571,7 @@ fn building_specs() -> Vec<Building> {
             parapet: 2,
             porch: true,
             sign: true,
+            painted_sign: false,
             door_z: 38,
             door_width: 1,
             door_height: 2,
@@ -572,6 +587,7 @@ fn building_specs() -> Vec<Building> {
             parapet: 1,
             porch: false,
             sign: true,
+            painted_sign: false,
             door_z: 51,
             door_width: 1,
             door_height: 2,
@@ -587,6 +603,7 @@ fn building_specs() -> Vec<Building> {
             parapet: 2,
             porch: true,
             sign: true,
+            painted_sign: false,
             door_z: 62,
             door_width: 1,
             door_height: 2,
@@ -602,6 +619,7 @@ fn building_specs() -> Vec<Building> {
             parapet: 0,
             porch: false,
             sign: false,
+            painted_sign: false,
             door_z: 78,
             door_width: 1,
             door_height: 3,
@@ -909,6 +927,18 @@ impl Builder {
     /// A sign board on the false front, above the door. The board is
     /// recorded on the plan, with its building's index, so the weathering
     /// pass can take one down without guessing where it stands.
+    ///
+    /// The general store's board is **painted** (D136, roadmap F1). The
+    /// mesher repeats a tile once per block, so a six-block board wearing
+    /// one material would show the same tile six times: the painted band is
+    /// sliced six ways by asset-gen (`sign.rs`, the hero overlay composited
+    /// over the generated base), and the board is built from six one-block
+    /// boxes, each wearing its own slice — so the name reads once, edge to
+    /// edge. A painted board is **not** recorded on `plan.signs`: the
+    /// weathering pass takes a plain board down, and the store's name stays
+    /// up. The slice tiles are turned for the store's own face — the west
+    /// row's front faces east, the text lives on the box's +x face — which
+    /// is the face `sign.rs` derives its rotation for.
     fn sign(&mut self, b: &Building) {
         let board = block_id("bleached_wood");
         let out = b.side.outward() as f32;
@@ -930,13 +960,36 @@ impl Builder {
         let x = b.face_x();
         // The board stands ¼ proud of the false front — reading 10's sign
         // band projects, though far less than the cornice's brackets.
-        let box_ = DetailBox {
-            centre: [x + out * 0.125, y, mid],
-            size: [0.25, 1.0, half * 2.0],
-            material: board,
-            rotation: 0,
-        };
-        self.plan.boxes.push(box_);
+        if b.painted_sign && half == 3.0 {
+            // Six slices, one block each, in the order the street reads
+            // them. The camera's right is `cross(forward, up)` (`math.rs`'s
+            // own view basis): a viewer facing the west row's east-facing
+            // front looks along −x, so the viewer's right is **−z** — the
+            // south end of the board is on their right, and slice 0 (the
+            // band's first letters) stands at the board's **north** end so
+            // the name reads left-to-right. The first render proved this the
+            // hard way: with slice 0 at the south end the word order came
+            // out reversed.
+            for i in 0..6usize {
+                let cz = mid + half - 0.5 - i as f32;
+                self.plan.boxes.push(DetailBox {
+                    centre: [x + out * 0.125, y, cz],
+                    size: [0.25, 1.0, 1.0],
+                    material: block_id(&format!("store_sign_{i}")),
+                    rotation: 0,
+                });
+            }
+        } else {
+            let box_ = DetailBox {
+                centre: [x + out * 0.125, y, mid],
+                size: [0.25, 1.0, half * 2.0],
+                material: board,
+                rotation: 0,
+            };
+            self.plan.boxes.push(box_);
+            let bi = self.plan.buildings.len() - 1;
+            self.plan.signs.push((bi, box_));
+        }
         // Two brackets hang the board off the wall under its ends, so the
         // board stands proud of the false front on joinery rather than
         // lying flat on it. They are shallow corbels: they overlap the
@@ -947,8 +1000,6 @@ impl Builder {
         for bz in [mid - half + 0.5, mid + half - 0.5] {
             self.bx([x + out * 0.1, y - 0.52, bz], [0.2, 0.1, 0.1], board);
         }
-        let bi = self.plan.buildings.len() - 1;
-        self.plan.signs.push((bi, box_));
     }
 
     /// The storefront shelf: a ¼-block band running the false front's full
@@ -2071,6 +2122,63 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    #[test]
+    fn the_store_sign_is_painted_and_reads_in_order() {
+        // D136, roadmap F1: the general store's board is the painted hero
+        // overlay, sliced six ways — one tile per block of the board — so
+        // the name reads once, edge to edge, and no weathering pass takes it
+        // down (a painted board is not on `plan.signs`).
+        let plan = town();
+        let store = plan
+            .buildings
+            .iter()
+            .find(|b| b.name == "general store")
+            .expect("the general store is in the town");
+        assert!(store.painted_sign);
+        // The six slices stand where the one board would have stood: ¼
+        // proud of the false front, one block tall, six blocks wide, in the
+        // order the street reads them (slice 0 at the south end).
+        let out = store.side.outward() as f32;
+        let x = store.face_x();
+        let mut slices: Vec<&DetailBox> = Vec::new();
+        for i in 0..6u16 {
+            let mat = block_id(&format!("store_sign_{i}"));
+            let found: Vec<&DetailBox> =
+                plan.boxes.iter().filter(|bx| bx.material == mat).collect();
+            assert_eq!(found.len(), 1, "slice {i} is missing or stands twice");
+            let bx = found[0];
+            assert!((bx.centre[0] - (x + out * 0.125)).abs() < 0.01);
+            assert!((bx.size[0] - 0.25).abs() < 0.01);
+            assert!((bx.size[1] - 1.0).abs() < 0.01);
+            assert!((bx.size[2] - 1.0).abs() < 0.01);
+            slices.push(bx);
+        }
+        let mut zs: Vec<f32> = slices.iter().map(|bx| bx.centre[2]).collect();
+        // Slice 0 stands at the north end: the camera's right is
+        // cross(forward, up) = −z for a viewer facing the west row, so the
+        // band's first letters belong at the board's largest z.
+        let north = zs.iter().cloned().fold(f32::MIN, f32::max);
+        assert!((slices[0].centre[2] - north).abs() < 0.01);
+        zs.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        // The slices stand edge to edge: each block next to the next.
+        for w in zs.windows(2) {
+            assert!(
+                (w[1] - w[0] - 1.0).abs() < 0.01,
+                "the slices do not stand edge to edge"
+            );
+        }
+        // The whole band spans six blocks, centred on the door.
+        let lo = zs[0] - 0.5;
+        let hi = zs[5] + 0.5;
+        assert!((hi - lo - 6.0).abs() < 0.01);
+        assert!(((lo + hi) * 0.5 - (store.door_z as f32 + 0.5)).abs() < 0.01);
+        // And the painted board is not a candidate for the fallen-sign
+        // weathering: `plan.signs` holds only the plain boards.
+        for (bi, _) in &plan.signs {
+            assert_ne!(plan.buildings[*bi].name, "general store");
         }
     }
 
