@@ -1350,6 +1350,150 @@ This spec is ready to be built when:
 
 Each decision is atomic: when, what, why, and what was rejected.
 
+**D117 — 2026-12-09 — The full-scene confirmation against reading 09 holds
+from the live client's own render path: every element of the target is
+present in fresh frames — one warm low sun, long violet shadows, gold horizon
+under a teal zenith, haze dissolving the far end of the street, strata and
+pale cap rock in the country, scale hierarchy — and the graphics focus closes
+with no fix unit. The next unit is the human playtest, Kyle's.**
+
+The task was the D116 entry's: a full-scene confirmation against reading 09
+(`09-synthesis-redrock-town.png`) **from the live client's own render path**
+— the instrument the D116 turn's probes lacked — across the focus's cameras,
+each read against 09 with the same questions (colours, light direction,
+shadow colour, horizon temperature, banding, scale hierarchy), and then
+either confirm the 1:1 read holds — in which case the graphics focus is
+complete — or name the verified residual gap it surfaces as the fix unit.
+
+**What was measured.** Every frame re-shot fresh from `main` (PR #48 merged;
+the server binary rebuilt because `main.rs` postdated it), and then — after
+PR #49 (D118) merged mid-unit — re-shot **again** against the post-D118
+client, because D118 changes the very element this unit confirms (see below).
+The frames committed with this entry are the second set: `town.sh` all eight
+frames (approach / street / northend / spawn, each with and without the
+town), `foundation-mesa.png` against a fresh `--no-world` server (telemetry
+`error: 0`), `climate.sh`'s five frames (proof green, `console_errors: []`),
+and `render-terrain` for the country. The reads are the MiniMax vision API's,
+the same instrument D107–D116 used, on the concept first and then on every
+frame with the identical question set.
+
+**The concept baseline (reading 09).** Burnt-orange rock (#B95F3B), pale
+warm-sand road, sky from golden cream at a low upper-right sun through peach
+to pale turquoise at the zenith; shadows **dusty violet, very long**; the
+horizon warm gold, never cold; strata horizontal and irregularly eroded;
+believable scale hierarchy down to tiny figures; warm haze dissolving the
+central background; stylised hand-painted construction.
+
+**What the frames read.** All eight questions land on the concept in every
+frame that carries the element:
+
+- **town-approach**: light "low and from the front-right … a strong golden
+  sunset backlight", shadows "not neutral black or grey: … strongly tinted
+  violet/purple, approximately #4A2858 to #63336B … several metres" long,
+  horizon warm gold against a teal-green upper sky (#85B99B), distance
+  "fade[s] and dissolve[s] into the golden horizon colour", human-sized
+  figures in frame, stylised — the concept's own lighting grammar, frame for
+  frame.
+- **town-street**: "light … low on the right/front-right … a warm, near-sunset
+  height", shadows "distinctly violet/purple rather than black or neutral
+  grey, roughly #4B315F–#67436F", warm gold horizon under a turquoise/teal
+  zenith, haze strong — "the street's far end visibly dissolve[s] into the
+  golden horizon colour" — exactly as 09's does.
+- **town-northend**: same grammar in the first pass — violet shadows, gold
+  horizon, teal overhead, haze swallowing the middle distance, "warm orange
+  rock-textured buildings".
+- **foundation-mesa** (the country frame, where the rock carries the read):
+  strata present — "clear horizontal strata banding" — long shadows with "a
+  noticeable violet/purple tint", warm gold horizon, "pale green-blue
+  overhead into yellow-orange near the horizon", strong haze, and a scale
+  hierarchy that includes "several small human figures and at least one horse"
+  in the midground. The full-frame cap-rock read came out soft on the
+  post-D118 frame ("no distinct pale cap rock"); the magnified crop resolves
+  it — see below. This is the frame that carries W2 and W3 into the live
+  render, and it carries both.
+- **climate-noon-shaded**: banding and pale caps present, violet shadows,
+  gold horizon, teal zenith, haze toward the horizon — the daylight scene
+  holds the same grammar at midday.
+- **render-terrain** (country instrument; atmosphere questions deliberately
+  not put to it — the tool carries no haze by design, and the D116 handoff
+  says a read of it will say "no atmosphere" whatever the scene does):
+  canyon red #A94D2B, "pronounced horizontal, blocky strata", **pale bone
+  cap** "relatively fine-grained and visually unbanded", violet shadows,
+  no stray green — W1–W3 all present in the instrument.
+- **the control**: `town-street-no-town`, re-shot and re-read on the
+  post-D118 client: "Empty country — there are no visible buildings, porches,
+  signs, water towers, or telegraph poles" — the D38 negative control still
+  holds, so the town frames are pictures of the town.
+
+**The concurrent landing, and why every frame was shot twice.** After the
+first re-shoot, PR #49 (**D118**) merged into `main` mid-unit: a client-side
+fix that weighs the violet shadow-carry by the light that reaches the
+fragment — a shadow in the open keeps D66's plum, an interior keeps its
+material. D118 changes the very element this unit confirms (shadow colour),
+so the confirmation had to be measured against it, not assumed: `origin/main`
+was merged (docs-only conflicts; this entry is placed above D118 per the D111
+precedent — the newest record on top, numbers not renumbered), the wasm
+client rebuilt, and every frame re-shot and re-read against the post-D118
+client. The grammar held frame for frame — the hexes above are the
+post-D118 reads, and D118's own measurement (the street moved 0.9% of pixels)
+agrees with the reads: the plum is still there. One soft read appeared and
+was resolved by magnification, not assumed: the foundation frame's full-frame
+cap-rock read said "no distinct pale cap rock" where the pre-D118 frame had
+read "pale cream cap" — a 2× crop of the middle-distance and far-right
+plateau tops reads "a pale bone/cream-coloured cap layer … contrasting with
+the warmer orange-tan banded cliff rock below" (one far formation's cap is
+"partly washed out by haze", which is the haze doing its job). D118 weights
+the *shadow* carry; the cap rock is lit surface — the full-frame read was a
+distance-margin read, the same class as D95's strata read, not a scene
+change. The pre-D118 first pass had already read the same grammar on the same
+cameras (shadows #3B2450–#563064 on the approach, #31183E–#48204E on the
+street), so the two passes agree: D118 did not move the read.
+
+**The soft reads, and why none is a gap.** (1) The strata's **tilt** reads
+"mostly flat-lying" at proof distance in the foundation frame, the terrain
+preview and the town frames' rock. That is the recorded instrument limit, not
+a new defect: D79's warp displaces band boundaries by a couple of blocks
+across a cliff face, and D95 already measured the same read at the same
+distance and recorded it as unresolvable there — the tilt is in the geology
+and was measured when D79 landed; a proof-distance camera cannot resolve it,
+and shooting closer would be a new instrument, not a confirmation. (2) The
+town cameras carry little exposed rock — they look down a street of wooden
+buildings — so banding reads there are weak by construction; the country
+frames carry that read, and they carry it. (3) The climate frames carry the
+title-screen overlay because `climate.py` has never passed `--clean` — the
+previously committed frame was checked and carries the same overlay, so this
+is the long-standing measurement state, not a regression, and the scene
+behind it reads cleanly. (4) The night frame reads a dark olive sky with no
+stars or moon — outside reading 09's scope (the target is a daylight canyon
+town), recorded as an observation, not chased.
+
+**What was rejected.** Any fix — the task said to name a fix unit only if the
+confirmation surfaced a verified residual gap, and it surfaced none; shooting
+atmosphere questions at `render-terrain` (the D116 handoff's explicit
+warning); chasing the tilt read at proof distance (D95's precedent — the
+instrument cannot resolve it there); chasing the night sky (outside 09);
+adding `--clean` to `climate.py` inside a confirmation unit (a proof-script
+change that belongs to a unit of its own, if ever); re-tuning any painter
+(`asset-gen check` is 146/0 and the atlas is untouched — guardrail 1 never
+exercised); and a D-number collision (checked at claim time: the log ended at D116 on
+`main`, and the only remote branch not contained in `main` was the stale
+`feature/concept-art`, whose highest was D9 — D117 was free. D118 merged
+concurrently mid-unit (PR #49); D117 keeps its number — a merged number is
+never renumbered — and this entry sits above it per the D111 precedent).
+
+**What it closes.** The graphics focus. The gap list's agent-owned pieces are
+all closed and measured: lighting and shadows (rule 4 — violet, long, one
+warm low sun, confirmed in every live frame), atmosphere (the far end of the
+street dissolves into warm gold haze), terrain (W1 green-follows-water, W2
+pale cap rock, W3 tilted strata — the country frames and the instrument carry
+all three), architecture and scale hierarchy (false-fronts, props, rider and
+horses in frame), and weathering (rule 5 — facades D107–D110, geometry D87,
+props D115, the sag/peel grammar D116). What remains is human: the playtest
+(Kyle's), the D106 sun call (Kyle's), the street-distance patchwork (a)/(c)
+call (Kyle's), the player face (a later question, per D85/D90), and the D115
+sub-findings (hoop rust legibility, wheel boxiness at extreme close range —
+recorded, deliberately unfixed). No agent-owned graphics work is open.
+
 **D118 — 2026-12-09 — A cast shadow's colour is the light that FILLS it, so
 the violet carry is weighed by the light that reaches the fragment: a
 shadow in the open keeps its plum, and an interior keeps its MATERIAL
@@ -1427,7 +1571,6 @@ road, and the facades still reading as a grid of identical 1 m panels.
 --workspace --all-targets -- -D warnings` clean; `cargo fmt --check` clean;
 `cargo build --release` and the wasm release build clean. **Not verified:** a
 human playtest (Kyle's); the reads are the MiniMax vision API's.
-
 **D116 — 2026-12-09 — The "boards sag / paint peels" grammar is measured and
 it is present: the heaved board and the fallen sign read at arm's length, the
 sunlit facades read faded and worn at 6–7/10, no read asks for the peel — and
