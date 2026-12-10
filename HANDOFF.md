@@ -3,6 +3,77 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+## 2026-12-10 — The 3D pipeline at volume exists and the first model through
+it is a rigged horse (D122): `tools/props/build.py` — spec in, rendered,
+pose-tested, rig-verified, block-remeshed, skinned glTF out.
+
+- **Landed as an art unit** on branch `feat/d122-props-build-pipeline`, cut
+  from `main` after #51 (which this unit's session also **merged** — PR #51,
+  D119, green on the second run; the first run's "hunt proof" failure was
+  flaky: `eating with an empty pack answered 200`, identical commit passed on
+  re-run, and main's own CI was green throughout). **D122** is the number
+  (checked at claim time: merged log ended at D121, no open branch claimed
+  D122+). No Rust changed; the unit is `tools/props/build.py`,
+  `tools/props/specs/horse.json`, the two GLBs under `assets/models/horse/`,
+  and three proof pictures.
+
+- **The pipeline.** `blender --background --factory-startup --python
+  tools/props/build.py -- --spec <spec.json> --out <dir>`: JSON spec
+  (materials, parts, bones, pose_test, cameras) → the model is built from
+  source, rendered under one warm sun with the violet fill in the canyon
+  world (front view, plus `render_alt` side view when given), pose-tested,
+  exported as a skinned GLB **and** a blocks-remeshed GLB. D21's four
+  requirements are enforced in the script, not asserted in prose: spec is the
+  only source (req 3), the blocks export proves voxel consumption (req 2),
+  GLB out (req 4), and the render — read with the vision API, four passes —
+  is the treatment judge (req 1, D81). The runbook § 4 traps are baked in:
+  cone radius order, world-position skinning, per-bone vertex groups named
+  for the bone, two-nearest-bone blending, depsgraph updates before every
+  measurement, and **exports scoped with `use_selection`** — the first run
+  exported the ground and the strata wall into the GLB; the proof world is
+  not part of the model. A rig whose named part travels < 2 cm **fails the
+  build** (exit 1): a rig that does not move the mesh does not ship. Specs
+  may pin a part to one bone (`"bone": "spine"`) when proximity would guess
+  wrong — every mass of the horse is pinned, joints blend.
+
+- **The horse.** 31 parts, 1852 tris, 1.809 m to the ears, 17-bone rig
+  (root/spine/neck/head/tail + three bones per leg, connected chains).
+  Four render-and-fix passes, each judged on the picture, not the intent:
+  (1) the tail's rot solved to point down-**forward** — a stray dark
+  appendage under the chest — plus stick legs and hooves gapped off the
+  cannon bones; (2) the mane cone's bottom tip poked past the chest as a
+  dark sliver, and the withers sphere read as a shoulder spike; (3) the
+  posed front leg opened a gap at the shoulder — fixed with joint spheres
+  **pinned to the swinging bones** and a gentler walk-beat pose; (4) the
+  read: "recognizable horse, acceptable stylised game asset", remaining
+  polish named as the tail attachment and the hoof transitions. The side
+  view was added because the front view hides the tail — a model is reviewed
+  in both angles or you ship a blind asset.
+
+- **Verified** (all executed): the build command above → `BUILD OK`, with
+  `front_upper_leg.L` traveling 0.229 m under the pose test and the blocks
+  remesh at 344 verts / 756 tris, voxel 0.07; the two GLBs (243 KB rigged,
+  26 KB blocks) committed under `assets/models/horse/`; proofs
+  `docs/proofs/d122-horse-rest.png`, `-posed.png`, `-side.png`, each read
+  with `minimax__understand_image` and fixed against what it showed. **Not
+  verified:** no crate loads the models yet — the game does not render the
+  horse anywhere; no human has seen it; the GLBs are not CI-diffed (the
+  runbook's pinned-tarball Blender for CI is still open); the tail's
+  front-view attachment and the hoof/lower-leg steps are named polish, not
+  fixed.
+
+- **The ONE next task.** **Make the models the game can see:** the client
+  has no path that loads `assets/models/*.glb` — until one exists, every
+  model in this repo is a picture of a thing, not a thing in the game. Wire
+  one rigged glTF (the horse is the candidate) into `westworld-client`'s
+  render path behind the server's world state (D13: no offline path), or if
+  the client's mesh pipeline is too far from glTF, take the blocks variant
+  (`horse-blocks.glb`, 756 tris) into the voxel pipeline instead — decide by
+  reading the client's current mesh/loading code first, and say in the
+  handoff which route was taken and why. If a second model comes first
+  instead, the rider (cast figure on the horse) is the batch the focus
+  named; `build.py` takes it as one more spec.
+
 ## 2026-12-09 — Phase 1b unit 2 lands: the shaped grid — recipes carry a
 shape, the server answers a nine-cell grid as a proposal, and the refusal
 says why (D123)

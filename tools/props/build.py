@@ -1,0 +1,591 @@
+#!/usr/bin/env python3
+"""
+build.py — the general headless-Blender model pipeline: SPEC IN, RIGGED glTF OUT.
+
+`character-prototype.py` settled the character treatment (D76/D81: Kyle chose
+C — stylised low-poly — on B's rig) and recorded the traps the hard way. This
+script is the machinery that came out of it: **any** model — townsman, horse,
+rider, prop with real geometry — is described by a JSON spec and built from
+source, rendered, pose-tested, remeshed to blocks and exported as skinned
+glTF. The spec is the source of truth; the script is deterministic, so the
+same spec always produces the same bytes (D21 requirement 3).
+
+D21's four requirements, and where each is enforced:
+
+  1. not a voxelised minifig   — the spec author's job; the RENDER is the
+                                 judge (D81), and this script prints the
+                                 path to one so a human or a vision pass
+                                 looks at it, not at ratios.
+  2. consumable by the voxel
+     pipeline                  — every model is ALSO remeshed to blocks and
+                                 exported as <name>-blocks.glb, the same way
+                                 the prototype proved it.
+  3. reproducible from source  — no hand-placed vertices; every number lives
+                                 in the spec; the script holds no model data.
+  4. glTF in, glTF out         — output is GLB with the armature, plus the
+                                 blocks variant. The atlas stays the texture
+                                 source of the game; these exports carry the
+                                 game palette as materials.
+
+The runbook § 4 traps are baked in, not re-learned:
+
+  - cone radius1 is the BOTTOM, radius2 the TOP (thick at shoulder/hip).
+  - abutting parts z-fight: joints get spheres, segments overlap.
+  - matrix_world is stale until bpy.context.view_layer.update() — called
+    before every measurement.
+  - the glTF exporter needs numpy on PATH's python3 — probed by CI, not here.
+  - ONE vertex group per bone, named FOR the bone; skin by WORLD position;
+    BLEND the two nearest bones; a part may pin itself to one bone with
+    `"bone": "<name>"` when the author knows better than proximity.
+  - a rig that does not move the mesh FAILS the build (exit 1), it does not
+    pass with a warning.
+
+SPEC FORMAT (JSON)
+------------------
+{
+  "name": "horse",                    // output file stem
+  "materials": {"coat": [r,g,b], ...},// game-palette colours, 0..1
+  "bones": [                          // optional; omit for a static prop
+    {"name": "spine", "head": [x,y,z], "tail": [x,y,z],
+     "parent": "root"}                // parent optional; head==tail of
+                                      // parent auto-connects
+  ],
+  "parts": [                          // the geometry, in build order
+    {"name": "barrel", "prim": "cone",
+     "r1": 0.30, "r2": 0.36, "depth": 1.2,   // r1 bottom, r2 top
+     "loc": [0,0,1.0], "rot": [90,0,0],      // rot in degrees, XYZ euler
+     "scale": [1,1,1], "segments": 12,
+     "mat": "coat", "smooth": false,
+     "bone": "spine"}                 // bone pin (optional)
+    // prim: "cone" | "sphere" | "cube"
+    // sphere: "scale": [sx,sy,sz], "segments", "rings"
+    // cube:   "size": [sx,sy,sz]
+  ],
+  "pose_test": {                      // optional; required if bones exist
+    "bones": [{"bone": "front_upper.L", "axis": [1,0,0], "degrees": -35}],
+    "measure": "front_upper_leg_L"    // a PART name; its travel must exceed 2 cm
+  },
+  "voxel": 0.08,                      // blocks-remesh voxel size (default 0.06)
+  "render": {"cam_loc": [...], "cam_target": [...], "lens": 50}
+}
+
+OUTPUT (into --out)
+-------------------
+  <name>.png              rest render, one warm sun, violet fill, canyon sky
+  <name>-posed.png        the pose test, actually posed (only if pose_test)
+  <name>-rigged.glb       skinned GLB with the armature (only if bones)
+  <name>-blocks.glb       the same model remeshed to blocks — D21 req 2
+  <name>-summary.txt      every number printed, for the record
+
+Run it:
+  blender --background --factory-startup --python tools/props/build.py -- \
+      --spec tools/props/specs/horse.json --out /tmp/horse-out
+"""
+
+import json
+import math
+import os
+import sys
+from mathutils import Quaternion, Vector
+
+import bpy
+
+# ── the game's world, held constant so renders are comparable ─────────────
+ZENITH = (0x6f / 255, 0xa8 / 255, 0xa7 / 255)
+HORIZON = (0xfa / 255, 0xc2 / 255, 0x6b / 255)
+DESERT_SAND = (0xd9 / 255, 0xb4 / 255, 0x8a / 255)
+CANYON_RED = (0xb5 / 255, 0x50 / 255, 0x2b / 255)
+BAND_LIGHT = (0xcf / 255, 0x8a / 255, 0x58 / 255)
+BAND_DARK = (0x7d / 255, 0x3a / 255, 0x26 / 255)
+CAP_ROCK = (0xe6 / 255, 0xc0 / 255, 0x8a / 255)
+
+
+def argv_after_ddash():
+    argv = sys.argv
+    return argv[argv.index("--") + 1:] if "--" in argv else []
+
+
+def arg(name, default=None, required=False):
+    args = argv_after_ddash()
+    if name in args:
+        return args[args.index(name) + 1]
+    if required:
+        print(f"build.py: missing required argument {name}")
+        sys.exit(2)
+    return default
+
+
+def wipe():
+    bpy.ops.object.select_all(action="SELECT")
+    bpy.ops.object.delete(use_global=False)
+    for coll in (bpy.data.meshes, bpy.data.materials, bpy.data.armatures,
+                 bpy.data.lights, bpy.data.cameras):
+        for item in list(coll):
+            coll.remove(item)
+
+
+# ── primitives ─────────────────────────────────────────────────────────────
+def material(name, rgb, rough=0.92):
+    mat = bpy.data.materials.new(name)
+    mat.use_nodes = True
+    bsdf = mat.node_tree.nodes.get("Principled BSDF")
+    bsdf.inputs["Base Color"].default_value = (*rgb, 1.0)
+    bsdf.inputs["Roughness"].default_value = rough
+    if "Specular IOR Level" in bsdf.inputs:
+        bsdf.inputs["Specular IOR Level"].default_value = 0.18
+    return mat
+
+
+def _finish(obj, name, loc, rot, scale, mat, smooth):
+    obj.name = name
+    obj.location = loc
+    obj.rotation_euler = [math.radians(a) for a in rot]
+    obj.scale = scale
+    obj.data.materials.clear()
+    obj.data.materials.append(mat)
+    bpy.ops.object.select_all(action="DESELECT")
+    obj.select_set(True)
+    bpy.context.view_layer.objects.active = obj
+    if smooth:
+        bpy.ops.object.shade_smooth()
+    else:
+        bpy.ops.object.shade_flat()
+    return obj
+
+
+def make_part(p, mats):
+    """One spec part → one Blender object. All numbers come from the spec."""
+    name = p["name"]
+    loc = p.get("loc", [0, 0, 0])
+    rot = p.get("rot", [0, 0, 0])
+    mat = mats[p["mat"]]
+    smooth = p.get("smooth", False)  # faceted by default — the D76 read
+    prim = p["prim"]
+    if prim == "cone":
+        # radius1 is the BOTTOM, radius2 the TOP (trap: the sausage one).
+        bpy.ops.mesh.primitive_cone_add(
+            radius1=p["r1"], radius2=p["r2"], depth=p["depth"],
+            vertices=int(p.get("segments", 12)), location=loc)
+        obj = bpy.context.object
+        return _finish(obj, name, loc, rot, p.get("scale", [1, 1, 1]),
+                       mat, smooth)
+    if prim == "sphere":
+        bpy.ops.mesh.primitive_uv_sphere_add(
+            radius=1.0, segments=int(p.get("segments", 12)),
+            ring_count=int(p.get("rings", 7)), location=loc)
+        obj = bpy.context.object
+        return _finish(obj, name, loc, rot, p["scale"], mat, smooth)
+    if prim == "cube":
+        bpy.ops.mesh.primitive_cube_add(size=1.0, location=loc)
+        obj = bpy.context.object
+        return _finish(obj, name, loc, rot, p.get("size", [1, 1, 1]),
+                       mat, smooth)
+    raise SystemExit(f"build.py: part '{name}' has unknown prim '{prim}' "
+                     f"(cone | sphere | cube)")
+
+
+# ── the world ──────────────────────────────────────────────────────────────
+def build_world():
+    scene = bpy.context.scene
+    world = bpy.data.worlds.new("west")
+    scene.world = world
+    world.use_nodes = True
+    nt = world.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputWorld")
+    bg = nt.nodes.new("ShaderNodeBackground")
+    ramp = nt.nodes.new("ShaderNodeValToRGB")
+    sep = nt.nodes.new("ShaderNodeSeparateXYZ")
+    tex = nt.nodes.new("ShaderNodeTexCoord")
+    nt.links.new(tex.outputs["Generated"], sep.inputs["Vector"])
+    nt.links.new(sep.outputs["Z"], ramp.inputs["Fac"])
+    nt.links.new(ramp.outputs["Color"], bg.inputs["Color"])
+    nt.links.new(bg.outputs["Background"], out.inputs["Surface"])
+    ramp.color_ramp.elements[0].position = 0.0
+    ramp.color_ramp.elements[0].color = (*HORIZON, 1.0)
+    ramp.color_ramp.elements[1].position = 0.45
+    ramp.color_ramp.elements[1].color = (*ZENITH, 1.0)
+    bg.inputs["Strength"].default_value = 0.75
+
+    bpy.ops.mesh.primitive_plane_add(size=400.0, location=(0, 0, 0))
+    ground = bpy.context.object
+    ground.name = "ground"
+    ground.data.materials.append(material("desert_sand", DESERT_SAND))
+
+    # the mesa on the horizon: strata and a pale cap (W2/W3's rulebook)
+    bands = [(0.0, 2.6, CANYON_RED), (2.6, 3.9, BAND_LIGHT),
+             (3.9, 5.2, BAND_DARK), (5.2, 6.5, CANYON_RED),
+             (6.5, 7.8, BAND_LIGHT), (7.8, 9.1, BAND_DARK)]
+    for i, (z0, z1, col) in enumerate(bands):
+        bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.0, 140.0,
+                                                            (z0 + z1) / 2))
+        o = bpy.context.object
+        o.name = f"strata_{i}"
+        o.scale = (900.0, 70.0, z1 - z0)
+        o.data.materials.append(material(f"strata_{i}", col))
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.0, 140.0, 9.9))
+    o = bpy.context.object
+    o.name = "cap_rock"
+    o.scale = (900.0, 70.0, 1.6)
+    o.data.materials.append(material("cap_rock", CAP_ROCK))
+
+
+def add_lights():
+    scene = bpy.context.scene
+
+    def sun(name, energy, color, direction, shadows=True):
+        data = bpy.data.lights.new(name, type="SUN")
+        data.energy = energy
+        data.color = color
+        data.angle = math.radians(2.0)
+        obj = bpy.data.objects.new(name, data)
+        scene.collection.objects.link(obj)
+        obj.rotation_euler = Vector(direction).normalized().to_track_quat(
+            "-Z", "Y").to_euler()
+        if not shadows and hasattr(data, "use_shadow"):
+            data.use_shadow = False
+
+    sun("sun", 4.0, (1.0, 0.84, 0.62), (-0.84, -0.26, -0.22))
+    sun("shadow_fill", 1.15, (0.56, 0.53, 0.86), (0.72, 0.30, -0.42),
+        shadows=False)
+    sun("ground_bounce", 0.42, (0.88, 0.68, 0.46), (0.0, 0.0, 1.0),
+        shadows=False)
+
+
+def setup_render():
+    scene = bpy.context.scene
+    for engine in ("BLENDER_EEVEE_NEXT", "BLENDER_EEVEE", "CYCLES"):
+        try:
+            scene.render.engine = engine
+            break
+        except TypeError:
+            continue
+    scene.render.resolution_x = 1280
+    scene.render.resolution_y = 720
+    scene.render.film_transparent = False
+    scene.render.image_settings.file_format = "PNG"
+    try:
+        scene.eevee.taa_render_samples = 96
+    except Exception:
+        pass
+    # Standard, not AgX: the game is a flat-ish palette renderer.
+    try:
+        scene.view_settings.view_transform = "Standard"
+        scene.view_settings.look = "None"
+    except Exception:
+        pass
+
+
+def add_camera(spec_render, name="cam"):
+    cam_data = bpy.data.cameras.new(name)
+    cam_data.lens = float(spec_render.get("lens", 50.0))
+    cam = bpy.data.objects.new(name, cam_data)
+    bpy.context.scene.collection.objects.link(cam)
+    cam.location = spec_render.get("cam_loc", [2.0, -6.0, 1.3])
+    target = Vector(spec_render.get("cam_target", [0.0, 0.0, 1.0]))
+    cam.rotation_euler = (target - cam.location).to_track_quat(
+        "-Z", "Y").to_euler()
+    return cam
+
+
+# ── rig ────────────────────────────────────────────────────────────────────
+def closest_point_on_segment(p, a, b):
+    ab = b - a
+    denom = ab.dot(ab)
+    if denom < 1e-9:
+        return a
+    t = max(0.0, min(1.0, (p - a).dot(ab) / denom))
+    return a + ab * t
+
+
+def build_armature(bones):
+    """Bones from the spec, with parent/connect from the spec.
+
+    Parenting matters for export: an unparented chain exports as N floating
+    bones and glTF animators see no hierarchy. A bone whose head equals its
+    parent's tail auto-connects; otherwise it just parents.
+    """
+    arm_data = bpy.data.armatures.new("rig")
+    arm = bpy.data.objects.new("rig", arm_data)
+    bpy.context.scene.collection.objects.link(arm)
+    bpy.context.view_layer.objects.active = arm
+    bpy.ops.object.mode_set(mode="EDIT")
+    segs = []
+    by_name = {}
+    for b in bones:
+        eb = arm_data.edit_bones.new(b["name"])
+        eb.head = Vector(b["head"])
+        eb.tail = Vector(b["tail"])
+        eb.roll = 0.0
+        by_name[b["name"]] = (eb, Vector(b["head"]), Vector(b["tail"]))
+        segs.append((b["name"], Vector(b["head"]), Vector(b["tail"])))
+    for b in bones:
+        parent = b.get("parent")
+        if parent:
+            if parent not in by_name:
+                raise SystemExit(f"build.py: bone '{b['name']}' has unknown "
+                                 f"parent '{parent}'")
+            peb, _, ptail = by_name[parent]
+            eb = by_name[b["name"]][0]
+            eb.parent = peb
+            if (eb.head - ptail).length < 1e-6:
+                eb.use_connect = True
+    bpy.ops.object.mode_set(mode="OBJECT")
+    return arm, segs
+
+
+def skin(parts, arm, segs):
+    """Weight every part to the rig — pinned where the spec says, nearest-2
+    bones blended everywhere else (the prototype's recipe, trap for trap)."""
+    for obj in parts:
+        mw = obj.modifiers.new("Armature", "ARMATURE")
+        mw.object = arm
+        obj.parent = arm
+        me = obj.data
+        pin = obj.get("spec_bone")
+        if pin:
+            vg = obj.vertex_groups.new(name=pin)
+            vg.add(list(range(len(me.vertices))), 1.0, "REPLACE")
+            continue
+        groups = {}
+        for v in me.vertices:
+            p = obj.matrix_world @ v.co  # WORLD position — trap: raw v.co
+            ds = sorted(
+                ((p - closest_point_on_segment(p, h, t)).length, name)
+                for name, h, t in segs)
+            (d1, n1), (d2, n2) = ds[0], ds[1]
+            total = d1 + d2
+            if total <= 0.0:
+                continue
+            for name, w in ((n1, d2 / total), (n2, d1 / total)):
+                if w <= 0.0005:
+                    continue
+                if name not in groups:
+                    groups[name] = obj.vertex_groups.new(name=name)
+                groups[name].add([v.index], w, "REPLACE")
+
+
+def measure(parts, label):
+    bpy.context.view_layer.update()  # stale matrix_world — trap
+    zs, tris = [], 0
+    for o in parts:
+        if o.type != "MESH":
+            continue
+        for v in o.data.vertices:
+            zs.append((o.matrix_world @ v.co).z)
+        o.data.calc_loop_triangles()
+        tris += len(o.data.loop_triangles)
+    height = max(zs) - min(zs) if zs else 0.0
+    print(f"[{label}] height {height:.3f} m, {tris} tris, "
+          f"{len(parts)} parts")
+    return height, tris
+
+
+def pose_test(parts, arm, spec_pose, out_path, log):
+    """A rig that does not move the mesh is not a rig — it FAILS the build."""
+    bpy.ops.object.select_all(action="DESELECT")
+    bpy.context.view_layer.objects.active = arm
+    arm.select_set(True)
+    bpy.ops.object.mode_set(mode="POSE")
+
+    def deformed(ob):
+        dg = bpy.context.evaluated_depsgraph_get()
+        ev = ob.evaluated_get(dg)
+        me = ev.to_mesh()
+        pts = [ev.matrix_world @ v.co for v in me.vertices]
+        ev.to_mesh_clear()
+        return pts
+
+    part_by_name = {o.name: o for o in parts}
+    measure_name = spec_pose["measure"]
+    if measure_name not in part_by_name:
+        raise SystemExit(f"build.py: pose_test.measure '{measure_name}' is "
+                         f"not a part name — measure the part the pose moves")
+    bpy.context.view_layer.update()
+    rest = {o.name: deformed(o) for o in parts if o.type == "MESH"}
+
+    def swing(bone_name, world_axis, degrees):
+        bone = arm.data.bones[bone_name]
+        local = bone.matrix_local.to_3x3().inverted() @ Vector(world_axis)
+        pb = arm.pose.bones[bone_name]
+        pb.rotation_mode = "QUATERNION"
+        pb.rotation_quaternion = Quaternion(local.normalized(),
+                                            math.radians(degrees))
+
+    for b in spec_pose["bones"]:
+        swing(b["bone"], b["axis"], b["degrees"])
+    bpy.context.view_layer.update()
+    posed = {o.name: deformed(o) for o in parts if o.type == "MESH"}
+
+    travel = max(max((a - b).length for a, b in zip(rest[n], posed[n]))
+                 for n in rest)
+    travel_measured = max((a - b).length
+                          for a, b in zip(rest[measure_name],
+                                          posed[measure_name]))
+    msg = (f"  [{label_of(arm)}] '{measure_name}' travels "
+           f"{travel_measured:.3f} m, whole model {travel:.3f} m")
+    print(msg)
+    log.append(msg)
+    ok = travel_measured >= 0.02 and travel >= 0.02
+    if not ok:
+        msg = (f"  THE RIG DID NOT MOVE THE MESH — this is not a rig; "
+               f"build FAILS")
+        print(msg)
+        log.append(msg)
+    else:
+        msg = "  the rig moves the mesh"
+        print(msg)
+        log.append(msg)
+
+    bpy.context.scene.render.filepath = out_path
+    bpy.ops.render.render(write_still=True)
+    print(f"  wrote {out_path}")
+
+    for b in spec_pose["bones"]:
+        arm.pose.bones[b["bone"]].rotation_quaternion = \
+            Quaternion((1.0, 0.0, 0.0, 0.0))
+    bpy.context.view_layer.update()
+    bpy.ops.object.mode_set(mode="OBJECT")
+    if not ok:
+        raise SystemExit("build.py: rig failed the pose test")
+    return travel
+
+
+def label_of(arm):
+    return arm.name
+
+
+def select_only(objects):
+    """glTF exports carry the whole scene by default — and the proof world
+    (ground, strata, cap rock) is NOT part of the model. Select exactly the
+    model and export with use_selection."""
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in objects:
+        if o is not None:
+            o.select_set(True)
+    if objects:
+        bpy.context.view_layer.objects.active = objects[0]
+
+
+def blocks_remesh(parts, arm, voxel, out_path, log):
+    """D21 requirement 2, proven not asserted: the model is ALSO consumable
+    by the voxel pipeline — remeshed to blocks, exported as its own GLB."""
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in parts:
+        if o.type == "MESH":
+            o.select_set(True)
+    bpy.context.view_layer.objects.active = parts[0]
+    bpy.ops.object.join()
+    joined = bpy.context.object
+    joined.name = "model"
+    for mod in list(joined.modifiers):
+        if mod.type == "ARMATURE":
+            joined.modifiers.remove(mod)
+    if arm:
+        try:
+            bpy.data.objects.remove(arm, do_unlink=True)
+        except (ReferenceError, RuntimeError):
+            pass
+    select_only([joined])
+    mod = joined.modifiers.new("blocks", "REMESH")
+    mod.mode = "BLOCKS"
+    mod.voxel_size = voxel
+    mod.use_smooth_shade = False
+    bpy.ops.object.modifier_apply(modifier="blocks")
+    joined.data.calc_loop_triangles()
+    msg = (f"  remeshed to blocks      {len(joined.data.vertices)} verts, "
+           f"{len(joined.data.loop_triangles)} tris, voxel {voxel} m")
+    print(msg)
+    log.append(msg)
+    select_only([joined])
+    bpy.ops.export_scene.gltf(filepath=out_path, export_format="GLB",
+                              use_selection=True)
+    print(f"  wrote {out_path}")
+    return len(joined.data.vertices)
+
+
+# ── main ───────────────────────────────────────────────────────────────────
+def main():
+    spec_path = arg("--spec", required=True)
+    out = arg("--out", default=os.path.join(os.getcwd(), "props-out"))
+    os.makedirs(out, exist_ok=True)
+    with open(spec_path) as fh:
+        spec = json.load(fh)
+
+    name = spec["name"]
+    wipe()
+    setup_render()
+    build_world()
+    add_lights()
+    cam = add_camera(spec.get("render", {}))
+    bpy.context.scene.camera = cam
+    cam_alt = add_camera(spec["render_alt"], "cam_alt") \
+        if "render_alt" in spec else None
+
+    log = []
+
+    def say(msg):
+        print(msg)
+        log.append(msg)
+
+    mats = {k: material(k, tuple(v)) for k, v in spec["materials"].items()}
+    parts = []
+    for p in spec["parts"]:
+        obj = make_part(p, mats)
+        if "bone" in p:
+            obj["spec_bone"] = p["bone"]
+        parts.append(obj)
+
+    bones = spec.get("bones")
+    arm, segs = (None, [])
+    if bones:
+        unknown = {p["bone"] for p in spec["parts"] if "bone" in p} - \
+                  {b["name"] for b in bones}
+        if unknown:
+            raise SystemExit(f"build.py: parts pin unknown bones "
+                             f"{sorted(unknown)}")
+        arm, segs = build_armature(bones)
+        bpy.context.view_layer.update()  # skin reads matrix_world
+        skin(parts, arm, segs)
+
+    height, tris = measure(parts, name)
+    say(f"[{name}] height {height:.3f} m, {tris} tris, {len(parts)} parts, "
+        f"rigged: {bool(bones)}")
+
+    bpy.context.scene.render.filepath = os.path.join(out, f"{name}.png")
+    bpy.ops.render.render(write_still=True)
+    say(f"  wrote {bpy.context.scene.render.filepath}")
+
+    if cam_alt:
+        # a second angle is not decoration: the front view hides the tail,
+        # the side view hides the stance. A model is reviewed in both.
+        bpy.context.scene.camera = cam_alt
+        bpy.context.scene.render.filepath = os.path.join(out,
+                                                         f"{name}-side.png")
+        bpy.ops.render.render(write_still=True)
+        say(f"  wrote {bpy.context.scene.render.filepath}")
+        bpy.context.scene.camera = cam
+
+    if arm:
+        if "pose_test" not in spec:
+            raise SystemExit(f"build.py: model '{name}' has bones but no "
+                             f"pose_test — a rig is proven by movement or "
+                             f"it is not shipped")
+        pose_test(parts, arm, spec["pose_test"],
+                  os.path.join(out, f"{name}-posed.png"), log)
+        glb = os.path.join(out, f"{name}-rigged.glb")
+        select_only(parts + [arm])
+        bpy.ops.export_scene.gltf(filepath=glb, export_format="GLB",
+                                  use_selection=True)
+        say(f"  wrote {glb} (skinned, with the armature)")
+
+    blocks_remesh(parts, arm, float(spec.get("voxel", 0.06)),
+                  os.path.join(out, f"{name}-blocks.glb"), log)
+
+    with open(os.path.join(out, f"{name}-summary.txt"), "w") as fh:
+        fh.write("\n".join(log) + "\n")
+    print("BUILD OK")
+
+
+if __name__ == "__main__":
+    main()
