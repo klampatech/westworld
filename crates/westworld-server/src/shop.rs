@@ -198,9 +198,10 @@ impl Shop {
     }
 
     /// Put `n` of an item on the shelf for a sale. The store's warehouse
-    /// holds what it buys; the morning delivery only ever resets a
-    /// sellable row down to its base, so a sale is never lost — it waits
-    /// on the shelf until a buyer comes.
+    /// holds what it buys: a bought-back row's warehouse waits across the
+    /// morning delivery, and a sellable row's shelf is reset to the
+    /// store's standard stock each morning. The sale is paid for at the
+    /// counter — the shelf is the store's book, not the player's.
     pub fn add_stock(&mut self, item: ItemId, n: u32) {
         let held = self.stock_of(item);
         self.stock.insert(item, held + n);

@@ -1501,10 +1501,12 @@ and nothing in Tier A can be built before it. The machinery that ships:
   from `SplitMix64` forked on the day and the item (D19's generator) — a
   pure function of the day, so the market is deterministic, restart-safe and
   the same in every world. The file remembers the **stock**, not the prices:
-  the morning delivery resets a sellable row's shelf on a day turn, a day
-  that does not move forward (a restart's clock starting over) changes
-  nothing, and what the store buys back waits on its shelf until a buyer
-  comes.
+  the morning delivery resets a sellable row's shelf to the store's
+  standard stock on a day turn, a day that does not move forward (a
+  restart's clock starting over) changes nothing, and a bought-back row's
+  warehouse — tin, juniper log, the rows the store buys and does not sell —
+  waits across deliveries until a buyer comes. A sale is paid for at the
+  counter; the shelf is the store's book, not the player's.
 - **The trade is whole or it is nothing.** `GET /shop`, `POST /shop/buy`,
   `POST /shop/sell`: the reach is measured against where the *server* says
   the player is (D32), the price is the list's own, the stock is the
