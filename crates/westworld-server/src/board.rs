@@ -296,6 +296,37 @@ impl Board {
         self.postings.iter().map(Posting::json).collect()
     }
 
+    /// Land a posting that arrived by the wire (Phase 1c, unit 2): a new
+    /// posting, open, with the place it came from as its `place`. The wire
+    /// owns the words and the journey; the board owns the record — and the
+    /// caller writes both files down before it reports the landing (D35).
+    pub fn land(
+        &mut self,
+        kind: PostingKind,
+        title: &str,
+        body: &str,
+        owner: &str,
+        place: &str,
+        reward: &str,
+    ) -> Posting {
+        let p = Posting {
+            id: self.next_id,
+            kind,
+            title: title.to_string(),
+            body: body.to_string(),
+            owner: owner.to_string(),
+            place: place.to_string(),
+            deadline: None,
+            reward: reward.to_string(),
+            status: PostingStatus::Open,
+            taken_by: None,
+            taken_day: None,
+        };
+        self.postings.push(p.clone());
+        self.next_id += 1;
+        p
+    }
+
     /// How many postings are open, and how many taken — the banner's and
     /// the proof's numbers.
     pub fn counts(&self) -> (usize, usize) {

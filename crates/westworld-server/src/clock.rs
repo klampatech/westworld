@@ -66,6 +66,16 @@ impl Clock {
         self.day
     }
 
+    /// The clock as one number that only moves forward: absolute hours from
+    /// the first morning, `(day - 1) * 24 + hour`. The wire's journeys are
+    /// measured in it (Phase 1c, unit 2), because a deadline and an arrival
+    /// are both numbers that only move forward — and one formula in one
+    /// place, so a seed and a reading can never disagree about what time it
+    /// is.
+    pub fn abs_hours(&self) -> f32 {
+        (self.day.saturating_sub(1)) as f32 * 24.0 + self.hour
+    }
+
     /// How many real seconds a whole day takes.
     pub fn day_length(&self) -> f32 {
         self.day_length

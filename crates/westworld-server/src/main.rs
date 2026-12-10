@@ -62,6 +62,7 @@ mod horses;
 mod inventory;
 mod npc;
 mod session;
+mod wire;
 mod world_file;
 
 use std::collections::HashMap;
@@ -89,6 +90,7 @@ use clock::Clock;
 use horses::Horses;
 use npc::Npc;
 use session::{InputMessage, Published, Session, CONSUME_TIMEOUT};
+use wire::{Wire, WireFile};
 use world_file::WorldFile;
 
 /// The seed of the world this server serves. The world file records it too,
@@ -130,6 +132,13 @@ struct AppState {
     /// The board's file, when the world persists. `--no-world` takes it
     /// away, the way it takes the edit log.
     board_file: Mutex<Option<BoardFile>>,
+    /// The wire (Phase 1c, unit 2): server-owned traffic between the town
+    /// and the railhead. A message lands on the board when the server's
+    /// clock says its time has come; the client decides nothing (D30).
+    wire: Mutex<Wire>,
+    /// The wire's file, when the world persists. `--no-world` takes it
+    /// away, the way it takes the board's.
+    wire_file: Mutex<Option<WireFile>>,
     /// The herd: the first animals to hunt, owned by the server (D30).
     /// A country feature — `--no-town` takes them with the town, the way
     /// every proof that counts entity triangles exactly stays exact.
@@ -330,6 +339,49 @@ async fn main() {
         );
         (seeded, None)
     };
+    // The wire (Phase 1c, unit 2): server-owned traffic between the town
+    // and the railhead — the far end of the line that runs out of the
+    // town's west boardwalk. Messages land on the board when the clock says
+    // their time has come; `--no-town` takes the wire with the town, and
+    // `--no-world` keeps it in memory, the way it keeps the board's.
+    let (wire, wire_file) = if !town {
+        println!("  wire         none (--no-town): the negative control");
+        (Wire::default(), None)
+    } else if persist {
+        let path = root.join(".world/wire.json");
+        match WireFile::open(&path, WORLD_SEED) {
+            Ok((file, Some(loaded))) => {
+                let mut w = Wire::default();
+                w.restore(loaded);
+                println!(
+                    "  wire         {} ({} messages, {} in flight)",
+                    path.display(),
+                    w.messages().len(),
+                    w.in_flight()
+                );
+                (w, Some(file))
+            }
+            Ok((file, None)) => {
+                let seeded = Wire::seeded(clock.abs_hours());
+                file.save(&seeded)
+                    .expect("the wire is written down before it is reported");
+                println!(
+                    "  wire         {} (seeded, {} messages in flight, landing in {} h)",
+                    path.display(),
+                    seeded.in_flight(),
+                    wire::WIRE_TRAVEL_HOURS
+                );
+                (seeded, Some(file))
+            }
+            Err(e) => panic!("the wire file cannot be opened: {e}"),
+        }
+    } else {
+        let seeded = Wire::seeded(clock.abs_hours());
+        println!(
+            "  wire         seeded in memory (--no-world): traffic will not survive a restart"
+        );
+        (seeded, None)
+    };
     // He is told where the horses are, so his first route is planned round
     // them exactly as every later one is.
     let horse_positions: Vec<[f32; 3]> = horses.all().iter().map(|h| h.position).collect();
@@ -351,6 +403,8 @@ async fn main() {
         npc: Mutex::new(npc),
         board: Mutex::new(board),
         board_file: Mutex::new(board_file),
+        wire: Mutex::new(wire),
+        wire_file: Mutex::new(wire_file),
         herd: Mutex::new(herd),
         models: root.join("assets/models"),
         sounds: root.join("assets/sounds"),
@@ -1719,12 +1773,40 @@ async fn board_read(State(state): State<Arc<AppState>>, Query(q): Query<BoardQue
             None => return refuse("a client that never joined cannot read the board"),
         }
     };
-    let day = state
-        .clock
-        .lock()
-        .expect("the clock lock is not poisoned")
-        .day();
+    let (day, now_abs) = {
+        let clock = state.clock.lock().expect("the clock lock is not poisoned");
+        (clock.day(), clock.abs_hours())
+    };
     let mut board = state.board.lock().expect("the board lock is not poisoned");
+    // The wire's own delivery: a message whose time has come lands on the
+    // board before anyone reads it — the board's reading, the way an
+    // expired posting expires on a read — and both files are written down
+    // before the answer is reported (D35's rule).
+    {
+        let mut wire = state.wire.lock().expect("the wire lock is not poisoned");
+        if wire.deliver(now_abs, &mut board) > 0 {
+            if let Some(file) = state
+                .wire_file
+                .lock()
+                .expect("the wire file lock is not poisoned")
+                .as_ref()
+            {
+                if let Err(e) = file.save(&wire) {
+                    return refuse(&format!("the wire could not be written down: {e}"));
+                }
+            }
+            if let Some(file) = state
+                .board_file
+                .lock()
+                .expect("the board file lock is not poisoned")
+                .as_ref()
+            {
+                if let Err(e) = file.save(&board) {
+                    return refuse(&format!("the board could not be written down: {e}"));
+                }
+            }
+        }
+    }
     // The board's own reading: a posting past its deadline is expired
     // before anyone reads it, so the page never offers a hand that cannot
     // take it.

@@ -3,6 +3,79 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+## 2026-12-10 — Phase 1c unit 2 lands: the wire (D134) — the telegraph
+→ carries a price and a rumour to the town's board, the files remember the
+→ landing, and the restart does not post it twice
+
+- **What landed.** Phase 1c's second unit, on `feat/phase-1c-wire` (cut from
+  `origin/main` at 82de029, the D132 merge): the wire. `wire.rs` — the
+  traffic (`Wire::take` / `Wire::deliver`), the journey's times
+  (`Clock::abs_hours()`, D129's number that only moves forward), the file
+  (`.world/wire.json`, seed-checked, version-checked, atomic) and four unit
+  tests. `Board::land` takes a message that arrived by the wire; the board
+  read is the delivery point — a message whose time has come lands before
+  anyone reads it, and **both files are written down before the answer is
+  reported** (D35's rule). The seed is a price that has moved and a rumour
+  that is travelling, both from "the railhead" — placeholder content pending
+  decision #4, Kyle's. `--no-town` takes the wire with the town; `--no-world`
+  keeps it in memory. **D133 was left open for the look track** per the
+  merged-log rule (checked `origin/main` and every branch at claim time);
+  this unit claims D134 and renumbers only if D133 is taken first.
+- **Verified, and what each command printed.** `cargo fmt --all` clean.
+  `cargo test --workspace`: **565 passed, 0 failed, 2 ignored** — including
+  the four wire tests (the seed travels; nothing lands early; a message lands
+  at its time and once; the file remembers and refuses a foreign world).
+  `cargo clippy --workspace --all-targets -- -D warnings` clean **and** the
+  same on `wasm32-unknown-unknown`. `cargo build --release` Finished.
+  `tools/build-wasm.sh` → `client_bg.wasm` **2,677,267 bytes** (client code
+  untouched — the wire is server-side; the board panel already draws the
+  cards). `cargo run -p asset-gen -- check`: **146 checks, 0 failures**.
+- **The proof.** `tools/proofs/wire.sh` (new — `wire.py` + `wire.sh`, both
+  mine) ran green on port **8420** with **0 failures**; port 8410 was refused
+  because another session's server holds it (the bind probe doing its job).
+  The numbers the report carries: the wire file seeded with **2** messages in
+  flight; the board read before the wire held **6** postings and **no**
+  railhead card; the world's clock advanced **11.47 → 17.03** while the
+  browser waited (a 600 s day, so the wire's six hours are two and a half
+  real minutes and the "before" picture is honest); the landing on **8**
+  postings with **2** carrying "the railhead" (the price "three bits", the
+  rumour "railway scrip"); **both files** holding the landing
+  (`delivered: 2`, board file 8); the page drawing **8** cards with the two
+  railhead cards at the end of the scrolled list; the **restart** holding 8
+  cards — the landing posted **zero** times twice; the no-town negative
+  control answering **400 "this country has no town board"** with the server
+  printing **"wire         none"**; the edit log **0 → 0** across the
+  captures; console clean (the 400s are the refusal, by design). The four
+  pictures (`docs/proofs/wire-0{0,1,2,3}-*.png`) were re-captured from this
+  tree at 12:44–12:46 and read with the vision MCP: the world shot (boardwalk,
+  telegraph poles, the board, horses, warm late light), the before (the
+  town's own cards, no railhead), the arrived (the two wire cards under the
+  town's), the persistent (the same board after the restart, no duplicates).
+- **Not verified.** A human has not run it — the reads are the vision API's;
+  the Phase 1c playtest acceptance ("a posting appears in one town, and the
+  player finds it there") is proved mechanically, and the human run is
+  Kyle's. The wire proof is **not wired into CI**, following the board's
+  precedent (`board.sh` is not wired either — wiring both is a two-line
+  change in `ci.yml` for a future session, and the wire proof costs ~5
+  minutes of CI because the journey is real time).
+- **One thing in this tree that is not mine.** `docs/ART-RUNBOOK.md` carries
+  an uncommitted change (the mmx `base_url` lines now say
+  `https://api.minimax.io`) that **contradicts its own surrounding text**
+  ("Never point mmx back at `api.minimax.io`" sits two lines below). It is
+  the art track's runbook, it is not the features track's to judge, and it
+  was left **untouched and uncommitted** — flagged for whoever owns it.
+- **The ONE next task: the feature track holds for Kyle.** Phase 1c is
+  complete (board D129 + wire D134); everything after it is Phase 2's
+  western layer, and its first content unit is gated on decisions that are
+  his: **#4** (what a posting says and offers — the seed is placeholder),
+  **#5** (how the wire's traffic is *seen* — the card's face does not yet
+  wear the place; the proof reads it from the hover title), **#8** (the
+  towns and their relations), plus **`WIRE_TRAVEL_HOURS = 6.0`** as a
+  proposal (six in-world hours = six real minutes at the default day length).
+  Ask him with these numbers; do not guess them. **Runner-up, if he wants a
+  unit before answering:** wire the board and wire proofs into CI (above),
+  or the look track's player-body question if he has an answer for it.
+
 ## 2026-12-10 — The facades stop reading as a stamped grid (D132): four plank
 → grammars, one per atlas variant — board widths, nail rhythms, board-end
 → seams and knots now differ between neighbouring blocks.
