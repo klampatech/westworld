@@ -187,6 +187,13 @@ pub struct Game {
     pub player_model: Option<Model>,
     /// The generated animal, fetched from the server (D18, D24).
     pub animal_model: Option<Model>,
+    /// The rigged GLB herd ox, fetched from the server (D130). When it is
+    /// here, the herd is drawn from it instead of from the box channel's
+    /// `animal_model` — one of the two, never both, the rule D124 set for the
+    /// horse and D128 for the townsman. Its root is the ground under the
+    /// chest, the same origin the box animal is drawn at, so the swap does
+    /// not move the herd.
+    pub gltf_animal: Option<GltfModel>,
     /// Every horse the server owns, as last published.
     pub entities: Vec<HorseEntity>,
     /// Every NPC the server owns, as last published.
@@ -223,6 +230,7 @@ impl Game {
             gltf_rider: None,
             townsman_model: None,
             gltf_townsman: None,
+            gltf_animal: None,
             player_model: None,
             animal_model: None,
             entities: Vec::new(),
@@ -254,6 +262,11 @@ impl Game {
     /// The rigged GLB townsman arrived from the server (D128).
     pub fn set_gltf_townsman(&mut self, townsman: GltfModel) {
         self.gltf_townsman = Some(townsman);
+    }
+
+    /// The rigged GLB herd ox arrived from the server (D130).
+    pub fn set_gltf_animal(&mut self, animal: GltfModel) {
+        self.gltf_animal = Some(animal);
     }
 
     /// The generated townsman arrived from the server.
@@ -487,7 +500,13 @@ impl Game {
         // The herd. An animal's gait is distance over stride (D47), exactly
         // as the horse's and the townsman's are, so a paused animal is not
         // marching on the spot.
-        if let Some(model) = &self.animal_model {
+        //
+        // D130: the rigged ox takes over when the server sent one, and the
+        // box animal is the fallback when it did not — one of the two, never
+        // both, the same rule D124 set for the horse and D128 for the
+        // townsman. Both channels are drawn at the same published position
+        // with the same pose, so the swap changes the body and not the herd.
+        if self.gltf_animal.is_some() || self.animal_model.is_some() {
             for animal in &self.animals {
                 let speed = (animal.velocity[0] * animal.velocity[0]
                     + animal.velocity[2] * animal.velocity[2])
@@ -498,13 +517,20 @@ impl Game {
                     gait: animal.distance / ANIMAL_STRIDE,
                     stride: (speed / WALK_SPEED).clamp(0.0, 1.0),
                 };
-                out.push(mesh_model(
-                    model,
-                    &pose,
-                    &self.atlas,
-                    &self.store,
-                    &self.sun,
-                ));
+                match &self.gltf_animal {
+                    Some(gltf) => out.push(gltf.mesh(&pose, &self.atlas, &self.store, &self.sun)),
+                    None => {
+                        if let Some(model) = &self.animal_model {
+                            out.push(mesh_model(
+                                model,
+                                &pose,
+                                &self.atlas,
+                                &self.store,
+                                &self.sun,
+                            ));
+                        }
+                    }
+                }
             }
         }
 
@@ -1124,6 +1150,59 @@ mod tests {
             1,
             "the townsman was drawn twice, or not at all, with both channels here"
         );
+    }
+
+    #[test]
+    fn the_herd_is_drawn_once_from_either_channel() {
+        // The box channel on its own: one ox.
+        let mut game = Game::new(manifest());
+        game.on_chunk(ground_chunk(0, 0, 40));
+        let animal: Model =
+            serde_json::from_str(include_str!("../../../assets/models/animal.json")).unwrap();
+        game.set_animal_model(animal);
+        game.set_animals(vec![animal_entity(0, [8.5, 41.0, 8.5])]);
+        assert_eq!(game.entity_meshes().len(), 1, "the box ox was not drawn");
+        // D130: the rigged ox takes over when the server sent one — still one
+        // ox, never both, the same rule D124 set for the horse and D128 for
+        // the townsman.
+        game.set_gltf_animal(
+            crate::gltf::GltfModel::parse(include_bytes!(
+                "../../../assets/models/animal/animal-rigged.glb"
+            ))
+            .expect("the committed herd ox GLB parses"),
+        );
+        assert_eq!(
+            game.entity_meshes().len(),
+            1,
+            "the ox was drawn twice, or not at all, with both channels here"
+        );
+    }
+
+    #[test]
+    fn every_animal_of_the_herd_is_drawn() {
+        // The server publishes eight, and the client draws eight: the herd is
+        // the point of the unit, not one ox at the origin.
+        let mut game = Game::new(manifest());
+        game.on_chunk(ground_chunk(0, 0, 40));
+        let animal: Model =
+            serde_json::from_str(include_str!("../../../assets/models/animal.json")).unwrap();
+        game.set_animal_model(animal);
+        game.set_animals(vec![
+            animal_entity(0, [8.5, 41.0, 8.5]),
+            animal_entity(1, [12.5, 41.0, 8.5]),
+            animal_entity(2, [16.5, 41.0, 12.5]),
+        ]);
+        assert_eq!(game.entity_meshes().len(), 3, "one mesh per ox");
+    }
+
+    fn animal_entity(id: u32, position: [f32; 3]) -> AnimalEntity {
+        AnimalEntity {
+            id,
+            position,
+            yaw: std::f32::consts::PI,
+            velocity: [0.0; 3],
+            distance: 0.0,
+        }
     }
 
     fn horse(id: u32, position: [f32; 3], rider: Option<&str>) -> HorseEntity {

@@ -279,6 +279,23 @@ async fn boot(canvas: HtmlCanvasElement, _canvas_id: &str) -> Result<(), JsValue
         Err(_) => None,
     };
 
+    // The rigged GLB herd ox (D130): the longhorn the 3D pipeline built,
+    // drawn on every body the server publishes at /animals. Optional the same
+    // way the horse, the rider and the townsman are — a server without it
+    // leaves the box animal — and a client that cannot parse it says so
+    // instead of drawing nothing.
+    let gltf_animal = match fetch_bytes("/models/animal/animal-rigged.glb").await {
+        Ok(bytes) => match crate::gltf::GltfModel::parse(&bytes) {
+            Ok(model) => Some(model),
+            Err(why) => {
+                return Err(JsValue::from_str(&format!(
+                    "the rigged herd ox is not a GLB this client reads: {why}"
+                )))
+            }
+        },
+        Err(_) => None,
+    };
+
     // The sounds. They are fetched and decoded before the first frame, so a
     // game that starts silently because a file 404'd says so instead.
     let audio = Audio::new()?;
@@ -328,6 +345,9 @@ async fn boot(canvas: HtmlCanvasElement, _canvas_id: &str) -> Result<(), JsValue
     }
     game.set_player_model(player_model);
     game.set_animal_model(animal_model);
+    if let Some(glb) = gltf_animal {
+        game.set_gltf_animal(glb);
+    }
     game.client = client.clone();
     game.teleport(spawn);
 

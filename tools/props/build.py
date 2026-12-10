@@ -138,6 +138,34 @@ def wipe():
 
 # ── primitives ─────────────────────────────────────────────────────────────
 def material(name, rgb, rough=0.92):
+    """A material with this exact name, or a hard failure.
+
+    The proof world (build_world) makes `desert_sand`, `strata_*` and
+    `cap_rock` before the spec's own materials are made. Blender's
+    `materials.new` does not refuse a duplicate name — it appends `.001` —
+    so a spec that asks for `cap_rock` (the herd ox's horns, D130) silently
+    got `cap_rock.001` in the GLB. The client maps an unknown material name
+    straight through and then skips it, so the horns would have exported and
+    drawn nowhere at all: a model that looks right in the render and is
+    missing a limb in game.
+
+    So a name that already exists is reused when it is the same colour — the
+    proof world's cap rock IS the atlas's cap_rock — and refused when it is
+    not, because two materials cannot share a name and mean different things.
+    """
+    existing = bpy.data.materials.get(name)
+    if existing is not None:
+        bsdf = existing.node_tree.nodes.get("Principled BSDF")
+        had = [c for c in bsdf.inputs["Base Color"].default_value[:3]]
+        # Compared at one part in a thousand: the spec writes 0.902 where the
+        # atlas writes 0xe6/255 = 0.901961, and those are the same colour.
+        if any(abs(a - b) > 1e-3 for a, b in zip(had, rgb)):
+            raise SystemExit(
+                f"build.py: material '{name}' already exists as "
+                f"{tuple(round(c, 4) for c in had)} but the spec asks for "
+                f"{tuple(round(c, 4) for c in rgb)} — rename it in the spec, "
+                f"or the export will carry a name the client cannot map")
+        return existing
     mat = bpy.data.materials.new(name)
     mat.use_nodes = True
     bsdf = mat.node_tree.nodes.get("Principled BSDF")
