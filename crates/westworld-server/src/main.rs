@@ -61,7 +61,9 @@ mod clock;
 mod horses;
 mod inventory;
 mod npc;
+mod player_file;
 mod session;
+mod shop;
 mod wire;
 mod world_file;
 
@@ -88,8 +90,11 @@ use board::{Board, BoardFile};
 use climate::Climate;
 use clock::Clock;
 use horses::Horses;
+use inventory::Inventory;
 use npc::Npc;
+use player_file::{PlayerBook, PlayerFile};
 use session::{InputMessage, Published, Session, CONSUME_TIMEOUT};
+use shop::{Shop, ShopFile};
 use wire::{Wire, WireFile};
 use world_file::WorldFile;
 
@@ -139,6 +144,21 @@ struct AppState {
     /// The wire's file, when the world persists. `--no-world` takes it
     /// away, the way it takes the board's.
     wire_file: Mutex<Option<WireFile>>,
+    /// The town's store (Phase 2, F1): server-owned prices and stock. A
+    /// client reads the list at the counter and asks to trade; it decides
+    /// nothing (D30/D32). `--no-town` takes the store with the town.
+    shop: Mutex<Shop>,
+    /// The store's file, when the world persists. `--no-world` and
+    /// `--no-town` take it away, the way they take the board's.
+    shop_file: Mutex<Option<ShopFile>>,
+    /// The player book (Phase 2, F1): purses and goods that outlive the
+    /// session that earned them. The server owns the book; a client is
+    /// known by the id its browser keeps, and the book says what that id
+    /// carries.
+    players: Mutex<PlayerBook>,
+    /// The player book's file, when the world persists. `--no-world` takes
+    /// it away, the way it takes the edit log's.
+    players_file: Mutex<Option<PlayerFile>>,
     /// The herd: the first animals to hunt, owned by the server (D30).
     /// A country feature — `--no-town` takes them with the town, the way
     /// every proof that counts entity triangles exactly stays exact.
@@ -185,6 +205,12 @@ struct EditsQuery {
 #[derive(Debug, Deserialize)]
 struct BoardQuery {
     #[serde(default)]
+    client: String,
+}
+
+/// The store read's query: which client is at the counter (Phase 2, F1).
+#[derive(Deserialize)]
+struct ShopQuery {
     client: String,
 }
 
@@ -382,6 +408,71 @@ async fn main() {
         );
         (seeded, None)
     };
+    // The store (Phase 2, F1): server-owned prices and stock, the counter
+    // at the general store's door. `--no-town` takes the store with the
+    // town — the same negative control the board and the wire use;
+    // `--no-world` keeps it in memory, the way it keeps theirs.
+    let (shop, shop_file) = if !town {
+        println!("  shop         none (--no-town): the negative control");
+        (Shop::default(), None)
+    } else if persist {
+        let path = root.join(".world/shop.json");
+        match ShopFile::open(&path, WORLD_SEED) {
+            Ok((file, Some(loaded))) => {
+                println!(
+                    "  shop         {} ({} rows, shelves delivered day {})",
+                    path.display(),
+                    loaded.rows().len(),
+                    loaded.restocked_day()
+                );
+                (loaded, Some(file))
+            }
+            Ok((file, None)) => {
+                let seeded = Shop::seeded();
+                file.save(&seeded)
+                    .expect("the store is written down before it is reported");
+                println!(
+                    "  shop         {} (seeded, {} rows)",
+                    path.display(),
+                    seeded.rows().len()
+                );
+                (seeded, Some(file))
+            }
+            Err(e) => panic!("the store file cannot be opened: {e}"),
+        }
+    } else {
+        let seeded = Shop::seeded();
+        println!("  shop         seeded in memory (--no-world): stock will not survive a restart");
+        (seeded, None)
+    };
+    // The player book (Phase 2, F1): purses and goods that outlive the
+    // session that earned them. The book belongs to the world, not to the
+    // town — a purse is a fact about a player, wherever they stand — so
+    // only `--no-world` takes it away.
+    let (player_book, players_file) = if persist {
+        let path = root.join(".world/players.json");
+        match PlayerFile::open(&path, WORLD_SEED) {
+            Ok((file, Some(book))) => {
+                println!(
+                    "  players      {} ({} purses on the book)",
+                    path.display(),
+                    book.len()
+                );
+                (book, Some(file))
+            }
+            Ok((file, None)) => {
+                println!(
+                    "  players      {} (empty — the first join mints a purse)",
+                    path.display()
+                );
+                (PlayerBook::new(), Some(file))
+            }
+            Err(e) => panic!("the player file cannot be opened: {e}"),
+        }
+    } else {
+        println!("  players      in memory (--no-world): purses will not survive a restart");
+        (PlayerBook::new(), None)
+    };
     // He is told where the horses are, so his first route is planned round
     // them exactly as every later one is.
     let horse_positions: Vec<[f32; 3]> = horses.all().iter().map(|h| h.position).collect();
@@ -405,6 +496,10 @@ async fn main() {
         board_file: Mutex::new(board_file),
         wire: Mutex::new(wire),
         wire_file: Mutex::new(wire_file),
+        shop: Mutex::new(shop),
+        shop_file: Mutex::new(shop_file),
+        players: Mutex::new(player_book),
+        players_file: Mutex::new(players_file),
         herd: Mutex::new(herd),
         models: root.join("assets/models"),
         sounds: root.join("assets/sounds"),
@@ -438,6 +533,9 @@ async fn main() {
         .route("/craft", post(craft))
         .route("/board", get(board_read))
         .route("/board/accept", post(board_accept))
+        .route("/shop", get(shop_read))
+        .route("/shop/buy", post(shop_buy))
+        .route("/shop/sell", post(shop_sell))
         .route("/input", post(input))
         .route("/players", get(players))
         .route("/entities", get(entities))
@@ -719,7 +817,66 @@ async fn chunk_bin(State(state): State<Arc<AppState>>, Query(q): Query<ChunkQuer
 /// every later request has to carry, so a client the server has never seen
 /// cannot change the world. A session is created for it: the server owns the
 /// player from the first tick (D30).
-async fn join(State(state): State<Arc<AppState>>) -> Response {
+///
+/// The join may carry a **player id** (Phase 2, F1): the token the browser
+/// keeps between visits. A known id is met with the pack the server's book
+/// says it carries — the purse and the goods survive the restart — and a new
+/// one is minted a starting purse, written down before the join is reported
+/// (D35's rule). The mint is the server's (D30): a client never writes the
+/// book, and no join ever mints a coin on the client's say-so. An empty or
+/// id-less join is the ephemeral case every proof before F1 used: a session
+/// with a pack that dies with it.
+async fn join(State(state): State<Arc<AppState>>, body: Bytes) -> Response {
+    // The player id, if the join carries one. A malformed body is the
+    // ephemeral join, not an error: every client before F1 posted `{}`, and
+    // a join that cannot be read is a join with no name on it.
+    let player: Option<String> = serde_json::from_slice::<serde_json::Value>(&body)
+        .ok()
+        .and_then(|v| {
+            v.get("player")
+                .and_then(|p| p.as_str())
+                .filter(|s| player_file::valid_player_id(s))
+                .map(String::from)
+        });
+    // The purse (Phase 2, F1): worked out **before** the session exists, so
+    // the book is the server's first word about who this player is. A known
+    // id carries its pack back; a new one is minted a starting purse and
+    // written down before the join answers.
+    let known_pack = if let Some(pid) = &player {
+        let known = {
+            let book = state
+                .players
+                .lock()
+                .expect("the players lock is not poisoned");
+            book.get(pid).cloned()
+        };
+        match known {
+            Some(pack) => Some(pack),
+            None => {
+                let mut pack = Inventory::new();
+                pack.add(westworld_core::COIN, shop::STARTING_PURSE)
+                    .expect("the starting purse fits the cap");
+                let mut book = state
+                    .players
+                    .lock()
+                    .expect("the players lock is not poisoned");
+                book.put(pid.clone(), pack.clone());
+                if let Some(file) = state
+                    .players_file
+                    .lock()
+                    .expect("the players file lock is not poisoned")
+                    .as_ref()
+                {
+                    if let Err(e) = file.save(&book) {
+                        return refuse(&format!("the purse could not be written down: {e}"));
+                    }
+                }
+                Some(pack)
+            }
+        }
+    } else {
+        None
+    };
     let id = new_client_id(&state);
     // `sessions` before `world`: the canonical lock order (see the ticker).
     let position = {
@@ -737,6 +894,13 @@ async fn join(State(state): State<Arc<AppState>>) -> Response {
         };
         let spawn = [spawn[0] as f32, spawn[1] as f32, spawn[2] as f32];
         let mut session = Session::new(&mut world, spawn, state.survival_scale);
+        // The player's name on the session, and the pack the book gave it.
+        if let Some(pid) = &player {
+            session.set_player(pid.clone());
+        }
+        if let Some(pack) = known_pack {
+            *session.inventory_mut() = pack;
+        }
         // The server owns the player, so the position it publishes is one the
         // client can start from: the body is allowed to land on the ground
         // before it is announced. A client told to start in mid-air would
@@ -908,6 +1072,14 @@ async fn entities(State(state): State<Arc<AppState>>) -> Response {
         let (bx, bz) = board_face();
         serde_json::json!({ "x": bx, "z": bz })
     });
+    // Where the store stands (Phase 2, F1), published the same way: the
+    // client tells the player where to walk, and the server still measures
+    // the reach against where *it* says the player is (D32). `--no-town`
+    // publishes no store, the negative control the board uses.
+    let shop = town.as_ref().map(|_| {
+        let (sx, sz) = shop_face();
+        serde_json::json!({ "x": sx, "z": sz, "name": westworld_world::town::SHOP_NAME })
+    });
     let horses = state
         .horses
         .lock()
@@ -973,6 +1145,7 @@ async fn entities(State(state): State<Arc<AppState>>) -> Response {
             "animals": animals,
             "town": town,
             "board": board,
+            "shop": shop,
             "clock": {
                 "hour": clock.hour(),
                 "label": clock.label(),
@@ -1218,6 +1391,13 @@ async fn eat(State(state): State<Arc<AppState>>, body: Bytes) -> Response {
         return refuse("there is no food to eat");
     }
     session.eat(def.id).expect("the meal was just checked");
+    // Write the pack down before the meal is reported (D35's rule, for the
+    // purse): a meal the server cannot remember is a meal it did not grant.
+    if let Some(pid) = session.player() {
+        if let Err(why) = write_player_pack(&state, pid, session.inventory()) {
+            return refuse(&why);
+        }
+    }
     let s = session.survival();
     (
         [(header::CONTENT_TYPE, "application/json")],
@@ -1296,6 +1476,14 @@ async fn hit(State(state): State<Arc<AppState>>, body: Bytes) -> Response {
     );
     let meat = crate::inventory::hunted_meat();
     let carried = session.inventory_mut().add(meat, 1);
+    // Write the pack down before the kill is reported (D35's rule, for the
+    // purse): the meat a hunt leaves is earned, and earned things are
+    // remembered across the restart.
+    if let Some(pid) = session.player() {
+        if let Err(why) = write_player_pack(&state, pid, session.inventory()) {
+            return refuse(&why);
+        }
+    }
     (
         [(header::CONTENT_TYPE, "application/json")],
         serde_json::json!({
@@ -1599,6 +1787,15 @@ async fn edit(State(state): State<Arc<AppState>>, body: Bytes) -> Response {
                 session.inventory_mut().add(item, 1);
             }
         }
+        // Write the pack down before the edit is reported (D35's rule, for
+        // the purse): what a break earns and a place spends is remembered.
+        if let Some(session) = sessions.get(&request.client) {
+            if let Some(pid) = session.player() {
+                if let Err(why) = write_player_pack(&state, pid, session.inventory()) {
+                    return refuse(&why);
+                }
+            }
+        }
     }
     let revision = {
         let mut edits = state.edits.lock().expect("the edits lock is not poisoned");
@@ -1659,8 +1856,10 @@ struct CraftRequest {
 /// would not fit. The shape has already been answered by the time this is
 /// called: the grid path matched it, the recipe path named it.
 fn run_recipe(state: &Arc<AppState>, client: &str, recipe: &westworld_core::RecipeDef) -> Response {
-    // `sessions` is the only lock this handler takes: the pack is a session
-    // fact, and the graph is static. No world lock, no inversion (D51).
+    // `sessions` is the only lock this handler takes on the world's side:
+    // the pack is a session fact, and the graph is static. No world lock, no
+    // inversion (D51). The player book is taken after the pack changes
+    // (Phase 2, F1), the canonical order holding (D35).
     let mut sessions = state
         .sessions
         .lock()
@@ -1705,6 +1904,14 @@ fn run_recipe(state: &Arc<AppState>, client: &str, recipe: &westworld_core::Reci
     }
     for (id, n) in &recipe.outputs {
         inv.add(*id, *n);
+    }
+    // Write the pack down before the craft is reported (D35's rule, for the
+    // purse): what the bench spends and makes is remembered.
+    let pid = session.player().map(String::from);
+    if let Some(pid) = &pid {
+        if let Err(why) = write_player_pack(state, pid, session.inventory()) {
+            return refuse(&why);
+        }
     }
     (
         [(header::CONTENT_TYPE, "application/json")],
@@ -1911,6 +2118,392 @@ fn distance_to_board(position: &[f32; 3], bx: f32, bz: f32) -> f32 {
     let dx = position[0] - bx;
     let dz = position[2] - bz;
     (dx * dx + dz * dz).sqrt()
+}
+
+/// Where the store stands (Phase 2, F1): the general store's door — the
+/// counter, published so the client can tell the player where to walk. The
+/// server still decides whether they may trade (D32).
+fn shop_face() -> (f32, f32) {
+    (
+        westworld_world::town::SHOP_FACE[0],
+        westworld_world::town::SHOP_FACE[1],
+    )
+}
+
+/// How far a position is from the store's counter, horizontally.
+fn distance_to_shop(position: &[f32; 3], sx: f32, sz: f32) -> f32 {
+    let dx = position[0] - sx;
+    let dz = position[2] - sz;
+    (dx * dx + dz * dz).sqrt()
+}
+
+/// Write a session's pack down in the player book before the answer is
+/// reported (D35's rule, for the purse): a trade the server cannot remember
+/// is not a trade it granted. The sessions lock is already held by the
+/// caller; the book and its file are taken after it, the canonical order.
+fn write_player_pack(state: &AppState, pid: &str, pack: &Inventory) -> Result<(), String> {
+    let mut book = state
+        .players
+        .lock()
+        .expect("the players lock is not poisoned");
+    book.put(pid.to_string(), pack.clone());
+    if let Some(file) = state
+        .players_file
+        .lock()
+        .expect("the players file lock is not poisoned")
+        .as_ref()
+    {
+        file.save(&book)
+            .map_err(|e| format!("the purse could not be written down: {e}"))?;
+    }
+    Ok(())
+}
+
+/// Read the store (Phase 2, F1): the price list at the counter, the purse,
+/// and the day. **The server decides** (D32's rule applied to the shop): it
+/// measures the reach against where *it* says the player is, the shelves are
+/// delivered on the read the way an expired posting expires on a read, and
+/// the money reported is the pack's own coin count — the client never
+/// computes a price or invents a purse.
+async fn shop_read(State(state): State<Arc<AppState>>, Query(q): Query<ShopQuery>) -> Response {
+    if !state.town {
+        return refuse("this country has no town store");
+    }
+    let position = {
+        let sessions = state
+            .sessions
+            .lock()
+            .expect("the sessions lock is not poisoned");
+        match sessions.get(&q.client) {
+            Some(session) => session.published(0.0).position,
+            None => return refuse("a client that never joined cannot read the store"),
+        }
+    };
+    let (sx, sz) = shop_face();
+    let distance = distance_to_shop(&position, sx, sz);
+    if distance > shop::SHOP_REACH {
+        return refuse(&format!(
+            "the store is {distance:.0} blocks away — walk to it"
+        ));
+    }
+    let day = {
+        let clock = state.clock.lock().expect("the clock lock is not poisoned");
+        clock.day()
+    };
+    let mut shop = state.shop.lock().expect("the shop lock is not poisoned");
+    // The morning delivery: the read is the delivery point, the way the
+    // board's read expires postings — and the file is written down before
+    // the answer is reported (D35's rule).
+    if shop.restock(day) {
+        if let Some(file) = state
+            .shop_file
+            .lock()
+            .expect("the shop file lock is not poisoned")
+            .as_ref()
+        {
+            if let Err(e) = file.save(&shop) {
+                return refuse(&format!("the store could not be written down: {e}"));
+            }
+        }
+    }
+    let purse = {
+        let sessions = state
+            .sessions
+            .lock()
+            .expect("the sessions lock is not poisoned");
+        sessions
+            .get(&q.client)
+            .map(|s| s.inventory().count(westworld_core::COIN))
+            .unwrap_or(0)
+    };
+    let rows = shop.published(day);
+    (
+        [(header::CONTENT_TYPE, "application/json")],
+        serde_json::json!({
+            "shop": {
+                "name": westworld_world::town::SHOP_NAME,
+                "x": sx,
+                "z": sz,
+            },
+            "day": day,
+            "purse": purse,
+            "rows": rows,
+        })
+        .to_string(),
+    )
+        .into_response()
+}
+
+/// Buy from the store (Phase 2, F1). **The server decides** (D30/D32): the
+/// reach is measured against where it says the player is, the price is the
+/// list's own, the stock is the store's own, and the money moves in the
+/// server's pack — coins out, goods in — with both books written down
+/// before the answer is reported (D35's rule). A trade that cannot be
+/// completed is refused whole: nothing is half-traded, and a file that
+/// cannot be written rolls the trade back.
+async fn shop_buy(State(state): State<Arc<AppState>>, body: Bytes) -> Response {
+    #[derive(Deserialize)]
+    struct BuyRequest {
+        client: String,
+        item: u16,
+        /// How many. Omitted means one; the trade is always whole.
+        #[serde(default)]
+        n: Option<u32>,
+    }
+    let request: BuyRequest = match serde_json::from_slice(&body) {
+        Ok(r) => r,
+        Err(e) => return refuse(&format!("the trade is not JSON: {e}")),
+    };
+    if !touch_client(&state, &request.client) {
+        return refuse("a client that never joined cannot trade");
+    }
+    if !state.town {
+        return refuse("this country has no town store");
+    }
+    let n = request.n.unwrap_or(1);
+    if n == 0 {
+        return refuse("a trade of nothing is not a trade");
+    }
+    let name = westworld_core::item_def(request.item)
+        .map(|d| d.name.clone())
+        .unwrap_or_else(|| format!("item {}", request.item));
+    // `sessions` first: the reach is measured against where the server says
+    // the player is (D32), and the pack is the session's own.
+    let mut sessions = state
+        .sessions
+        .lock()
+        .expect("the sessions lock is not poisoned");
+    let Some(session) = sessions.get_mut(&request.client) else {
+        return refuse("this client has no player");
+    };
+    let position = session.published(0.0).position;
+    let (sx, sz) = shop_face();
+    let distance = distance_to_shop(&position, sx, sz);
+    if distance > shop::SHOP_REACH {
+        return refuse(&format!(
+            "the store is {distance:.0} blocks away — walk to it"
+        ));
+    }
+    let day = {
+        let clock = state.clock.lock().expect("the clock lock is not poisoned");
+        clock.day()
+    };
+    let mut shop = state.shop.lock().expect("the shop lock is not poisoned");
+    if shop.restock(day) {
+        if let Some(file) = state
+            .shop_file
+            .lock()
+            .expect("the shop file lock is not poisoned")
+            .as_ref()
+        {
+            if let Err(e) = file.save(&shop) {
+                return refuse(&format!("the store could not be written down: {e}"));
+            }
+        }
+    }
+    // Every check before every change: the price is the list's, the stock
+    // is the store's, the purse is the pack's, and the pack must hold the
+    // goods.
+    let Some(price) = shop.sell_price(day, request.item) else {
+        return refuse(&format!("the store does not sell {name}"));
+    };
+    if shop.stock_of(request.item) < n {
+        return refuse(&format!(
+            "the store holds only {} of that",
+            shop.stock_of(request.item)
+        ));
+    }
+    let cost = match price.checked_mul(n) {
+        Some(c) => c,
+        None => return refuse("that trade is beyond any purse"),
+    };
+    // The player's name, taken before the pack is borrowed: the book is
+    // written through the same borrow the trade runs on.
+    let pid = session.player().map(String::from);
+    let inv = session.inventory_mut();
+    if inv.count(westworld_core::COIN) < cost {
+        return refuse(&format!(
+            "you cannot afford that — it costs {cost} and your purse holds {}",
+            inv.count(westworld_core::COIN)
+        ));
+    }
+    if inv.add(request.item, n).is_none() {
+        return refuse("your pack cannot hold that many");
+    }
+    // The trade: coins out of the pack, goods in, stock off the shelf —
+    // then both books written down before the answer (D35). A file that
+    // cannot be written rolls the trade back whole: the refusal is real,
+    // and the pack and the shelf keep what they held.
+    inv.take_n(westworld_core::COIN, cost)
+        .expect("the purse was just counted");
+    shop.take_stock(request.item, n);
+    let mut rolled_back = false;
+    if let Some(file) = state
+        .shop_file
+        .lock()
+        .expect("the shop file lock is not poisoned")
+        .as_ref()
+    {
+        if let Err(e) = file.save(&shop) {
+            shop.add_stock(request.item, n);
+            rolled_back = true;
+            eprintln!("the store could not be written down: {e}");
+        }
+    }
+    if let Some(pid) = &pid {
+        if let Err(why) = write_player_pack(&state, pid, inv) {
+            if !rolled_back {
+                shop.add_stock(request.item, n);
+            }
+            inv.take_n(request.item, n).expect("the rollback fits");
+            inv.add(westworld_core::COIN, cost)
+                .expect("the rollback fits");
+            return refuse(&why);
+        }
+    }
+    let purse = inv.count(westworld_core::COIN);
+    let rows = shop.published(day);
+    (
+        [(header::CONTENT_TYPE, "application/json")],
+        serde_json::json!({
+            "ok": true,
+            "bought": { "item": request.item, "name": name, "count": n, "cost": cost },
+            "purse": purse,
+            "rows": rows,
+        })
+        .to_string(),
+    )
+        .into_response()
+}
+
+/// Sell to the store (Phase 2, F1). **The server decides** (D30/D32): the
+/// reach, the price and the refusal are the store's own, the goods move out
+/// of the server's pack and the coins into it, and both books are written
+/// down before the answer is reported (D35's rule). The store buys what a
+/// body brings in — meat from the hunt, wood, ore — and the purse can never
+/// be filled past its cap by a sale.
+async fn shop_sell(State(state): State<Arc<AppState>>, body: Bytes) -> Response {
+    #[derive(Deserialize)]
+    struct SellRequest {
+        client: String,
+        item: u16,
+        /// How many. Omitted means one; the sale is always whole.
+        #[serde(default)]
+        n: Option<u32>,
+    }
+    let request: SellRequest = match serde_json::from_slice(&body) {
+        Ok(r) => r,
+        Err(e) => return refuse(&format!("the sale is not JSON: {e}")),
+    };
+    if !touch_client(&state, &request.client) {
+        return refuse("a client that never joined cannot trade");
+    }
+    if !state.town {
+        return refuse("this country has no town store");
+    }
+    let n = request.n.unwrap_or(1);
+    if n == 0 {
+        return refuse("a sale of nothing is not a sale");
+    }
+    let name = westworld_core::item_def(request.item)
+        .map(|d| d.name.clone())
+        .unwrap_or_else(|| format!("item {}", request.item));
+    let mut sessions = state
+        .sessions
+        .lock()
+        .expect("the sessions lock is not poisoned");
+    let Some(session) = sessions.get_mut(&request.client) else {
+        return refuse("this client has no player");
+    };
+    let position = session.published(0.0).position;
+    let (sx, sz) = shop_face();
+    let distance = distance_to_shop(&position, sx, sz);
+    if distance > shop::SHOP_REACH {
+        return refuse(&format!(
+            "the store is {distance:.0} blocks away — walk to it"
+        ));
+    }
+    let day = {
+        let clock = state.clock.lock().expect("the clock lock is not poisoned");
+        clock.day()
+    };
+    let mut shop = state.shop.lock().expect("the shop lock is not poisoned");
+    if shop.restock(day) {
+        if let Some(file) = state
+            .shop_file
+            .lock()
+            .expect("the shop file lock is not poisoned")
+            .as_ref()
+        {
+            if let Err(e) = file.save(&shop) {
+                return refuse(&format!("the store could not be written down: {e}"));
+            }
+        }
+    }
+    let Some(price) = shop.buy_price(day, request.item) else {
+        return refuse(&format!("the store does not buy {name}"));
+    };
+    // The player's name, taken before the pack is borrowed: the book is
+    // written through the same borrow the sale runs on.
+    let pid = session.player().map(String::from);
+    let inv = session.inventory_mut();
+    if inv.count(request.item) < n {
+        return refuse(&format!("you do not carry {n} {name} to sell"));
+    }
+    let gain = match price.checked_mul(n) {
+        Some(g) => g,
+        None => return refuse("that sale is beyond any purse"),
+    };
+    if inv.count(westworld_core::COIN) + gain > inventory::STACK_CAP {
+        return refuse("your purse cannot hold that much coin");
+    }
+    // The sale: goods out, coins in, stock onto the shelf — then both books
+    // written down before the answer (D35). A file that cannot be written
+    // rolls the sale back whole.
+    inv.take_n(request.item, n)
+        .expect("the goods were just counted");
+    inv.add(westworld_core::COIN, gain)
+        .expect("the purse was just measured");
+    shop.add_stock(request.item, n);
+    if let Some(pid) = &pid {
+        if let Err(why) = write_player_pack(&state, pid, inv) {
+            eprintln!("the purse could not be written down: {why}");
+            inv.add(request.item, n).expect("the rollback fits");
+            inv.take_n(westworld_core::COIN, gain)
+                .expect("the rollback fits");
+            let _ = shop.take_stock(request.item, n);
+            return refuse(&why);
+        }
+    }
+    if let Some(file) = state
+        .shop_file
+        .lock()
+        .expect("the shop file lock is not poisoned")
+        .as_ref()
+    {
+        if let Err(e) = file.save(&shop) {
+            // The purse was written; the shelf was not. Roll the sale back
+            // whole, so the refusal is real and nothing is half-traded.
+            inv.add(request.item, n).expect("the rollback fits");
+            inv.take_n(westworld_core::COIN, gain)
+                .expect("the rollback fits");
+            let _ = shop.take_stock(request.item, n);
+            return refuse(&format!("the store could not be written down: {e}"));
+        }
+    }
+    let purse = inv.count(westworld_core::COIN);
+    let rows = shop.published(day);
+    (
+        [(header::CONTENT_TYPE, "application/json")],
+        serde_json::json!({
+            "ok": true,
+            "sold": { "item": request.item, "name": name, "count": n, "gain": gain },
+            "purse": purse,
+            "rows": rows,
+        })
+        .to_string(),
+    )
+        .into_response()
 }
 
 /// What has changed since a revision. The usual answer is an empty list.

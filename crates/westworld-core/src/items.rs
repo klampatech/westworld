@@ -88,6 +88,19 @@ fn item_table() -> Vec<ItemDef> {
         block: None,
         food: 0.0,
     });
+    // The coin (Phase 2, F1): the money every western system is denominated
+    // in — bounties, claims, horses, cattle, the saloon. It is an item like
+    // any other, carried in the pack as a count, and the registry is the
+    // place that says what it is: **not a block, never a drop, never food**.
+    // A block drop must never yield a coin or the economy inflates; the
+    // server owns the mint (a purse grows by the server's hand — a starting
+    // purse, a sale, a job's pay — and never by a client's).
+    out.push(ItemDef {
+        id: COIN,
+        name: "coin".to_string(),
+        block: None,
+        food: 0.0,
+    });
     out
 }
 
@@ -107,6 +120,11 @@ pub const STICK: ItemId = FIRST_FREE_ITEM + 1;
 /// `docs/WESTERN-LAYER.md` § 2.2 names. Not a block: the signature verb's
 /// tool, carried in the pack.
 pub const HAMMER: ItemId = FIRST_FREE_ITEM + 2;
+
+/// The coin: the money (Phase 2, F1). Not a block — it places nothing — and
+/// not food. The purse is a count of this item in the pack; the server owns
+/// the mint, and no block drop ever yields one.
+pub const COIN: ItemId = FIRST_FREE_ITEM + 3;
 
 /// The definition of one item id, if the registry has it.
 pub fn item_def(id: ItemId) -> Option<&'static ItemDef> {
@@ -201,9 +219,9 @@ mod tests {
         let back: Vec<ItemDef> = serde_json::from_str(&json).expect("parses");
         assert_eq!(back.len(), items().len());
         // The table's tail is the registry's own story: the food, then the
-        // bench's two goods (Phase 1b, unit 3).
-        let names: Vec<&str> = back.iter().rev().take(3).map(|i| i.name.as_str()).collect();
-        assert_eq!(names, vec!["hammer", "stick", "raw_meat"]);
+        // bench's two goods (Phase 1b, unit 3), then the coin (Phase 2, F1).
+        let names: Vec<&str> = back.iter().rev().take(4).map(|i| i.name.as_str()).collect();
+        assert_eq!(names, vec!["coin", "hammer", "stick", "raw_meat"]);
     }
 
     #[test]
@@ -218,5 +236,24 @@ mod tests {
         assert_eq!(hammer.name, "hammer");
         assert_eq!(hammer.block, None);
         assert!(!hammer.is_food());
+    }
+
+    #[test]
+    fn the_coin_is_money_and_not_a_thing_that_drops() {
+        // The coin (Phase 2, F1): registered, carried, never placed, never
+        // food — and **no block drop ever yields one**, or the economy
+        // inflates from the ground up.
+        let coin = item_def(COIN).expect("the registry holds a coin");
+        assert_eq!(coin.name, "coin");
+        assert_eq!(coin.block, None);
+        assert!(!coin.is_food());
+        for block in blocks() {
+            assert_ne!(
+                item_for_block(block.id),
+                Some(COIN),
+                "{} drops a coin — the economy inflates",
+                block.name
+            );
+        }
     }
 }

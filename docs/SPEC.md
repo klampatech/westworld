@@ -1496,6 +1496,116 @@ sign was shot from one side only (the west row's front — the only face the
 slices are rotated for); the software renderer was not shot (the WebGL2 path
 is the shipped one, and the tiles are renderer-agnostic pixels).
 
+**D135 — 2026-12-10 — Phase 2, F1 lands: money, prices, and a store. Money
+is a count of a `coin` in the pack — the server owns the mint, the purse is
+the pack's own coin count, and no block drop ever yields one, or the economy
+inflates from the ground up. The town's store is the general store's door:
+a price list the server owns, prices that move on a seeded daily drift, a
+shelf that survives the restart, and a purse that survives it too — both
+books written down before the trade is reported.**
+
+Claimed D135; **D136 left open for the look track** per the merged-log rule
+— checked at claim time against `origin/main` (D134 is the last merged
+number) and every remote branch: none claims D135+. If the look track takes
+D135 first on an open branch, this entry renumbers — the branch that
+renumbers is the one still open.
+
+The roadmap's F1 is the keystone: money is the noun every other western
+system is denominated in — bounties, claims, horses, cattle, the saloon —
+and nothing in Tier A can be built before it. The machinery that ships:
+
+- **Money is an item, and the pack is the only purse.** `coin` joins the
+  registry (`westworld_core::COIN`, a free id beside the stick and the
+  hammer): not a block, never a drop, never food — the registry's own test
+  holds that no block yields one. The purse is the pack's coin count; there
+  is no second currency field, because a second field is a second source of
+  truth that can drift from the first (D24's rule applied to money). The
+  mint is the server's: a purse grows by a starting purse, a sale, or — when
+  F2 lands — a job's pay, and never by a client's hand.
+- **The purse survives the restart, in the player's book.** `.world/
+  players.json` is the server's book of who carries what, keyed by the
+  token the browser keeps in localStorage (`westworld.player`, minted on
+  the first visit from the browser's own generator). The book lives by the
+  board's rules (D35): seed-checked, version-checked, atomic, and **written
+  down before the trade is reported** — every pack mutation (eat, hunt,
+  break or place, craft, trade, join) writes the pack into the book and the
+  book to disk before the answer. A browser that will not keep a token joins
+  ephemeral: a session with a pack that dies with it, exactly as every proof
+  before F1 joined. The token is a bearer in the same shape as the client
+  id — unguessable, and worth exactly what the game's lack of accounts makes
+  it worth; when F26's sessions arrive, the book is where the purse hangs
+  and the bearer changes from a browser's memory to a credential.
+- **The store is the general store's door.** `SHOP_FACE` is the door's own
+  plane — the street-facing surface of the front wall, in the middle of the
+  door — published with the town the way the board's face is, and held to
+  the building by a test so the counter can never drift from the shop it
+  names. `SHOP_REACH = 5.0` is a proposal, the board's reach's same shape of
+  number. The shop has a name and a sign in the world: the building wears
+  its sign board (the test holds it), the server publishes `General Store`,
+  and the panel wears the name. The painted letters on the sign are the art
+  track's half (the roadmap's hero overlay); the feature ships with the
+  board and the name.
+- **The price list is the server's, and it moves.** Eight rows ship — meat,
+  stick, plank, glass, hammer and lamp for sale; meat, stick, plank, glass,
+  juniper log and tin bought back — every number a **proposal** with the
+  question in this handoff, not withheld for it. Two shapes are not
+  proposals, and tests hold them: a row's buying price never exceeds its
+  selling price (no arbitrage loop — buy low, sell high back to the same
+  counter), and every id is in the registry. **Prices move on a seeded daily
+  drift**: each day, each item's prices move by a factor in `[0.7, 1.3]`
+  from `SplitMix64` forked on the day and the item (D19's generator) — a
+  pure function of the day, so the market is deterministic, restart-safe and
+  the same in every world. The file remembers the **stock**, not the prices:
+  the morning delivery resets a sellable row's shelf to the store's
+  standard stock on a day turn, a day that does not move forward (a
+  restart's clock starting over) changes nothing, and a bought-back row's
+  warehouse — tin, juniper log, the rows the store buys and does not sell —
+  waits across deliveries until a buyer comes. A sale is paid for at the
+  counter; the shelf is the store's book, not the player's.
+- **The trade is whole or it is nothing.** `GET /shop`, `POST /shop/buy`,
+  `POST /shop/sell`: the reach is measured against where the *server* says
+  the player is (D32), the price is the list's own, the stock is the
+  store's own, and the money moves in the server's pack — coins out, goods
+  in. Both books are written before the answer is reported, and a file that
+  cannot be written **rolls the trade back whole** — stricter than the
+  board's precedent, because a purse half-spent is a bug the player can see.
+- **The client draws the list and holds no money of its own.** `Panel::Shop`
+  joins the panel family (D121): `G` asks the server, the panel opens only
+  on the yes, the refusal — "the store is 34 blocks away — walk to it",
+  "you cannot afford that" — is the note's, not a silent failure. The panel
+  wears the store's name, the day, the purse and the rows; the buy and sell
+  buttons ask, and the answer carries the new purse and the new list. The
+  buttons' disabled state is the page's best guess from the last survival
+  poll; whether a trade goes through is always the server's answer. The
+  client computes no price and mints no coin (D24/D30).
+- **Dependencies:** `web-sys` grows the `Storage` and `Crypto` features —
+  the same 0.3.107, API bindings only, no new crate. The client reads and
+  keeps its token through them.
+- **Rejected: a separate currency field.** A purse field beside the pack is
+  a second source of truth for the same noun; the pack already is the
+  server-owned inventory (D30), and the coin is an item in it like any
+  other.
+- **Rejected: coins from block drops, or from anything the world gives.**
+  The economy inflates from the ground up; the registry's test holds the
+  line, and the mint is the server's alone.
+- **Rejected: client-side prices.** A price the client computes is a price
+  the client decides, and a client that decides prices decides the economy
+  (D30/D32 — the server owns the answer, sixth time over).
+- **Rejected: a store screen of its own.** The panel family is the delivery
+  mechanism D71 named; a screen that exists to be the store's screen is a
+  second chrome to maintain for one list.
+- **Rejected: accounts and credentials now.** F26's sessions are the phase
+  for identity; the bearer token is the shape this game's accountless state
+  can carry, and the book is built so the bearer can change without the
+  purse moving.
+- **What stays open — Kyle's:** the currency's name (the ship is `coin`;
+  the wire's seed already says "bits"), the store's name (the ship is
+  `General Store`, the building's own name), the starting purse (10 —
+  enough for a meal and change, not enough for a hammer), the price list's
+  numbers and the ±30% drift band, and `STACK_CAP = 64` as the purse's cap
+  — a bounty over 64 coins will need the cap raised, and that is F3's
+  number to move.
+
 **D134 — 2026-12-10 — Phase 1c unit 2 lands: the wire. The telegraph carries
 postings and state between the town and the railhead: a message is taken by
 the world with the times that own its journey, and it lands on the town's

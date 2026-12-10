@@ -127,6 +127,23 @@ pub const BOARD_FACE: [f32; 2] = [29.5, 21.0];
 /// Where a reader stands: east of the face, on the boardwalk's kerb side.
 pub const BOARD_STAND: [f32; 2] = [31.5, 21.0];
 
+/// The general store (Phase 2, F1): the town's store. Its counter is its
+/// door — the street-facing surface of the general store's front wall, in
+/// the middle of the door. This is the point the server publishes and
+/// measures a trader's reach against, so the client decides nothing about
+/// where the store stands (D24). The test below holds it to the building's
+/// own door, so the counter can never drift from the shop it names.
+pub const SHOP_FACE: [f32; 2] = [25.0, 38.5];
+/// Where a trader stands: on the forecourt's worn ground between the front
+/// line and the boardwalk, one and a half blocks out from the door — a
+/// step off the boardwalk, the way every doorstep is.
+pub const SHOP_STAND: [f32; 2] = [26.5, 38.5];
+/// The store's name: what the server publishes, what the panel wears, what
+/// the sign stands for. **Kyle's** — the currency's and the store's names
+/// are his (the roadmap's F1 says ship `coin` and `General Store` and ask);
+/// this is the shipped default, with the question in the handoff.
+pub const SHOP_NAME: &str = "General Store";
+
 /// Which side of the street a building stands on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Side {
@@ -3845,6 +3862,51 @@ mod tests {
         // And clear of the kerb's hitching rails, which stand at the road's
         // own edge (STREET_X0 and beyond).
         assert!(BOARD_STAND[0] < STREET_X0 as f32);
+    }
+
+    #[test]
+    fn the_store_counter_is_the_general_store_door() {
+        // The counter is the general store's own door plane — the
+        // street-facing surface of its front wall, in the middle of the
+        // door — so the store can never drift from the building it names.
+        // The stand is on the forecourt's worn ground (the pad's own
+        // hardpan between the front line and the boardwalk), clear of the
+        // road, and inside the town's z span.
+        let plan = town();
+        let store = plan
+            .buildings
+            .iter()
+            .find(|b| b.name == "general store")
+            .expect("the town has a general store");
+        assert_eq!(store.side, Side::West);
+        assert_eq!(SHOP_FACE[0], store.face_x(), "the face is the door's plane");
+        assert_eq!(
+            SHOP_FACE[1],
+            store.door_z as f32 + 0.5,
+            "the face is the door's middle"
+        );
+        assert_eq!(SHOP_STAND[0], store.face_x() + 1.5);
+        assert!(
+            SHOP_STAND[0] < STREET_X0 as f32,
+            "the stand is clear of the road"
+        );
+        assert!((WALK_Z0 as f32..=WALK_Z1 as f32).contains(&SHOP_STAND[1]));
+        // And the store wears a sign: the shop has a name and a sign in the
+        // world, not only a name in a table. Since D136 the store's sign is
+        // the painted hero overlay — the six `store_sign_*` slices in
+        // `plan.boxes`, held by `the_store_sign_is_painted_and_reads_in_order`
+        // — and a painted board is deliberately not on `plan.signs` (the
+        // weathering pass must not take it down). Before D136 it was a plain
+        // board in `plan.signs`. Either way, the store wears one.
+        let store_i = plan
+            .buildings
+            .iter()
+            .position(|b| b.name == "general store")
+            .expect("the general store is in the plan");
+        assert!(
+            plan.buildings[store_i].painted_sign || plan.signs.iter().any(|(bi, _)| *bi == store_i),
+            "the general store wears no sign"
+        );
     }
 
     #[test]

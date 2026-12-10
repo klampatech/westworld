@@ -96,6 +96,11 @@ pub struct Session {
     /// What this body carries. The server owns the pack (D30): the client
     /// asks and is told, and decides nothing.
     inventory: Inventory,
+    /// The player id this session answers to, when the join carried one
+    /// (Phase 2, F1): the token the browser keeps between visits, and the
+    /// key the server's book uses to remember the pack across restarts.
+    /// `None` is the ephemeral session — the pack dies with it.
+    player: Option<String>,
 }
 
 impl Session {
@@ -116,6 +121,7 @@ impl Session {
             survival_scale,
             weather_thirst: 1.0,
             inventory: Inventory::new(),
+            player: None,
         };
         session.refresh_ground(world);
         session.state = session.sim.state();
@@ -248,6 +254,19 @@ impl Session {
     /// the server decides (D30).
     pub fn inventory_mut(&mut self) -> &mut Inventory {
         &mut self.inventory
+    }
+
+    /// The player id this session answers to, if the join carried one
+    /// (Phase 2, F1). The book's key: `None` is the ephemeral session.
+    pub fn player(&self) -> Option<&str> {
+        self.player.as_deref()
+    }
+
+    /// Put the player's name on the session. The server decides the name is
+    /// the server's to keep: the id came from the join, and the book only
+    /// ever holds ids the server has seen (Phase 2, F1).
+    pub fn set_player(&mut self, id: String) {
+        self.player = Some(id);
     }
 
     /// Eat one of an item: the pack gives up one, the hunger bar takes the

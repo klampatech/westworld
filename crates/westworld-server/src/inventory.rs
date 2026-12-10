@@ -32,15 +32,17 @@ impl Inventory {
     }
 
     /// Put one of an item in the pack. Returns the count now held, or `None`
-    /// when the pack is already at the cap for that item — an item that will
-    /// not fit is refused, not silently dropped.
+    /// when the pack cannot hold all of them — an item that will not fit is
+    /// refused, not silently dropped, and the refusal leaves no empty slot
+    /// behind (Phase 2, F1: the shop buys and sells in stacks, and a stack
+    /// that does not fit is refused whole).
     pub fn add(&mut self, id: ItemId, n: u32) -> Option<u32> {
-        let count = self.counts.entry(id).or_insert(0);
-        if *count >= STACK_CAP {
+        let count = self.counts.get(&id).copied().unwrap_or(0);
+        if count + n > STACK_CAP {
             return None;
         }
-        *count += n;
-        Some(*count)
+        self.counts.insert(id, count + n);
+        Some(count + n)
     }
 
     /// Take one of an item out of the pack. Returns the count remaining, or
@@ -56,6 +58,34 @@ impl Inventory {
             self.counts.remove(&id);
         }
         Some(remaining)
+    }
+
+    /// Take `n` of an item out of the pack, all or nothing (Phase 2, F1):
+    /// the shop sells and buys in stacks, and a sale the pack cannot make
+    /// whole is refused, never part-made. Returns the count remaining.
+    pub fn take_n(&mut self, id: ItemId, n: u32) -> Option<u32> {
+        let count = *self.counts.get(&id)?;
+        if count < n {
+            return None;
+        }
+        let remaining = count - n;
+        if remaining == 0 {
+            self.counts.remove(&id);
+        } else {
+            self.counts.insert(id, remaining);
+        }
+        Some(remaining)
+    }
+
+    /// The pack as raw counts — the shape the player file remembers (Phase
+    /// 2, F1: the purse and the goods survive a server restart).
+    pub fn counts(&self) -> HashMap<ItemId, u32> {
+        self.counts.clone()
+    }
+
+    /// A pack from raw counts — the player file's way back in.
+    pub fn with_counts(counts: HashMap<ItemId, u32>) -> Self {
+        Self { counts }
     }
 
     /// How many of an item the pack holds.
@@ -128,6 +158,59 @@ mod tests {
         }
         assert_eq!(inv.count(RAW_MEAT), STACK_CAP);
         assert_eq!(inv.add(RAW_MEAT, 1), None, "the cap was breached");
+    }
+
+    #[test]
+    fn a_stack_that_does_not_fit_is_refused_whole() {
+        // Phase 2, F1: the shop trades in stacks. A stack that does not fit
+        // is refused whole — the pack keeps what it held, and no empty slot
+        // is left behind for a refused stack.
+        let mut inv = Inventory::new();
+        assert!(inv.add(RAW_MEAT, 60).is_some());
+        assert_eq!(inv.add(RAW_MEAT, 5), None, "60 + 5 breaches the cap");
+        assert_eq!(inv.count(RAW_MEAT), 60, "the refusal changed the pack");
+        assert!(inv.add(RAW_MEAT, 4).is_some());
+        assert_eq!(inv.count(RAW_MEAT), STACK_CAP);
+        // And a brand-new id that cannot fit leaves no slot at all.
+        let mut fresh = Inventory::new();
+        assert_eq!(fresh.add(block_id("plank"), STACK_CAP + 1), None);
+        assert!(fresh.published().is_empty(), "a refused stack left a slot");
+    }
+
+    #[test]
+    fn take_n_is_all_or_nothing() {
+        let mut inv = Inventory::new();
+        inv.add(block_id("plank"), 5);
+        assert_eq!(inv.take_n(block_id("plank"), 2), Some(3));
+        assert_eq!(inv.count(block_id("plank")), 3);
+        assert_eq!(
+            inv.take_n(block_id("plank"), 4),
+            None,
+            "took what was not held"
+        );
+        assert_eq!(
+            inv.count(block_id("plank")),
+            3,
+            "a refused take_n changed the pack"
+        );
+        assert_eq!(inv.take_n(block_id("plank"), 3), Some(0));
+        assert_eq!(inv.take_n(block_id("plank"), 1), None);
+        assert!(inv.published().is_empty());
+    }
+
+    #[test]
+    fn the_pack_round_trips_through_raw_counts() {
+        // Phase 2, F1: the player file remembers the pack as raw counts, and
+        // the pack comes back out of them whole — the purse and the goods
+        // survive the server's restart.
+        let mut inv = Inventory::new();
+        inv.add(RAW_MEAT, 7);
+        inv.add(block_id("plank"), 12);
+        inv.add(westworld_core::COIN, 10);
+        let back = Inventory::with_counts(inv.counts());
+        assert_eq!(back, inv);
+        assert_eq!(back.count(westworld_core::COIN), 10);
+        assert_eq!(back.count(RAW_MEAT), 7);
     }
 
     #[test]

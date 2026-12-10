@@ -114,6 +114,145 @@ where the build actually is.
   started (an earlier session's proof, never committed). Left for whoever
   owns it; this diff is only files this unit touched.
 
+## 2026-12-10 — Phase 2, F1 lands: money, prices, and a store (D135) —
+→ the purse the server owns, the price list that moves, and the money that
+→ changes hands because the server changed it.
+
+ROADMAP F1 COMPLETE
+
+- **What landed.** The roadmap's first Tier A feature, on
+  `feat/f1-money-store` (cut from `origin/main` at d87b6aa, the D134/wire
+  merge — PR #67 merged green this session, after merging origin/main's
+  D133 into the branch first). **Money is a count of a `coin` in the pack**
+  (`westworld_core::COIN`): not a block, never a drop, never food, and the
+  registry's own test holds that no block yields one. The purse is the
+  pack's coin count — no second currency field. The server owns the mint:
+  a starting purse of **10** on a new player's first join, sales, and (F2's
+  turn) job pay. **The purse and the goods survive the restart** in
+  `.world/players.json` — the server's book, keyed by the token the browser
+  keeps in localStorage (`westworld.player`, minted from the browser's own
+  generator on first visit; a browser that will not keep one joins
+  ephemeral, exactly as every proof before F1 joined). The book lives by
+  the board's rules (D35): seed-checked, version-checked, atomic, written
+  down **before** the trade is reported — every pack mutation (eat, hunt,
+  break/place, craft, trade, join) writes it. **The store is the general
+  store's door**: `SHOP_FACE` is the door's own plane, held to the building
+  by a test; the shop wears its sign board and publishes `General Store`.
+  **The price list is the server's and it moves**: eight rows (meat, stick,
+  plank, glass, hammer, lamp for sale; meat, stick, plank, glass, juniper
+  log, tin bought back — every number a proposal, the question below), a
+  row's buying price never exceeds its selling price (no arbitrage loop,
+  test-held), and each day the prices drift by a seeded factor in [0.7,
+  1.3] — `SplitMix64` forked on day and item, a pure function of the day,
+  so the market is deterministic and restart-safe. The file remembers the
+  **stock**; the morning delivery resets a sellable shelf on a day turn, and
+  a restart's clock starting over changes nothing. `GET /shop`,
+  `POST /shop/buy`, `POST /shop/sell`: the reach is measured against where
+  the *server* says the player is (D32), and a trade is whole or nothing —
+  a file that cannot be written **rolls the trade back** (stricter than the
+  board's precedent, on purpose). The client: `Panel::Shop`, `G` asks the
+  server, the panel opens only on the yes, the refusal is the note's; the
+  panel wears the name, the day, the purse and the rows; the client computes
+  no price and holds no money (D24/D30). `web-sys` grows `Storage` +
+  `Crypto` (same 0.3.107, bindings only). **D136 left open for the look
+  track** per the merged-log rule (checked `origin/main` and every remote
+  branch at claim time); this unit claims D135 and renumbers only if D135
+  is taken first.
+- **Verified, and what each command printed.** `cargo fmt --all` clean.
+  `cargo test --workspace`: **581 passed, 0 failed, 2 ignored** (566 before
+  this unit; +15: the coin's registry rules, the store's door test, three
+  inventory stack rules, six shop rules — the no-arbitrage shape, the drift
+  band, the prices moving, the shelves, the file, the published list — and
+  four player-book rules). `cargo clippy --workspace --all-targets -- -D
+  warnings` clean **and** the same on `wasm32-unknown-unknown`.
+  `cargo build --release` Finished. `tools/build-wasm.sh` →
+  `client_bg.wasm` **2,690,538 bytes**. `cargo run -p asset-gen -- check`:
+  **146 checks, 0 failures**.
+- **Re-verified after the merge.** origin/main moved under this unit (PR
+  #68, D136 — the store's painted sign — merged mid-turn); this branch
+  merged it back (D136 > D135 > D134 in the log, both handoff entries kept,
+  D136 on top). The combined tree: `cargo test --workspace` **585 passed, 0
+  failed** (D136's four sign tests included; this unit's store-door test
+  re-held against the painted sign — a painted board is deliberately not on
+  `plan.signs`, and the test now says so), clippy clean native and wasm32,
+  release builds Finished, `asset-gen check` **176 checks, 0 failures**
+  (D136's thirty sign checks included). The shop proof re-ran green on the
+  merged tree, and **the trap it caught is worth keeping**: the first
+  re-run served `target/wasm-release/`'s module from *before* the merge,
+  and D136's sign rendered as a blank panel — a merge that moves core code
+  moves the client too, so **run `tools/build-wasm.sh` after any merge**,
+  not just `cargo build --release` (which writes a different directory the
+  server never serves). With the fresh module (2,691,568 bytes) the
+  storefront picture shows the painted sign reading **GENERAL STORE**, and
+  all five pictures were re-shot from the final tree.
+- **The proof.** `tools/proofs/shop.py` + `shop.sh` (new — both mine) ran
+  green on port **8460** with **0 failures**; the bind probe refused nothing
+  (8460–8463 free). The numbers the report carries: the store file seeded
+  with **6** stocked rows; the panel at the counter reading **"General
+  Store — day 1"** and **"your purse: 10 coins"** with **8** rows; the buy
+  moving **10 → 6** at the list's own price of **4**, the shelf **24 → 23**,
+  the meat in the pack (**raw meat ×1, coin ×6** on the debug read); the
+  sell moving **6 → 8** at the store's **2**, the shelf back to **24**, the
+  meat out; every refusal by name — **"you cannot afford that — it costs 15
+  and your purse holds 8"**, **"a client that never joined cannot read the
+  store"**, **"the store is 99 blocks away — walk to it"** (the far body's
+  panel stayed closed), **"this country has no town store"** with the
+  no-town server printing **"shop none (--no-town)"**; the restart holding
+  **purse 8** and **shelf 24** through a page reload that rejoins on the
+  browser's own token; the drift server's day turning **1 → 2** with **5**
+  of 8 prices moved; the edit log **0 → 0** across the captures; the console
+  carrying only the two restart-gap connection refusals the time window
+  explains (the 400 convention's shape). The five pictures
+  (`docs/proofs/shop-{0-storefront,1-panel,2-after-buy,3-refusal-far,
+  4-after-restart}.png`) were read with the vision MCP: the storefront with
+  its door and sign board in warm light, the panel fully drawn (the first
+  capture of the restart had the title screen over it — the proof now
+  clicks Play after the reload, as a person would, and the re-shot picture
+  is clean), the purse at 6 with the meat in the pack, the far refusal on
+  the note, and the restart's panel at 8 coins with the meat row whole.
+- **Not verified.** A human has not run it — the reads are the vision API's;
+  the roadmap's F1 sentence ("walk to the store and buy something, and the
+  money leaves their purse") is proved mechanically and by picture, and the
+  human run is Kyle's. The shop proof is **not wired into CI**, following
+  the board's and wire's precedent (wiring all three is a three-line change
+  in `ci.yml` for a future session; the shop proof costs ~2 minutes of CI
+  because of the drift server's day turn). The sign board is **blank** —
+  the painted letters are the art track's half (the roadmap's hero
+  overlay); the feature ships with the board, the name, and the panel. The
+  purse cap is `STACK_CAP = 64`: a bounty over 64 coins will need it raised
+  (F3's number). Two players sharing one browser would share one purse —
+  the token is the browser's, not the person's; F26's sessions are where
+  that stops being true.
+- **One existing proof script touched, and why.** This unit's first CI run
+  failed on `tools/proofs/hunt.sh`: its meal stage asserted the pack was
+  *empty* after the meal — an assumption written in an economy where the
+  only thing in the pack was meat. D135 changed that legitimately (the
+  starting purse rides in the pack); the meat **was** eaten, the bar moved,
+  the refusal still came. The fix was the proof's, and surgical: the meal is
+  polled and asserted against **the meat**, not the pack's emptiness, and
+  the "empty pack" refusal becomes a "no food" refusal (the purse is not
+  food — still 400, now by name). `hunt.sh` runs green locally after the
+  fix. The ownership table puts existing proof scripts in the look track's
+  column; nobody was in that column (its branch was the store's signage),
+  and this unit owns PR #69 through to merge — so the fix is made and
+  reported here, per the rule.
+- **The ONE next task: F2 — jobs that pay** (the roadmap's next Tier A
+  feature). The board already refuses a taken posting (D129); F2 makes a
+  posting **mean**: the server tracks the posting's objective (kill N /
+  deliver N / reach a place), completing it **pays coins into the purse**
+  (the mint D135 built — `write_player_pack` is the seam), the posting
+  leaves the board when done, and the panel shows progress. Decision #4
+  (what a posting says and offers) ships with a default voice and a default
+  reward table, with the numbers in the handoff — do not block on it.
+  **Runner-up, if F2 is too big for one turn:** wire the board, wire and
+  shop proofs into CI (above), or the look track's props-pipeline unit.
+- **Decisions for Kyle, with the numbers behind them:** the currency's name
+  (the ship is `coin`; the wire's seed says "bits"), the store's name (the
+  ship is `General Store`), the starting purse (**10** — a meal and change,
+  not a hammer at 12–15), the price list (meat 4/2, stick 2/1, plank 3/1,
+  glass 2/1, hammer 12/—, lamp 6/—, juniper log —/2, tin —/3) and the ±30%
+  drift band, and the purse cap (**64** — F3's bounties will bump it).
+
 ## 2026-12-10 — Phase 1c unit 2 lands: the wire (D134) — the telegraph
 → carries a price and a rumour to the town's board, the files remember the
 → landing, and the restart does not post it twice
