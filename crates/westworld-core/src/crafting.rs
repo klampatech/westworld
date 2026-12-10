@@ -289,6 +289,54 @@ fn recipe_table() -> Vec<RecipeDef> {
             ],
             outputs: vec![(block_id("lamp"), 1)],
         },
+        // A plank split down the middle: the stick is the component every
+        // tool begins as (Phase 1b, unit 3). Two planks down the left
+        // column, and the bench answers with two sticks — one apiece, no
+        // free lunch, and a shape two cells wide so the grid earns its keep.
+        RecipeDef {
+            id: "split_stick".to_string(),
+            name: "make a stick".to_string(),
+            shape: vec![
+                ShapeCell {
+                    row: 0,
+                    col: 0,
+                    item: block_id("plank"),
+                },
+                ShapeCell {
+                    row: 1,
+                    col: 0,
+                    item: block_id("plank"),
+                },
+            ],
+            outputs: vec![(crate::items::STICK, 2)],
+        },
+        // The hammer: the joke `docs/WESTERN-LAYER.md` § 2.2 names, and the
+        // phase acceptance's own sentence — two planks across the top for the
+        // head, a stick down from the left for the handle, and the thing
+        // appears. The material is a proposal in this table (D125); the
+        // server still decides the swing (D30).
+        RecipeDef {
+            id: "make_hammer".to_string(),
+            name: "make a hammer".to_string(),
+            shape: vec![
+                ShapeCell {
+                    row: 0,
+                    col: 0,
+                    item: block_id("plank"),
+                },
+                ShapeCell {
+                    row: 0,
+                    col: 1,
+                    item: block_id("plank"),
+                },
+                ShapeCell {
+                    row: 1,
+                    col: 0,
+                    item: crate::items::STICK,
+                },
+            ],
+            outputs: vec![(crate::items::HAMMER, 1)],
+        },
     ]
 }
 
@@ -778,5 +826,63 @@ mod tests {
         assert_eq!(cell_name(0, 0), "top-left");
         assert_eq!(cell_name(1, 1), "center");
         assert_eq!(cell_name(2, 2), "bottom-right");
+    }
+
+    #[test]
+    fn the_phase_acceptance_sentence_is_craftable() {
+        // "A player lays two planks and a stick in the right cells, swings,
+        // and gets the thing" (docs/SPEC.md § 8, Phase 1b): the pack holds
+        // exactly that, the grid is the hammer's shape, and the graph answers
+        // with the hammer. The sentence is playable, not aspirational.
+        let plank = block_id("plank");
+        let stick = crate::items::STICK;
+        let hammer = recipe_by_id("make_hammer").expect("the table has a hammer");
+        let mut held: HashMap<ItemId, u32> = HashMap::new();
+        held.insert(plank, 2);
+        held.insert(stick, 1);
+        assert!(
+            hammer.satisfiable(|id| held.get(&id).copied().unwrap_or(0)),
+            "the acceptance sentence's pack does not feed the hammer"
+        );
+        let grid = grid_of(&[(0, 0, plank), (0, 1, plank), (1, 0, stick)]);
+        assert_eq!(
+            match_grid(&grid).map(|m| m.id.as_str()),
+            Some("make_hammer"),
+            "two planks and a stick in the right cells are not the hammer"
+        );
+        // One plank short is not the sentence, and the graph says so.
+        held.insert(plank, 1);
+        assert!(
+            !hammer.satisfiable(|id| held.get(&id).copied().unwrap_or(0)),
+            "the hammer ran one plank short"
+        );
+    }
+
+    #[test]
+    fn the_stick_recipe_is_two_planks_for_two_sticks() {
+        let split = recipe_by_id("split_stick").expect("the table has a split");
+        assert_eq!(split.inputs(), vec![(block_id("plank"), 2)]);
+        assert_eq!(split.outputs, vec![(crate::items::STICK, 2)]);
+        let grid = grid_of(&[(0, 0, block_id("plank")), (1, 0, block_id("plank"))]);
+        assert_eq!(
+            match_grid(&grid).map(|m| m.id.as_str()),
+            Some("split_stick")
+        );
+    }
+
+    #[test]
+    fn the_refusal_of_a_hammer_grid_names_the_missing_handle() {
+        // Two planks across the top and the stick at the top-right instead
+        // of the middle-left: the refusal says where the stick is and where
+        // the hammer wants it — the nearly-right case, named (UI-DESIGN
+        // § 4.2).
+        let plank = block_id("plank");
+        let stick = crate::items::STICK;
+        let grid = grid_of(&[(0, 0, plank), (0, 1, plank), (0, 2, stick)]);
+        let why = refusal(&grid);
+        assert!(why.contains("make a hammer"), "the refusal is: {why}");
+        assert!(why.contains("top-right"), "the refusal is: {why}");
+        assert!(why.contains("middle-left"), "the refusal is: {why}");
+        assert!(why.contains("stick"), "the refusal is: {why}");
     }
 }

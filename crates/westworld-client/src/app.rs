@@ -1479,6 +1479,11 @@ pub fn ui_spec() -> String {
         "body_lh": spec.body_lh,
         "heading_px": spec.heading_px,
         "cols": spec.cols(),
+        "bench_pan_ms": spec.bench_pan_ms,
+        "bench_pan_dx": spec.bench_pan_dx,
+        "bench_swing_ms": spec.bench_swing_ms,
+        "bench_impact_pct": spec.bench_impact_pct,
+        "bench_shake_px": spec.bench_shake_px,
     })
     .to_string()
 }

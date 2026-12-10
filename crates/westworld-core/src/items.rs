@@ -71,6 +71,23 @@ fn item_table() -> Vec<ItemDef> {
         block: None,
         food: RAW_MEAT_FOOD,
     });
+    // The bench's own goods (Phase 1b, unit 3): the stick is the component
+    // every tool begins as, and the hammer is the joke `docs/WESTERN-LAYER.md`
+    // § 2.2 names — craftable, from a stick and two planks. Neither is a
+    // block: both are carried, not placed, and the registry holds them beside
+    // the food exactly as it promised tools would be held.
+    out.push(ItemDef {
+        id: STICK,
+        name: "stick".to_string(),
+        block: None,
+        food: 0.0,
+    });
+    out.push(ItemDef {
+        id: HAMMER,
+        name: "hammer".to_string(),
+        block: None,
+        food: 0.0,
+    });
     out
 }
 
@@ -80,6 +97,16 @@ pub const RAW_MEAT: ItemId = FIRST_FREE_ITEM;
 
 /// How much of the hunger bar one piece of raw meat restores.
 pub const RAW_MEAT_FOOD: f32 = 0.34;
+
+/// A stick: what a plank splits into (Phase 1b, unit 3). Not a block — a
+/// component, carried in the pack, and the material the hammer is made of.
+pub const STICK: ItemId = FIRST_FREE_ITEM + 1;
+
+/// The hammer: the bench's signature item, craftable from two planks and a
+/// stick — the phase acceptance's own sentence, and the joke
+/// `docs/WESTERN-LAYER.md` § 2.2 names. Not a block: the signature verb's
+/// tool, carried in the pack.
+pub const HAMMER: ItemId = FIRST_FREE_ITEM + 2;
 
 /// The definition of one item id, if the registry has it.
 pub fn item_def(id: ItemId) -> Option<&'static ItemDef> {
@@ -173,6 +200,23 @@ mod tests {
         let json = item_table_json();
         let back: Vec<ItemDef> = serde_json::from_str(&json).expect("parses");
         assert_eq!(back.len(), items().len());
-        assert_eq!(back.last().unwrap().name, "raw_meat");
+        // The table's tail is the registry's own story: the food, then the
+        // bench's two goods (Phase 1b, unit 3).
+        let names: Vec<&str> = back.iter().rev().take(3).map(|i| i.name.as_str()).collect();
+        assert_eq!(names, vec!["hammer", "stick", "raw_meat"]);
+    }
+
+    #[test]
+    fn the_tools_are_carried_not_placed() {
+        // The stick and the hammer (Phase 1b, unit 3) are free ids with no
+        // block: carried in the pack, never placed, and never food.
+        let stick = item_def(STICK).expect("the registry holds a stick");
+        assert_eq!(stick.name, "stick");
+        assert_eq!(stick.block, None);
+        assert!(!stick.is_food());
+        let hammer = item_def(HAMMER).expect("the registry holds a hammer");
+        assert_eq!(hammer.name, "hammer");
+        assert_eq!(hammer.block, None);
+        assert!(!hammer.is_food());
     }
 }
