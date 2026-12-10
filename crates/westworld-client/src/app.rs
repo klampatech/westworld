@@ -153,6 +153,20 @@ struct App {
     /// The last thing the server said when it refused to read the board or
     /// to take a posting. A refusal is shown, not swallowed.
     board_refusal: String,
+    /// Where the store stands (Phase 2, F1), as the server published it:
+    /// the client tells the player where to walk, and the server still
+    /// measures the reach against where *it* says the player is (D32).
+    /// `--no-town` publishes no store, the negative control the board uses.
+    shop_pos: Option<[f32; 2]>,
+    /// The last answer the server gave for `GET /shop`: the price list, the
+    /// purse, the day, and where the store stands. The client keeps no shop
+    /// of its own (D30): between reads the last answer holds, and the page
+    /// draws what the server said — every price is the server's, and the
+    /// purse is the pack's own coin count.
+    shop_answer: Option<serde_json::Value>,
+    /// The last thing the server said when it refused to read the store or
+    /// to trade with it. A refusal is shown, not swallowed.
+    shop_refusal: String,
     /// The modal's state (Phase 1b, unit 1): which panel is open. While a
     /// panel is open the body takes **no new input** — no look, no walk, no
     /// swing — but the world keeps running underneath it: the ticks still
@@ -318,7 +332,18 @@ async fn boot(canvas: HtmlCanvasElement, _canvas_id: &str) -> Result<(), JsValue
     // Join: the server says who this client is and where it stands. This is
     // the last thing the boot does, so the client is on the server's books
     // a frame before it first speaks (D83).
-    let joined = post_json("/join", "{}").await?;
+    //
+    // The join may carry the player's name (Phase 2, F1): the token the
+    // browser keeps between visits, so the purse and the goods survive a
+    // server restart. The server owns the book — this is a name on it,
+    // never a claim on what it holds. A browser that will not keep one (a
+    // proof, an incognito window) joins ephemeral: a session with a pack
+    // that dies with it, exactly as every proof before F1 joined.
+    let join_body = match player_id() {
+        Some(pid) => serde_json::json!({ "player": pid }).to_string(),
+        None => "{}".to_string(),
+    };
+    let joined = post_json("/join", &join_body).await?;
     let joined = match joined {
         Ok(bytes) => bytes,
         Err(why) => {
@@ -411,6 +436,9 @@ async fn boot(canvas: HtmlCanvasElement, _canvas_id: &str) -> Result<(), JsValue
         board_pos: None,
         board_answer: None,
         board_refusal: String::new(),
+        shop_pos: None,
+        shop_answer: None,
+        shop_refusal: String::new(),
         ui: UiState::new(),
     }));
     APP.with(|slot| *slot.borrow_mut() = Some(app.clone()));
@@ -1016,6 +1044,12 @@ fn frame(app: &Rc<RefCell<App>>, now: f64) {
             let board = answer
                 .get("board")
                 .and_then(|b| Some([b.get("x")?.as_f64()? as f32, b.get("z")?.as_f64()? as f32]));
+            // Where the store stands (Phase 2, F1), published with the
+            // town: the client tells the player where to walk, and the
+            // server still decides whether they may trade (D32).
+            let shop = answer
+                .get("shop")
+                .and_then(|b| Some([b.get("x")?.as_f64()? as f32, b.get("z")?.as_f64()? as f32]));
             // The herd: bodies the server owns (D30), published like every
             // other body. A country with no herd publishes an empty list, and
             // the client draws no animals — which is the negative control
@@ -1040,6 +1074,7 @@ fn frame(app: &Rc<RefCell<App>>, now: f64) {
             let mut app = app.borrow_mut();
             app.town = town;
             app.board_pos = board;
+            app.shop_pos = shop;
             app.game.set_entities(entities);
             app.game.set_world_state(npcs, clock);
             app.game.set_animals(animals);
@@ -1277,6 +1312,48 @@ fn spawn_eat(cell: &Rc<RefCell<App>>, body: String) {
 /// (D32's rule applied to the board): it answers with the postings, or with
 /// the reason it refused. The panel opens only on the yes; a refusal is
 /// shown, not swallowed.
+/// The player's token (Phase 2, F1): read from localStorage, or minted and
+/// stored on the first visit. The server owns the book this token names —
+/// the token is a name on it, never a claim on what it holds. A browser
+/// that will not keep one (a proof driving headless Chromium with storage
+/// off, an incognito window) gets `None`: the join is ephemeral, the pack
+/// dies with the session, and no purse outlives it.
+fn player_id() -> Option<String> {
+    const KEY: &str = "westworld.player";
+    let storage = web_sys::window()?.local_storage().ok()??;
+    if let Ok(Some(id)) = storage.get_item(KEY) {
+        if !id.is_empty() {
+            return Some(id);
+        }
+    }
+    // A token worth keeping: 16 bytes from the browser's own generator,
+    // hex-encoded. Without `crypto` the fallback is the clock, and the
+    // server refuses any id that is not a token it would keep.
+    let id = match web_sys::window().and_then(|w| w.crypto().ok()) {
+        Some(crypto) => {
+            let mut bytes = [0u8; 16];
+            crypto
+                .get_random_values_with_u8_array(&mut bytes)
+                .ok()
+                .map(|_| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>())
+        }
+        None => None,
+    }
+    .unwrap_or_else(|| {
+        // The clock's own millisecond count: the shape the server keeps is
+        // what matters, and a proof without `crypto` still joins.
+        format!(
+            "p{:.0}",
+            web_sys::window()
+                .and_then(|w| w.performance())
+                .map(|p| p.now())
+                .unwrap_or(0.0)
+        )
+    });
+    let _ = storage.set_item(KEY, &id);
+    Some(id)
+}
+
 fn spawn_open_board(cell: &Rc<RefCell<App>>, client: String) {
     let app_for_board = cell.clone();
     spawn_local(async move {
@@ -1651,6 +1728,13 @@ pub fn set_panel(name: &str) {
                 // first; a direct `set_panel("board")` opens the last answer
                 // the server gave, which is empty until one is read.
                 app.ui.open(Panel::Board);
+            } else if name == "shop" {
+                // The store (Phase 2, F1): the price list the server owns.
+                // Same modal rule, same server-gated ask — the page reaches
+                // this through `open_shop`, which reads the store first; a
+                // direct `set_panel("shop")` opens the last answer the
+                // server gave, which is empty until one is read (D30).
+                app.ui.open(Panel::Shop);
             } else {
                 app.ui.close();
             }
@@ -1715,6 +1799,129 @@ pub fn board_view() -> String {
         Some(answer) => answer.to_string(),
         None => serde_json::json!({ "postings": [] }).to_string(),
     }
+}
+
+/// Ask the server to read the store (Phase 2, F1). **The server decides**
+/// (D32's rule applied to the shop): it measures the reach against where
+/// *it* says this player is, and answers with the price list, the purse and
+/// the day — or a refusal. The panel opens only on the yes; a player far
+/// from the counter is told why before the panel ever opens, and a country
+/// with no town is told that too.
+#[wasm_bindgen]
+pub fn open_shop() {
+    let Some(app) = APP.with(|slot| slot.borrow().clone()) else {
+        return;
+    };
+    let client = app.borrow().client.clone();
+    spawn_open_shop(&app, client);
+}
+
+fn spawn_open_shop(cell: &Rc<RefCell<App>>, client: String) {
+    let app_for_shop = cell.clone();
+    spawn_local(async move {
+        match get_json(&format!("/shop?client={client}")).await {
+            Ok(Ok(bytes)) => {
+                let Ok(answer) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+                    return;
+                };
+                let mut app = app_for_shop.borrow_mut();
+                app.shop_answer = Some(answer);
+                app.shop_refusal.clear();
+                app.ui.open(Panel::Shop);
+            }
+            Ok(Err(why)) => app_for_shop.borrow_mut().shop_refusal = why,
+            Err(e) => {
+                app_for_shop.borrow_mut().shop_refusal =
+                    format!("the store did not reach the server: {e:?}")
+            }
+        }
+    });
+}
+
+/// The store's data: the last answer the server gave for `GET /shop`. The
+/// client keeps no shop of its own (D30): between reads the last answer
+/// holds, and the page draws what the server said — every price is the
+/// server's, and the purse is the pack's own coin count.
+#[wasm_bindgen]
+pub fn shop_view() -> String {
+    let Some(app) = APP.with(|slot| slot.borrow().clone()) else {
+        return serde_json::json!({ "rows": [] }).to_string();
+    };
+    let app = app.borrow();
+    match app.shop_answer.as_ref() {
+        Some(answer) => answer.to_string(),
+        None => serde_json::json!({ "rows": [] }).to_string(),
+    }
+}
+
+/// Buy one of an item from the store (Phase 2, F1). The server decides
+/// (D30/D32): the price is the list's, the stock is the store's, the purse
+/// is the pack's, and the trade is written down before it is reported
+/// (D35). The answer carries the new purse and the new list, so the panel
+/// redraws from the server's word and never from the client's guess.
+#[wasm_bindgen]
+pub fn buy_item(item: u16) {
+    trade_with_store(&item, 1, "buy");
+}
+
+/// Sell one of an item to the store (Phase 2, F1). The same server-decides
+/// rule: the goods move out of the server's pack, the coins into it, and
+/// the answer carries the new purse and the new list.
+#[wasm_bindgen]
+pub fn sell_item(item: u16) {
+    trade_with_store(&item, 1, "sell");
+}
+
+fn trade_with_store(item: &u16, n: u32, kind: &str) {
+    let Some(app) = APP.with(|slot| slot.borrow().clone()) else {
+        return;
+    };
+    let body = {
+        let borrowed = app.borrow();
+        serde_json::json!({
+            "client": borrowed.client,
+            "item": item,
+            "n": n,
+        })
+        .to_string()
+    };
+    let url = format!("/shop/{kind}");
+    let app_for_trade = app.clone();
+    spawn_local(async move {
+        match post_json(&url, &body).await {
+            Ok(Ok(bytes)) => {
+                let Ok(answer) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+                    return;
+                };
+                let mut app = app_for_trade.borrow_mut();
+                app.shop_refusal.clear();
+                // The trade's answer carries the purse and the list; fold
+                // them into the shop's last answer so the panel redraws
+                // from the server's word (D30). Without a last answer to
+                // fold into — a trade asked before any read — the trade's
+                // own answer stands in until the next read.
+                match app.shop_answer.as_mut() {
+                    Some(view) => {
+                        if let (Some(obj), Some(purse)) =
+                            (view.as_object_mut(), answer.get("purse"))
+                        {
+                            obj.insert("purse".to_string(), purse.clone());
+                        }
+                        if let (Some(obj), Some(rows)) = (view.as_object_mut(), answer.get("rows"))
+                        {
+                            obj.insert("rows".to_string(), rows.clone());
+                        }
+                    }
+                    None => app.shop_answer = Some(answer),
+                }
+            }
+            Ok(Err(why)) => app_for_trade.borrow_mut().shop_refusal = why,
+            Err(e) => {
+                app_for_trade.borrow_mut().shop_refusal =
+                    format!("the trade did not reach the server: {e:?}")
+            }
+        }
+    });
 }
 
 /// The pack screen's data: the server's own pack, with the atlas tile each
@@ -2015,6 +2222,22 @@ pub fn hud() -> String {
                 serde_json::json!({
                     "x": bx,
                     "z": bz,
+                    "distance": (dx * dx + dz * dz).sqrt(),
+                })
+            }),
+            "shop_refusal": app.shop_refusal,
+            // Where the store stands and how far the body is from it, as
+            // the server published it (Phase 2, F1) — the same shape and
+            // the same rule as the board's: the distance is for the hint,
+            // the reach is the server's (D32).
+            "shop": app.shop_pos.map(|b| {
+                let (sx, sz) = (b[0], b[1]);
+                let pos = state.position;
+                let dx = pos[0] - sx;
+                let dz = pos[2] - sz;
+                serde_json::json!({
+                    "x": sx,
+                    "z": sz,
                     "distance": (dx * dx + dz * dz).sqrt(),
                 })
             }),

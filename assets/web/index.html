@@ -346,6 +346,38 @@
     padding: 2px 8px; text-transform: uppercase; letter-spacing: 1px;
     font-size: calc(var(--body-px) * var(--s) * .8); }
   .bempty { color: #c9a27a; font-size: calc(var(--body-px) * var(--s)); }
+  /* The store (Phase 2, F1): the price list the server owns, read at the
+     general store's door. The same rule as the board's — every number is
+     the client's own (`ui_spec()`), the colours are the palette's, the
+     list scrolls when it overflows, and the purse is the pack's own coin
+     count as the server reported it. The page draws what the server said;
+     it computes no price and holds no money of its own (D30). */
+  #shop { display: none; flex: 1; flex-direction: column;
+    gap: calc(var(--card-gap) * var(--s) * .6); min-height: 0; }
+  #shop.visible { display: flex; }
+  #shop-head { color: #c9a27a;
+    font-size: calc(var(--body-px) * var(--s) * .85); }
+  #shop-purse { color: var(--paper);
+    font-size: calc(var(--body-px) * var(--s) * .95); }
+  #shop-list { display: flex; flex-direction: column;
+    gap: calc(var(--card-gap) * var(--s) * .5); overflow-y: auto; min-height: 0; }
+  .srow { display: flex; align-items: center; gap: 10px;
+    padding: calc(var(--card-gap) * var(--s) * .45) calc(var(--pad) * var(--s) * .6);
+    background: rgba(232,220,200,.05); border: 1px solid rgba(232,220,200,.14);
+    border-radius: 2px; }
+  .sname { color: var(--paper); min-width: 120px;
+    font-size: calc(var(--body-px) * var(--s) * .9); }
+  .sprice { color: #c9a27a; min-width: 80px;
+    font-size: calc(var(--body-px) * var(--s) * .8); }
+  .sstock { color: #c9a27a; min-width: 85px;
+    font-size: calc(var(--body-px) * var(--s) * .8); }
+  .sbtn { padding: 3px 10px; background: rgba(232,220,200,.12);
+    border: 1px solid rgba(232,220,200,.22); border-radius: 3px;
+    color: var(--paper); cursor: pointer;
+    font: calc(var(--body-px) * var(--s) * .85)/1.4 ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+  .sbtn:hover { background: rgba(181,80,43,.28); border-color: var(--rust); }
+  .sbtn:disabled { opacity: .4; cursor: default; }
+  .semp { color: #c9a27a; font-size: calc(var(--body-px) * var(--s)); }
   /* The compass: a simple indicator of which way is north. */
   #compass { position: fixed; right: 16px; top: 16px; width: 60px; height: 60px;
     background: rgba(27,20,16,.72); border: 1px solid rgba(232,220,200,.22);
@@ -375,7 +407,7 @@
 <div id="note" class="hidden"></div>
 <div id="status">loading the country…</div>
 <script type="module">
-import init, { start, hud, set_look, teleport, set_sensitivity, hotbar, select_slot, set_edits, set_reconcile, edit_at_crosshair, block_at, eye, mount_nearest, dismount, horses, animals, npcs, players, ui_click, play_sound, set_volume, crafts, craft, craft_grid, item_view, ui_spec, set_panel, open_text, pack_view, eat_item, open_board, board_view, accept_posting } from "/client.js";
+import init, { start, hud, set_look, teleport, set_sensitivity, hotbar, select_slot, set_edits, set_reconcile, edit_at_crosshair, block_at, eye, mount_nearest, dismount, horses, animals, npcs, players, ui_click, play_sound, set_volume, crafts, craft, craft_grid, item_view, ui_spec, set_panel, open_text, pack_view, eat_item, open_board, board_view, accept_posting, open_shop, shop_view, buy_item, sell_item } from "/client.js";
 
 const canvas = document.getElementById("view");
 const hudEl = document.getElementById("hud");
@@ -489,7 +521,8 @@ function paint(state) {
   // (D32) — the hint only says where to walk.
   clickEl.textContent =
     "click to look around \u00b7 WASD walk \u00b7 shift sprint \u00b7 space jump \u00b7 " +
-    "E ride \u00b7 I pack \u00b7 B bench" + (state.board ? " \u00b7 N board" : "");
+    "E ride \u00b7 I pack \u00b7 B bench" + (state.board ? " \u00b7 N board" : "") +
+    (state.shop ? " \u00b7 G store" : "");
 }
 
 // The pause menu: ESC is the gateway to every setting the client exposes.
@@ -710,6 +743,10 @@ const benchNoteEl = document.getElementById("bench-note");
 const boardEl = document.getElementById("board");
 const boardPlaceEl = document.getElementById("board-place");
 const boardListEl = document.getElementById("board-list");
+const shopEl = document.getElementById("shop");
+const shopHeadEl = document.getElementById("shop-head");
+const shopPurseEl = document.getElementById("shop-purse");
+const shopListEl = document.getElementById("shop-list");
 
 function benchItem(id) {
   // The page draws items, it does not name them: the registry's name and
@@ -1070,6 +1107,87 @@ function paintBoard(view, client) {
   }
 }
 
+// The store (Phase 2, F1): the price list the server owns, read at the
+// general store's door. The page draws what the server said — every price
+// is the list's, the purse is the pack's own coin count — and the buy and
+// sell buttons ask the server to trade: the money moves because the server
+// moved it, and the client only draws the change (D30/D32). The buttons'
+// disabled state is the page's best guess from the last survival poll;
+// whether a trade goes through is always the server's answer.
+let shopKey = "";
+function paintShop(view, state) {
+  // The key carries the pack too: the sell buttons' disabled state is the
+  // page's best guess from the last survival poll, and the pack changes
+  // without the server's answer changing — a key that forgot the pack would
+  // leave a stale button dark (D127's lesson: wait on the DOM you assert on).
+  const pack = (state.survival && state.survival.pack) || [];
+  const key = JSON.stringify(view) + "\u0000" + (state.client || "") +
+    "\u0000" + JSON.stringify(pack);
+  if (key === shopKey) return;
+  shopKey = key;
+  const shop = view.shop || {};
+  shopHeadEl.textContent = (shop.name || "the store") + " \u2014 day " + (view.day ?? "?");
+  shopPurseEl.textContent = "your purse: " + (view.purse ?? 0) + " coins";
+  shopListEl.innerHTML = "";
+  const rows = view.rows || [];
+  if (!rows.length) {
+    const empty = document.createElement("div");
+    empty.className = "semp";
+    empty.textContent = "the shelves are bare";
+    shopListEl.appendChild(empty);
+    return;
+  }
+  const held = (id) => {
+    const entry = pack.find((p) => p.id === id);
+    return entry ? entry.count : 0;
+  };
+  for (const r of rows) {
+    const el = document.createElement("div");
+    el.className = "srow";
+    const name = document.createElement("span");
+    name.className = "sname";
+    name.textContent = String(r.name).replace(/_/g, " ");
+    el.appendChild(name);
+    const sells = document.createElement("span");
+    sells.className = "sprice";
+    sells.textContent = r.sell > 0 ? "sells " + r.sell : "\u00b7";
+    el.appendChild(sells);
+    const buys = document.createElement("span");
+    buys.className = "sprice";
+    buys.textContent = r.buy > 0 ? "buys " + r.buy : "\u00b7";
+    el.appendChild(buys);
+    const stock = document.createElement("span");
+    stock.className = "sstock";
+    stock.textContent = r.sell > 0
+      ? "holds " + r.stock
+      : (r.stock > 0 ? "warehouse " + r.stock : "\u00b7");
+    el.appendChild(stock);
+    if (r.sell > 0) {
+      const btn = document.createElement("button");
+      btn.className = "sbtn";
+      btn.textContent = "buy";
+      btn.disabled = r.stock < 1 || (view.purse ?? 0) < r.sell;
+      btn.addEventListener("click", () => {
+        ui_click();
+        buy_item(r.item);
+      });
+      el.appendChild(btn);
+    }
+    if (r.buy > 0) {
+      const btn = document.createElement("button");
+      btn.className = "sbtn";
+      btn.textContent = "sell";
+      btn.disabled = held(r.item) < 1;
+      btn.addEventListener("click", () => {
+        ui_click();
+        sell_item(r.item);
+      });
+      el.appendChild(btn);
+    }
+    shopListEl.appendChild(el);
+  }
+}
+
 // The panel's state is the client's: `hud()` says which panel is open and
 // what the text panel carries. The page mirrors it every frame, so a panel
 // opened from anywhere (a key, a proof, a future screen) shows up the same
@@ -1088,7 +1206,7 @@ function syncPanel(state) {
   if (state.modal && document.pointerLockElement !== null) {
     document.exitPointerLock();
   }
-  if (name === panelName && name !== "pack" && name !== "text" && name !== "bench" && name !== "board") {
+  if (name === panelName && name !== "pack" && name !== "text" && name !== "bench" && name !== "board" && name !== "shop") {
     panelEl.classList.remove("visible");
     paintHand(name);
     return;
@@ -1101,6 +1219,7 @@ function syncPanel(state) {
     benchEl.classList.remove("visible");
     benchEl.classList.remove("panning");
     boardEl.classList.remove("visible");
+    shopEl.classList.remove("visible");
     paintHand(name);
     return;
   }
@@ -1112,6 +1231,7 @@ function syncPanel(state) {
     textBodyEl.style.display = "none";
     benchEl.classList.remove("visible");
     boardEl.classList.remove("visible");
+    shopEl.classList.remove("visible");
     paintPack(JSON.parse(pack_view()));
     paintHand(name);
   } else if (name === "bench") {
@@ -1120,6 +1240,7 @@ function syncPanel(state) {
     textBodyEl.style.display = "none";
     benchEl.classList.add("visible");
     boardEl.classList.remove("visible");
+    shopEl.classList.remove("visible");
     // The camera settles onto the bench once per open (Phase 1b, unit 3):
     // the panel's contents slide in by one cell's width — the player's own
     // eyes moving to the bench, never a cutscene (D70). The world keeps
@@ -1138,6 +1259,7 @@ function syncPanel(state) {
     textBodyEl.style.display = "none";
     benchEl.classList.remove("visible");
     boardEl.classList.add("visible");
+    shopEl.classList.remove("visible");
     paintBoard(JSON.parse(board_view()), state.client);
     paintHand(name);
   } else if (name === "text") {
@@ -1152,6 +1274,16 @@ function syncPanel(state) {
     textBodyEl.style.display = "";
     benchEl.classList.remove("visible");
     boardEl.classList.remove("visible");
+    shopEl.classList.remove("visible");
+    paintHand(name);
+  } else if (name === "shop") {
+    panelTitleEl.textContent = "the store";
+    packGridEl.style.display = "none";
+    textBodyEl.style.display = "none";
+    benchEl.classList.remove("visible");
+    boardEl.classList.remove("visible");
+    shopEl.classList.add("visible");
+    paintShop(JSON.parse(shop_view()), state);
     paintHand(name);
   }
 }
@@ -1210,6 +1342,13 @@ function tick() {
       // taken" — and the note carries it verbatim.
       noteEl.textContent = "the server refused: " + state.board_refusal;
       noteEl.classList.remove("hidden");
+    } else if (state.shop_refusal) {
+      // The store's refusal is part of the feature (Phase 2, F1): the
+      // server says why the store could not be read or the trade refused —
+      // "the store is 34 blocks away — walk to it", "you cannot afford
+      // that" — and the note carries it verbatim.
+      noteEl.textContent = "the server refused: " + state.shop_refusal;
+      noteEl.classList.remove("hidden");
     } else if (!state.edits) {
       noteEl.textContent = "edits are off (?edit=0)";
       noteEl.classList.remove("hidden");
@@ -1253,6 +1392,13 @@ window.__westworld = {
   open_board,
   board_view,
   accept_posting,
+  // The store (Phase 2, F1): the price list the server owns, the read at
+  // the counter, and the trade. The proofs drive the screens through
+  // these, exactly as a person's keys would.
+  open_shop,
+  shop_view,
+  buy_item,
+  sell_item,
   // The bench (Phase 1b, unit 2): the grid the server answers, and the
   // item the result slot draws.
   craft_grid,
@@ -1339,6 +1485,16 @@ window.addEventListener("keydown", (e) => {
       // — is the note's, not a silent failure.
       open_board();
     }
+  } else if (e.key === "g" || e.key === "G") {
+    e.preventDefault();
+    if (panelName === "shop") {
+      closePanel();
+    } else {
+      // The store opens by asking the server (Phase 2, F1): the panel shows
+      // up only on the yes, and a refusal — "the store is 34 blocks away" —
+      // is the note's, not a silent failure.
+      open_shop();
+    }
   } else if (e.key === "F3") {
     e.preventDefault();
     toggleDebug();
@@ -1389,6 +1545,11 @@ window.addEventListener("keydown", (e) => {
   <div id="board">
     <div id="board-place"></div>
     <div id="board-list"></div>
+  </div>
+  <div id="shop">
+    <div id="shop-head"></div>
+    <div id="shop-purse"></div>
+    <div id="shop-list"></div>
   </div>
 </div>
 <div id="bench-hand" aria-hidden="true">

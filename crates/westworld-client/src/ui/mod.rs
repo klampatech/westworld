@@ -161,6 +161,10 @@ pub enum Panel {
     /// read at the board. The page lists them; the server decides whether
     /// one may be taken (D30/D32).
     Board,
+    /// The store (Phase 2, F1): the price list the server owns, read at the
+    /// general store's door. The page lists the rows; the server decides
+    /// what a thing costs and whether the trade goes through (D30/D32).
+    Shop,
     /// Server-owned text: a posting, a price, a deed, a refusal read in full.
     Text,
 }
@@ -172,6 +176,7 @@ impl Panel {
             Panel::Pack => "pack",
             Panel::Bench => "bench",
             Panel::Board => "board",
+            Panel::Shop => "shop",
             Panel::Text => "text",
         }
     }
@@ -184,6 +189,7 @@ impl Panel {
             "pack" => Panel::Pack,
             "bench" => Panel::Bench,
             "board" => Panel::Board,
+            "shop" => Panel::Shop,
             "text" => Panel::Text,
             _ => Panel::None,
         }
@@ -404,6 +410,7 @@ mod tests {
         assert_eq!(Panel::parse("pack"), Panel::Pack);
         assert_eq!(Panel::parse("bench"), Panel::Bench);
         assert_eq!(Panel::parse("board"), Panel::Board);
+        assert_eq!(Panel::parse("shop"), Panel::Shop);
         assert_eq!(Panel::parse("text"), Panel::Text);
         assert_eq!(Panel::parse("nonsense"), Panel::None);
         assert_eq!(Panel::parse(""), Panel::None);

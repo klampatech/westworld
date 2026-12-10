@@ -25,8 +25,8 @@ pub use crafting::{
 };
 pub use edits::{EditRecord, EDIT_BYTES};
 pub use items::{
-    item_def, item_for_block, item_table_json, items, ItemDef, ItemId, FIRST_FREE_ITEM, RAW_MEAT,
-    RAW_MEAT_FOOD,
+    item_def, item_for_block, item_table_json, items, ItemDef, ItemId, COIN, FIRST_FREE_ITEM,
+    RAW_MEAT, RAW_MEAT_FOOD,
 };
 pub use model::{Frame, Mat3, Model, Part};
 pub use rng::SplitMix64;
