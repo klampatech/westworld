@@ -1418,6 +1418,95 @@ This spec is ready to be built when:
 
 Each decision is atomic: when, what, why, and what was rejected.
 
+**D131 — 2026-12-10 — The cast gets faces: the townsman and the rider grow
+eyes, brows, a nose, a moustache and ears; the horse grows eyes; the
+townsman's blob hands become hands with a palm, fingers and a thumb — all
+through the existing specs, all in materials the figures already carried, so
+the atlas is untouched. Townsman 1840 → 2208 tris (31 → 43 parts), rider
+1804 → 2196 (36 parts), horse 1852 → 1980 (33 parts); heights unchanged
+(1.985 / 1.664 / 1.769 m) and the pose tests unchanged (boot.L 0.595 m,
+hand.L 0.279 m, front_upper_leg.L 0.229 m).**
+
+This is the runner-up the D128 handoff named and left open — “the townsman's
+face is still a featureless mannequin oval and its hands read as blobs at
+distance” — and it is the first unit under the focus directive's rule that a
+unit must land something a human can SEE. The face is what a human looks at:
+a player walks up to the NPC, and the D128 head answered with nothing.
+
+**The face grammar is computed, not eyeballed.** The head is a sphere of
+radii [0.115, 0.125, 0.135] at [0, 0.04, 1.72] (townsman) / [0, 0.04, 0.8]
+(rider); every feature part's placement comes from that ellipsoid's surface
+equation — the eye sits with its front 5 mm proud of the surface at its
+height, the brow and moustache are tilted to the surface normal at their
+height (the moustache −21°, the brows +20°, because the face curves away
+below the nose and a flat cube there floats), the nose protrudes 19 mm, the
+ears bury 21 mm into the sides. The rider wears the same grammar at his own
+head height, in `cloth_dark` (he carries no `horse_dark`); the townsman's
+features ride `horse_dark` and `skin`, his hands are `skin`. The horse's eyes
+are small `mane` spheres seated in the cheek sphere. Every material is one
+the figure already had and the atlas already paints, so **the atlas is
+touched by nothing in this unit** — the D130 count stands.
+
+**Two build-and-read passes, because the first picture was wrong.** The
+first render read: “the ears appear detached or only weakly connected… the
+moustache appears as a separate floating rectangular block… one eyebrow is
+slightly separated”. The second pass tilted the moustache and brows to the
+face's own normals, deepened every embed, shrank the eyes off their
+socket-read, and the faces read clean: “the moustache appears attached to
+the upper-lip area… both eyebrows are positioned naturally above the eyes…
+nothing looks obviously broken or detached”. `build.py` grows a third
+camera, `render_face`, so every figure's face gets its own picture from the
+build itself — a full-body camera cannot prove an eye is on the head
+(`d131-{townsman,rider,horse}-face-blender.png` are its output).
+
+**The hands** leave the blob channel the way D130 left it for the ox: a palm
+cube, a finger cube below it and a thumb sphere, on the same `fore_arm`
+bone, in `skin`. The rider's reins hands stay spheres — they are 9 cm from
+the camera only when mounted, and the unit's picture is the face.
+
+**The proof caught its own broken design, twice, and this is the part worth
+remembering.** The first draft swapped the client wasm the way D128's proof
+did — and the wasm came out **byte-identical** across this unit (the only
+client change is test constants; the model bytes are fetched at runtime).
+Both runs then photographed the NEW model and the script called the smaller
+face “before”. The second draft fixed the framing (the NPC's published yaw,
+`front_dot` ground truth, a retry when the walk landed on the wrong side —
+the first face picture was the back of his head) but still swapped only the
+wasm, so “before” was still the new model at 1.4 m with 8-pixel eyes. The
+final design swaps the **server's root**: before runs against `origin/main`'s
+worktree serving the old GLB (236,852 bytes), after against this tree serving
+the faced GLB (292,280 bytes); same server binary, same seed, same spawn, same
+`--hour 11 --day-length 86400`, and the script **fails if the route answers
+the wrong byte count**. The pictures, at 1920×1080, front-on (`front_dot`
++1.35 / +1.17), 1.3–1.4 m out: before, “a blank, smooth, featureless
+surface — no eyes, eyebrows, nose, moustache, or ears”; after, “two small,
+dark, round eyes beneath thick horizontal eyebrows… a protruding, rounded,
+segmented nose… a black horizontal moustache… a round ear… mostly attached
+and coherent”. `entity_triangles` is **not** this unit's numerical proof — it
+reads 27952 in both runs because it is sampled before the approach; the
+route's byte count and `front_dot` are.
+
+Both GLBs of every changed model are rebuilt and **byte-reproducible**: two
+independent builds of `townsman`, `rider` and `horse` (rigged and blocks)
+are `cmp`-identical to the committed files. One CI note for the record: the
+branch-push run of this PR failed on the Phase 1b `bench-grid` proof's
+HUD-note race while the PR run on the same commit passed, and this unit's
+diff cannot reach that proof (the client wasm is byte-identical); it merged
+on the green PR check. The client tests that pin the
+export move with it: the tri assertions read 1980 / 2196 / 2208, and the
+suite is green — **184 client tests, 0 failed** — with `cargo clippy
+--workspace --all-targets -- -D warnings` clean on the host **and** on
+`wasm32-unknown-unknown`.
+
+**Rejected:** a face texture in the atlas (guardrail 1 — the atlas is painted
+only from `materials.rs`, and D130's eyes proved geometry carries a face at
+this scale); the player's own body, still the handoff's named task but still
+invisible to a solo player (`Game::set_players` drops it — D130's rejection
+stands); teleporting the camera in for the closeup (the server owns the body,
+D30 — “a teleport would not hold”, and a hunt proved by a teleport proves the
+teleport); and chasing `entity_triangles` as the proof metric, which is what
+the first two broken drafts did.
+
 **D130 — 2026-12-10 — The herd goes through the 3D pipeline and into the
 game: `tools/props/specs/animal.json` → a pose-tested rigged longhorn-ox GLB
 (17 bones, 2228 tris, 1.319 m), served at `/models/animal/animal-rigged.glb`

@@ -3,6 +3,87 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+## 2026-12-10 — The cast gets faces (D131): eyes, brows, nose, moustache
+→ and ears on the townsman and the rider, eyes on the horse, real hands on
+the townsman — the D128 handoff's named runner-up, landed as the picture a
+human can SEE at the NPC's head.
+
+- **Landed as an art unit** on branch `feat/d131-cast-faces`, cut from
+  `origin/main` at `f775fe1` (the D130 merge). **D131** is the number;
+  D129 remains free for the agent working PR #60's renumber, and no open
+  branch claims D131+ (checked with `git grep` across every remote branch).
+
+- **What changed.** `tools/props/specs/townsman.json`, `rider.json` and
+  `horse.json` grow the face grammar — every feature part computed from the
+  head ellipsoid's own surface equation (embeds, protrusions, the moustache
+  tilted −21° and the brows +20° to the face's normals), all in materials
+  the figures already carried, so **the atlas is untouched**. Townsman
+  1840 → 2208 tris / 31 → 43 parts, rider 1804 → 2196 / 36, horse 1852 →
+  1980 / 33; heights and pose tests unchanged. The townsman's blob hands
+  become palm + fingers + thumb on the same `fore_arm` bone. `build.py`
+  grows a `render_face` camera so the build itself pictures the face.
+
+- **Two build-and-read passes.** The first read called the first faces out
+  (“ears detached… moustache a floating block… eyebrow separated”); the
+  second, computed-against-the-normals pass reads clean (“attached and
+  coherent”, “nothing obviously broken”). The pictures: the in-game pair
+  below plus `docs/proofs/d131-{townsman,rider,horse}-face-blender.png`.
+
+- **The proof's own broken design, found and fixed twice — read this before
+  writing the next proof.** (1) The wasm swap from D128's proof proves
+  nothing here: the client wasm is **byte-identical** across this unit (the
+  only client change is test constants; models are fetched at runtime), so
+  both drafts photographed the NEW model and called the smaller face
+  “before”. (2) The first face pictures were the **back of the head** — the
+  walk ended wherever it ended. The final design (`tools/proofs/
+  d131-cast-faces.{sh,py}`) swaps the **server's root**: before =
+  `origin/main`'s worktree serving the old GLB (236,852 bytes), after = this
+  tree serving the faced GLB (292,280 bytes), same binary, same seed, same
+  spawn, `--hour 11 --day-length 86400`; the walk stands in front of him at
+  his published yaw (`front_dot` +1.35 / +1.17 ground truth, 1.3–1.4 m out,
+  1920×1080) and the script **fails if the route answers the wrong byte
+  count**. The reads: before “a blank, smooth, featureless surface — no
+  eyes, eyebrows, nose, moustache, or ears”; after “two small, dark, round
+  eyes beneath thick horizontal eyebrows … protruding, rounded, segmented
+  nose … black horizontal moustache … mostly attached and coherent”.
+  **No human has run this yet** — the reads are a vision model's, not
+  Kyle's.
+
+- **Verified, and what each command printed.** `blender --background
+  --factory-startup --python tools/props/build.py` → **BUILD OK** for all
+  three specs, and **two independent builds are `cmp`-identical** for all
+  three (rigged and blocks); `cargo fmt --all --check` clean;
+  `cargo test --workspace` green (**184 client tests**, 0 failed, against
+  the committed bytes — the tri assertions moved to 1980/2196/2208);
+  `cargo clippy --workspace --all-targets -- -D warnings` clean **and** the
+  same on `wasm32-unknown-unknown`; `cargo build --release` Finished;
+  `tools/build-wasm.sh` produced a 2,666,554-byte `client_bg.wasm`; all four
+  GLB routes answer **200** (horse 255,204 B, rider 284,896 B, townsman
+  292,280 B, animal 286,548 B — the animal untouched). **Not verified:**
+  the game as a human plays it, and the rider's/horse's faces in game (their
+  faces are proven by the Blender renders and the parse tests, not by an
+  in-game picture — the townsman is the one NPC a player meets).
+
+- **CI note, so the next session does not chase a ghost:** the branch-push
+  run of PR #62 **failed** on `proof — bench-grid` ("the HUD note does not
+  carry the refusal: 'edits are off (?edit=0)'" — a race in the Phase 1b
+  bench proof's HUD-note forwarding, `tools/proofs/bench-grid.py:415`), while
+  the **PR run on the same commit passed** (16m13s), and this unit's diff
+  cannot reach that proof: the client wasm is byte-identical to main's and
+  the only runtime bytes that changed are the GLB routes. Merged on the
+  green PR check. If bench-grid fails for you, re-run it before believing
+  it — and if it fails twice, the race is real and belongs to the bench
+  proof, not to whatever branch tripped it.
+
+- **The ONE next task: the player's own body through `build.py`** — still
+  the named task, still blocked on the same fact D130 recorded: solo players
+  never see it (`Game::set_players` drops this client's body), so it needs a
+  third-person or mirror path — a design call for Kyle, not an art one.
+  **Runner-up, in order: (a)** the rider's and horse's faces in an in-game
+  picture (a mounted-view or stable-horse camera proof); **(b)** at distance
+  the herd's oxen still “do not individually read as oxen” (D130's named
+  residue); **(c)** PR #60's D128→D130 renumber, blocked on that agent.
+
 ## 2026-12-10 — The herd is in the game (D130): `tools/props/specs/animal.json`
 → a pose-tested, rigged, **longhorn-ox** GLB that the client draws on every
 body the server publishes at `/animals` — the fourth body through the
