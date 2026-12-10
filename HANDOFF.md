@@ -95,6 +95,19 @@ ROADMAP F1 COMPLETE
   (F3's number). Two players sharing one browser would share one purse —
   the token is the browser's, not the person's; F26's sessions are where
   that stops being true.
+- **One existing proof script touched, and why.** This unit's first CI run
+  failed on `tools/proofs/hunt.sh`: its meal stage asserted the pack was
+  *empty* after the meal — an assumption written in an economy where the
+  only thing in the pack was meat. D135 changed that legitimately (the
+  starting purse rides in the pack); the meat **was** eaten, the bar moved,
+  the refusal still came. The fix was the proof's, and surgical: the meal is
+  polled and asserted against **the meat**, not the pack's emptiness, and
+  the "empty pack" refusal becomes a "no food" refusal (the purse is not
+  food — still 400, now by name). `hunt.sh` runs green locally after the
+  fix. The ownership table puts existing proof scripts in the look track's
+  column; nobody was in that column (its branch was the store's signage),
+  and this unit owns PR #69 through to merge — so the fix is made and
+  reported here, per the rule.
 - **The ONE next task: F2 — jobs that pay** (the roadmap's next Tier A
   feature). The board already refuses a taken posting (D129); F2 makes a
   posting **mean**: the server tracks the posting's objective (kill N /

@@ -278,7 +278,13 @@ def main() -> int:
         after_eat = hud_state(page)
         deadline = time.time() + 4.0
         while time.time() < deadline:
-            if not after_eat["survival"]["pack"] or after_eat.get("eat_refusal"):
+            # The meal is polled for the *meat*, not for an empty pack:
+            # since D135 the pack also holds the starting purse, and a
+            # purse in the pack is not a meal that failed.
+            meat_left = [
+                p for p in after_eat["survival"]["pack"] if p["name"] == "raw_meat"
+            ]
+            if not meat_left or after_eat.get("eat_refusal"):
                 break
             time.sleep(0.2)
             after_eat = hud_state(page)
@@ -287,13 +293,18 @@ def main() -> int:
             "hunger": after_eat["survival"]["hunger"],
             "eat_refusal": after_eat.get("eat_refusal"),
         }
-        if after_eat["survival"]["pack"]:
-            failures.append(f"the meal did not take the meat: {after_eat['survival']['pack']}")
-        # And eating with an empty pack is refused.
+        meat_left = [
+            p for p in after_eat["survival"]["pack"] if p["name"] == "raw_meat"
+        ]
+        if meat_left:
+            failures.append(f"the meal did not take the meat: {meat_left}")
+        # And eating with nothing edible is refused — the starting purse
+        # (D135) rides in the pack and is not food: the meal's refusal is
+        # the server's, by name.
         code, body = post(f"http://localhost:{a_port}/eat", {"client": client})
         report["stages"]["eat_empty"] = {"status": code, "why": body}
         if code != 400:
-            failures.append(f"eating with an empty pack answered {code}")
+            failures.append(f"eating with no food answered {code}")
         page.screenshot(path=f"{args.out}-herd.png")
         page.close()
         a.stop()
