@@ -160,6 +160,20 @@ body, its reward, its deadline), how the board reads at a distance, and how
 the wire's traffic is visible to the player (telegraph poles clacking? a
 message arriving at the office?).
 
+**Landed (2026-12-10, D128): the board's machinery.** The bulletin board
+stands on the town's west boardwalk — a physical object the generator builds
+and the server publishes — and its postings are server-owned records: the
+six kinds above, with an owner, a place, a deadline and a reward, seeded
+once and then kept in `.world/board.json` (D35's rule, for the board's own
+state). The read happens **at the board** behind a server-measured reach,
+and a posting is taken by the server's answer, written down before it is
+reported. The panel is the UI foundation's (`docs/UI-DESIGN.md`), and the
+client writes no prose: every word on a card is the server's. **What stays
+open is the design this section names:** decision #4 — what a posting says
+and what it offers — is Kyle's, and the seeded six are placeholder in the
+spec's own kinds. The wire is still ahead of it, and its visibility (the
+second half of the design note above) is decision #5's.
+
 ---
 
 ## 3. The western layer proper (Phase 2)

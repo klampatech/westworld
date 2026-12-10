@@ -22,7 +22,7 @@ use westworld_sim::{PlayerInput, TICK};
 use crate::audio::Audio;
 use crate::game::{AnimalEntity, Game, HorseEntity, NpcEntity, RemotePlayer, WorldClock};
 use crate::input::{attach, Input};
-use crate::net::{fetch_bytes, fetch_text, post_json};
+use crate::net::{fetch_bytes, fetch_text, get_json, post_json};
 use crate::predict::{Answer, Predictor};
 use crate::ray::{ray_cast, Hit};
 use crate::render::webgl2::WebGl2Renderer;
@@ -140,6 +140,19 @@ struct App {
     /// Where the town is, as the server published it. `None` in a country
     /// with no town, which is the negative control for the town's ambience.
     town: Option<[f32; 2]>,
+    /// Where the town board stands, as the server published it (Phase 1c).
+    /// `None` in a country with no town — the same negative control the
+    /// ambience uses. The client decides nothing about where the board is
+    /// (D24); it only tells the player where to walk.
+    board_pos: Option<[f32; 2]>,
+    /// The last answer the server gave for `GET /board`: the postings, the
+    /// day, and where the board stands. The client keeps no board of its
+    /// own (D30): between reads the last answer holds, and the page draws
+    /// what the server said.
+    board_answer: Option<serde_json::Value>,
+    /// The last thing the server said when it refused to read the board or
+    /// to take a posting. A refusal is shown, not swallowed.
+    board_refusal: String,
     /// The modal's state (Phase 1b, unit 1): which panel is open. While a
     /// panel is open the body takes **no new input** — no look, no walk, no
     /// swing — but the world keeps running underneath it: the ticks still
@@ -356,6 +369,9 @@ async fn boot(canvas: HtmlCanvasElement, _canvas_id: &str) -> Result<(), JsValue
         was_grounded: true,
         fall_speed: 0.0,
         town: None,
+        board_pos: None,
+        board_answer: None,
+        board_refusal: String::new(),
         ui: UiState::new(),
     }));
     APP.with(|slot| *slot.borrow_mut() = Some(app.clone()));
@@ -953,6 +969,14 @@ fn frame(app: &Rc<RefCell<App>>, now: f64) {
             let town = answer
                 .get("town")
                 .and_then(|t| Some([t.get("x")?.as_f64()? as f32, t.get("z")?.as_f64()? as f32]));
+            // Where the board stands (Phase 1c), published with the town:
+            // the client tells the player where to walk, and the server
+            // still decides whether they may read it (D32). `--no-town`
+            // publishes no board, the same negative control the town's
+            // ambience uses.
+            let board = answer
+                .get("board")
+                .and_then(|b| Some([b.get("x")?.as_f64()? as f32, b.get("z")?.as_f64()? as f32]));
             // The herd: bodies the server owns (D30), published like every
             // other body. A country with no herd publishes an empty list, and
             // the client draws no animals — which is the negative control
@@ -976,6 +1000,7 @@ fn frame(app: &Rc<RefCell<App>>, now: f64) {
                 .collect();
             let mut app = app.borrow_mut();
             app.town = town;
+            app.board_pos = board;
             app.game.set_entities(entities);
             app.game.set_world_state(npcs, clock);
             app.game.set_animals(animals);
@@ -1204,6 +1229,76 @@ fn spawn_eat(cell: &Rc<RefCell<App>>, body: String) {
             Err(e) => {
                 app_for_eat.borrow_mut().eat_refusal =
                     format!("the meal did not reach the server: {e:?}")
+            }
+        }
+    });
+}
+
+/// Ask the server to read the town board (Phase 1c). The server decides
+/// (D32's rule applied to the board): it answers with the postings, or with
+/// the reason it refused. The panel opens only on the yes; a refusal is
+/// shown, not swallowed.
+fn spawn_open_board(cell: &Rc<RefCell<App>>, client: String) {
+    let app_for_board = cell.clone();
+    spawn_local(async move {
+        match get_json(&format!("/board?client={client}")).await {
+            Ok(Ok(bytes)) => {
+                let Ok(answer) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+                    return;
+                };
+                let mut app = app_for_board.borrow_mut();
+                app.board_answer = Some(answer);
+                app.board_refusal.clear();
+                app.ui.open(Panel::Board);
+            }
+            Ok(Err(why)) => app_for_board.borrow_mut().board_refusal = why,
+            Err(e) => {
+                app_for_board.borrow_mut().board_refusal =
+                    format!("the board did not reach the server: {e:?}")
+            }
+        }
+    });
+}
+
+/// Ask the server to take a posting from the board (Phase 1c). The server
+/// decides (D30): the answer carries the posting as the server now holds
+/// it, and the client folds it into the held board answer so the page
+/// repaints the card as taken — the world changed because the server
+/// changed it, and the client only draws the change.
+fn spawn_accept_posting(cell: &Rc<RefCell<App>>, body: String) {
+    let app_for_accept = cell.clone();
+    spawn_local(async move {
+        match post_json("/board/accept", &body).await {
+            Ok(Ok(bytes)) => {
+                let Ok(answer) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+                    return;
+                };
+                let mut app = app_for_accept.borrow_mut();
+                app.board_refusal.clear();
+                let taken_id = answer
+                    .get("posting")
+                    .and_then(|p| p.get("id"))
+                    .and_then(|v| v.as_u64());
+                let taken = answer.get("posting").cloned();
+                if let (Some(id), Some(posting)) = (taken_id, taken) {
+                    if let Some(board) = app.board_answer.as_mut() {
+                        if let Some(postings) =
+                            board.get_mut("postings").and_then(|p| p.as_array_mut())
+                        {
+                            if let Some(slot) = postings
+                                .iter_mut()
+                                .find(|p| p.get("id").and_then(|v| v.as_u64()) == Some(id))
+                            {
+                                *slot = posting;
+                            }
+                        }
+                    }
+                }
+            }
+            Ok(Err(why)) => app_for_accept.borrow_mut().board_refusal = why,
+            Err(e) => {
+                app_for_accept.borrow_mut().board_refusal =
+                    format!("the posting did not reach the server: {e:?}")
             }
         }
     });
@@ -1484,6 +1579,9 @@ pub fn ui_spec() -> String {
         "bench_swing_ms": spec.bench_swing_ms,
         "bench_impact_pct": spec.bench_impact_pct,
         "bench_shake_px": spec.bench_shake_px,
+        "card_w": spec.card_w,
+        "card_h": spec.card_h,
+        "card_gap": spec.card_gap,
     })
     .to_string()
 }
@@ -1505,6 +1603,15 @@ pub fn set_panel(name: &str) {
                 // mouse, the world keeps running — and the grid inside it is
                 // a proposal, never a fact (D30).
                 app.ui.open(Panel::Bench);
+            } else if name == "board" {
+                // The town board (Phase 1c, unit 1): the postings the server
+                // owns. Same modal rule — the panel takes the mouse, the
+                // world keeps running — and the postings inside it are the
+                // server's records, never the client's guess (D30). The page
+                // reaches this through `open_board`, which asks the server
+                // first; a direct `set_panel("board")` opens the last answer
+                // the server gave, which is empty until one is read.
+                app.ui.open(Panel::Board);
             } else {
                 app.ui.close();
             }
@@ -1522,6 +1629,53 @@ pub fn open_text(title: &str, body: &str) {
             app.borrow_mut().ui.open_text(title, body);
         }
     });
+}
+
+/// Ask the server to read the town board. **The server decides** (D32's
+/// rule applied to the board): it measures the reach against where *it*
+/// says this player is, and answers with the postings or a refusal. The
+/// panel opens only on the yes — a player far from the board is told why
+/// before the panel ever opens, and a country with no town is told that
+/// too. The lock is the server's; the page only releases and takes it back.
+#[wasm_bindgen]
+pub fn open_board() {
+    let Some(app) = APP.with(|slot| slot.borrow().clone()) else {
+        return;
+    };
+    let client = app.borrow().client.clone();
+    spawn_open_board(&app, client);
+}
+
+/// Ask the server to take a posting from the board. The server decides
+/// (D30): the posting must exist, be open, and be within reach of where it
+/// says this player is — and the file is saved before the answer, so a
+/// posting the server cannot remember is never reported as taken (D35).
+#[wasm_bindgen]
+pub fn accept_posting(id: u32) {
+    let Some(app) = APP.with(|slot| slot.borrow().clone()) else {
+        return;
+    };
+    let body = {
+        let borrowed = app.borrow();
+        serde_json::json!({ "client": borrowed.client, "posting": id }).to_string()
+    };
+    spawn_accept_posting(&app, body);
+}
+
+/// The board's data: the last answer the server gave for `GET /board`. The
+/// client keeps no board of its own (D30): between reads the last answer
+/// holds, and the page draws what the server said — every field the server
+/// owns, and no field the client decides.
+#[wasm_bindgen]
+pub fn board_view() -> String {
+    let Some(app) = APP.with(|slot| slot.borrow().clone()) else {
+        return serde_json::json!({ "postings": [] }).to_string();
+    };
+    let app = app.borrow();
+    match app.board_answer.as_ref() {
+        Some(answer) => answer.to_string(),
+        None => serde_json::json!({ "postings": [] }).to_string(),
+    }
 }
 
 /// The pack screen's data: the server's own pack, with the atlas tile each
@@ -1808,6 +1962,23 @@ pub fn hud() -> String {
             "players": app.game.players.len(),
             "audio": app.audio.as_ref().map(|a| a.stats()),
             "town": app.town,
+            "board_refusal": app.board_refusal,
+            // Where the board stands and how far the body is from it, as
+            // the server published it (Phase 1c). The client computes the
+            // distance only to tell the player where to walk; the server
+            // still measures the reach against where *it* says the player
+            // is, and refuses if they are not at the board (D32).
+            "board": app.board_pos.map(|b| {
+                let (bx, bz) = (b[0], b[1]);
+                let pos = state.position;
+                let dx = pos[0] - bx;
+                let dz = pos[2] - bz;
+                serde_json::json!({
+                    "x": bx,
+                    "z": bz,
+                    "distance": (dx * dx + dz * dz).sqrt(),
+                })
+            }),
             "clock": {
                 "hour": app.game.clock.hour,
                 "label": app.game.clock.label,

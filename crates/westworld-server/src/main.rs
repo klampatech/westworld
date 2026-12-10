@@ -23,6 +23,12 @@
 //! GET  /crafts                the recipe table (shape and derived counts)
 //! POST /craft                 answer a bench grid, or run one recipe; the
 //!                             server owns the pack and the answer
+//! GET  /board?client=         the town's board: its postings, read at the
+//!                             board — the server measures the reach and
+//!                             refuses if the player is not at it
+//! POST /board/accept          take a posting; the server decides, the file
+//!                             is saved before the answer, and the world
+//!                             changes because the server changed it
 //! POST /mount                 get on a horse; the server decides
 //! POST /dismount              get off it
 //! GET  /survival?client=      this client's hunger, thirst, stamina, deaths, pack
@@ -47,6 +53,7 @@
 //! reported as a hole.
 
 mod animals;
+mod board;
 mod climate;
 mod clock;
 mod horses;
@@ -74,6 +81,7 @@ use westworld_core::{
 use westworld_world::World;
 
 use animals::Herd;
+use board::{Board, BoardFile};
 use climate::Climate;
 use clock::Clock;
 use horses::Horses;
@@ -97,6 +105,8 @@ const SETTLE_TICKS: usize = 120;
 
 struct AppState {
     world: Mutex<World>,
+    /// Whether this country has a town — and therefore a board.
+    town: bool,
     /// Where a joining player starts, when `--spawn` said so.
     spawn: Option<(i32, i32)>,
     /// `None` when the server was started with `--no-world`.
@@ -111,6 +121,13 @@ struct AppState {
     clock: Mutex<Clock>,
     /// The townsman who walks a daily schedule, if this country has one.
     npc: Mutex<Option<Npc>>,
+    /// The town's board: server-owned postings (Phase 1c, unit 1). A client
+    /// reads it at the board and asks to take a posting; it decides nothing
+    /// (D30/D32).
+    board: Mutex<Board>,
+    /// The board's file, when the world persists. `--no-world` takes it
+    /// away, the way it takes the edit log.
+    board_file: Mutex<Option<BoardFile>>,
     /// The herd: the first animals to hunt, owned by the server (D30).
     /// A country feature — `--no-town` takes them with the town, the way
     /// every proof that counts entity triangles exactly stays exact.
@@ -150,6 +167,12 @@ struct ChunkQuery {
 struct EditsQuery {
     #[serde(default)]
     since: u64,
+    #[serde(default)]
+    client: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct BoardQuery {
     #[serde(default)]
     client: String,
 }
@@ -264,6 +287,47 @@ async fn main() {
     // the world starts, which is also why he is spawned here: the generator's
     // town is in hand and nothing else will be able to see it.
     let clock = Clock::new(start_hour, day_length);
+    // The board (Phase 1c): server-owned postings, seeded once and then the
+    // file is the truth — the same rule the edit log lives by (D35), for the
+    // board's own state. `--no-town` takes the board with the town;
+    // `--no-world` keeps it in memory, the way it keeps the edits.
+    let (board, board_file) = if !town {
+        println!("  board        none (--no-town): the negative control");
+        (Board::default(), None)
+    } else if persist {
+        let path = root.join(".world/board.json");
+        match BoardFile::open(&path, WORLD_SEED) {
+            Ok((file, Some(loaded))) => {
+                let (open, taken) = loaded.counts();
+                println!(
+                    "  board        {} ({} postings: {} open, {} taken)",
+                    path.display(),
+                    loaded.postings().len(),
+                    open,
+                    taken
+                );
+                (loaded, Some(file))
+            }
+            Ok((file, None)) => {
+                let seeded = Board::seeded(clock.day());
+                file.save(&seeded)
+                    .expect("the board is written down before it is reported");
+                println!(
+                    "  board        {} (seeded, {} postings)",
+                    path.display(),
+                    seeded.postings().len()
+                );
+                (seeded, Some(file))
+            }
+            Err(e) => panic!("the board file cannot be opened: {e}"),
+        }
+    } else {
+        let seeded = Board::seeded(clock.day());
+        println!(
+            "  board        seeded in memory (--no-world): postings will not survive a restart"
+        );
+        (seeded, None)
+    };
     // He is told where the horses are, so his first route is planned round
     // them exactly as every later one is.
     let horse_positions: Vec<[f32; 3]> = horses.all().iter().map(|h| h.position).collect();
@@ -274,6 +338,7 @@ async fn main() {
 
     let state = Arc::new(AppState {
         world: Mutex::new(world),
+        town,
         spawn: spawn_override,
         file: Mutex::new(file),
         edits: Mutex::new(EditLog::default()),
@@ -282,6 +347,8 @@ async fn main() {
         horses: Mutex::new(horses),
         clock: Mutex::new(clock),
         npc: Mutex::new(npc),
+        board: Mutex::new(board),
+        board_file: Mutex::new(board_file),
         herd: Mutex::new(herd),
         models: root.join("assets/models"),
         sounds: root.join("assets/sounds"),
@@ -313,6 +380,8 @@ async fn main() {
         .route("/edits", get(edits))
         .route("/crafts", get(crafts))
         .route("/craft", post(craft))
+        .route("/board", get(board_read))
+        .route("/board/accept", post(board_accept))
         .route("/input", post(input))
         .route("/players", get(players))
         .route("/entities", get(entities))
@@ -769,6 +838,15 @@ async fn entities(State(state): State<Arc<AppState>>) -> Response {
             })
         })
     };
+    // Where the board stands, so the client can tell the player where to
+    // walk to read it (Phase 1c). The server still decides whether they may
+    // read it — `GET /board` measures the reach against where *it* says the
+    // player is (D32) — and `--no-town` publishes no board, the same
+    // negative control the town's ambience uses.
+    let board = town.as_ref().map(|_| {
+        let (bx, bz) = board_face();
+        serde_json::json!({ "x": bx, "z": bz })
+    });
     let horses = state
         .horses
         .lock()
@@ -833,11 +911,16 @@ async fn entities(State(state): State<Arc<AppState>>) -> Response {
             "npcs": npcs,
             "animals": animals,
             "town": town,
+            "board": board,
             "clock": {
                 "hour": clock.hour(),
                 "label": clock.label(),
                 "day_length": clock.day_length(),
                 "night": clock.is_night(),
+                // The day of the world: the board's deadlines are counted
+                // in these, and the page says "by day 4" only because
+                // something counts the days.
+                "day": clock.day(),
                 // The sky's own curve, read off the server's clock (D61):
                 // how much of the hour is light. The client draws it; it
                 // computes nothing.
@@ -1589,6 +1672,137 @@ async fn craft(State(state): State<Arc<AppState>>, body: Bytes) -> Response {
         return refuse(&format!("there is no recipe called {id}"));
     };
     run_recipe(&state, &request.client, recipe)
+}
+
+/// The town's board: its postings, read **at the board**. The server owns
+/// the answer (D32's rule applied to the board): it measures the reach
+/// against where *it* says this player is, and refuses if there is no town
+/// or the player is not at the board. The lock order is the canonical one —
+/// `sessions`, then `clock`, then `board`, which is only ever taken here.
+async fn board_read(State(state): State<Arc<AppState>>, Query(q): Query<BoardQuery>) -> Response {
+    if !state.town {
+        return refuse("this country has no town board");
+    }
+    let position = {
+        let sessions = state
+            .sessions
+            .lock()
+            .expect("the sessions lock is not poisoned");
+        match sessions.get(&q.client) {
+            Some(session) => session.published(0.0).position,
+            None => return refuse("a client that never joined cannot read the board"),
+        }
+    };
+    let day = state
+        .clock
+        .lock()
+        .expect("the clock lock is not poisoned")
+        .day();
+    let mut board = state.board.lock().expect("the board lock is not poisoned");
+    // The board's own reading: a posting past its deadline is expired
+    // before anyone reads it, so the page never offers a hand that cannot
+    // take it.
+    board.expire(day);
+    let (bx, bz) = board_face();
+    let distance = distance_to_board(&position, bx, bz);
+    if distance > board::BOARD_REACH {
+        return refuse(&format!(
+            "the board is {distance:.0} blocks away — walk to it"
+        ));
+    }
+    (
+        [(header::CONTENT_TYPE, "application/json")],
+        serde_json::json!({
+            "board": { "x": bx, "z": bz },
+            "day": day,
+            "postings": board.published(),
+        })
+        .to_string(),
+    )
+        .into_response()
+}
+
+/// Take a posting from the board. **The server decides** (D32's rule): the
+/// posting must exist, be open, and be within reach of where the server says
+/// this player is — and the file is saved *before* the answer, so a posting
+/// the server cannot remember is never reported as taken (D35's rule).
+async fn board_accept(State(state): State<Arc<AppState>>, body: Bytes) -> Response {
+    #[derive(Deserialize)]
+    struct AcceptRequest {
+        client: String,
+        posting: u32,
+    }
+    let request: AcceptRequest = match serde_json::from_slice(&body) {
+        Ok(r) => r,
+        Err(e) => return refuse(&format!("the request is not JSON: {e}")),
+    };
+    if !touch_client(&state, &request.client) {
+        return refuse("a client that never joined cannot take a posting");
+    }
+    if !state.town {
+        return refuse("this country has no town board");
+    }
+    let position = {
+        let sessions = state
+            .sessions
+            .lock()
+            .expect("the sessions lock is not poisoned");
+        match sessions.get(&request.client) {
+            Some(session) => session.published(0.0).position,
+            None => return refuse("this client has no player"),
+        }
+    };
+    let day = state
+        .clock
+        .lock()
+        .expect("the clock lock is not poisoned")
+        .day();
+    let mut board = state.board.lock().expect("the board lock is not poisoned");
+    board.expire(day);
+    let (bx, bz) = board_face();
+    let distance = distance_to_board(&position, bx, bz);
+    if distance > board::BOARD_REACH {
+        return refuse(&format!(
+            "the board is {distance:.0} blocks away — walk to it"
+        ));
+    }
+    let taken = match board.take(request.posting, &request.client, day) {
+        Ok(p) => p,
+        Err(why) => return refuse(&why),
+    };
+    // The world changed because the server changed it — and it is written
+    // down before it is reported (D35's rule).
+    if let Some(file) = state
+        .board_file
+        .lock()
+        .expect("the board file lock is not poisoned")
+        .as_ref()
+    {
+        if let Err(e) = file.save(&board) {
+            return refuse(&format!("the board could not be written down: {e}"));
+        }
+    }
+    (
+        [(header::CONTENT_TYPE, "application/json")],
+        serde_json::json!({ "accepted": true, "posting": taken.json() }).to_string(),
+    )
+        .into_response()
+}
+
+/// Where the board stands: its face, published so the client can tell the
+/// player where to walk. The server still decides whether they may read it.
+fn board_face() -> (f32, f32) {
+    (
+        westworld_world::town::BOARD_FACE[0],
+        westworld_world::town::BOARD_FACE[1],
+    )
+}
+
+/// How far a position is from the board's face, horizontally.
+fn distance_to_board(position: &[f32; 3], bx: f32, bz: f32) -> f32 {
+    let dx = position[0] - bx;
+    let dz = position[2] - bz;
+    (dx * dx + dz * dz).sqrt()
 }
 
 /// What has changed since a revision. The usual answer is an empty list.
