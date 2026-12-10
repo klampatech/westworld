@@ -43,6 +43,7 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+import socket
 
 from playwright.sync_api import sync_playwright
 
@@ -91,6 +92,18 @@ def listening(port):
         return False
 
 
+def port_free(port):
+    """True when nothing is listening on the port. A bind probe, not an
+    HTTP probe: a stranger's server answers HTTP too, and on 2026-12-10 a
+    proof that trusted `listening()` silently tested another session's
+    server instead of its own — the far server's bind panicked, the HTTP
+    probe was satisfied by the stranger, and the page ran the stranger's
+    client. Refuse to run on a taken port instead."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.settimeout(0.5)
+        return probe.connect_ex(("127.0.0.1", port)) != 0
+
+
 def wait_up(port, timeout=15.0):
     deadline = time.time() + timeout
     while time.time() < deadline:
@@ -107,6 +120,11 @@ class Server:
     proof can read the board's file directly."""
 
     def __init__(self, port, root, spawn, *flags):
+        if not port_free(port):
+            raise SystemExit(
+                f"port {port} is already in use — refusing to test a "
+                f"stranger's server; pass a different --base-port"
+            )
         self.port = port
         self.root = root
         self.proc = subprocess.Popen(

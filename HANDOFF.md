@@ -3,6 +3,43 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+## 2026-12-10 — The board branch absorbs D131, and the proof learns to refuse a taken port
+
+- **Merged `origin/main` (D131 cast faces + the D131 CI note) into
+  `feat/phase-1c-board`** — clean, no conflicts; the decision log sits in
+  order D131 > D130 > D129 > D128. PR #60's head moves to the merge commit.
+- **Verified on the merged tree.** `cargo fmt --all` clean;
+  `cargo test --workspace` **459 passed / 0 failed / 2 ignored**;
+  `cargo clippy --workspace --all-targets -- -D warnings` clean **and** the
+  same on `wasm32-unknown-unknown`; `cargo build --release` Finished;
+  `tools/build-wasm.sh` → `client_bg.wasm` **2,677,267 bytes**;
+  `cargo run -p asset-gen -- check` → **146 checks, 0 failures**.
+- **The proof had a port-collision hole, and it bit.** The first run after
+  the merge: `board.py`'s far server panicked (`Address already in use` —
+  another session's server held 8391), but `wait_up()` was satisfied by the
+  *stranger's* HTTP answer, so the proof silently drove the stranger's
+  client — which has no `open_board`, the board unit being unmerged — and
+  crashed on it. `Server.__init__` now bind-probes the port and **refuses a
+  taken port with a clear message**; verified: it refuses 8391 while it is
+  held. The lesson for every proof that spawns a server: an HTTP probe
+  proves *a* server, not *your* server. The other session's server on 8391
+  was left running — it is not ours to kill.
+- **The board proof re-ran green on a free triple (8400–8402): 0
+  failures.** All five pictures re-captured from the merged tree
+  (`docs/proofs/board-0*.png`, read with the vision MCP): the board in the
+  world with the panel open over a running world, the take stamped, the far
+  hand refused — "the board is 84 blocks away — walk to it" — the no-town
+  control, and the take surviving the restart. Edit log 0→0 across the
+  captures; console clean.
+- **The ONE next task: Phase 1c unit 2 — the wire** (`docs/SPEC.md` § 8):
+  the telegraph carries postings and state between towns; prices move,
+  rumours travel slower than a horse and faster than a man on foot. The
+  board is its delivery mechanism, so a new kind costs one posting and no
+  new UI. **Still Kyle's, still open: decision #4 — what a posting says and
+  offers** (the seeded content is placeholder), and, from the D130 entry,
+  the look track's player-body question (third-person or mirror) — neither
+  blocks the wire.
+
 ## 2026-12-10 — The cast gets faces (D131): eyes, brows, nose, moustache
 → and ears on the townsman and the rider, eyes on the horse, real hands on
 the townsman — the D128 handoff's named runner-up, landed as the picture a
