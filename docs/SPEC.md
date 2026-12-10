@@ -1206,12 +1206,34 @@ server's answer — the client performs. Tested natively (core crafting 9 →
 wrong cells are refused with the reason, the right cells are granted and
 the planks land in the pack, the clock ran 11:03 → 11:08 while the bench
 was open, W moved 0.00 blocks behind it, and the edit log held the same
+records across the captures.
+
+**Phase 1b progress (2026-12-09, D125): unit 3 — the bench — has landed.**
+The stick and the hammer join the registry as carried items, and the
+graph grows `split_stick` (two planks down the left column → two sticks)
+and `make_hammer` (two planks across the top, a stick down from the left
+→ one hammer): the phase acceptance's "two planks and a stick in the
+right cells, swings, and gets the thing" is craftable, and tested
+natively. The bench's presentation is client-side theatre over a craft
+the server already granted (D30): the camera pan settles the panel onto
+the grid when the bench opens — the world keeps running behind it and the
+body never moves (D70) — a gloved hand follows the cursor carrying the
+stack in hand, and a granted swing winds up the bench's hammer, falls it
+on the client's timeline, shakes and clears the grid at the impact's
+moment, bursts the shape into paper-and-rust shards and flashes the
+result slot; a refusal moves nothing and speaks the server's words.
+Proved in the browser by `tools/proofs/bench-smash.py`: the whole chain
+(two logs → planks → sticks → hammer) is played in a browser, the wrong
+cells are refused with the reason and no smash, the right cells are
+granted and the hammer lands in the pack, the clock ran while the bench
+was open, W moved 0.00 blocks behind it, and the edit log held the same
 records across the captures. Unit 1's panel geometry, type scale and UI
-palette are still **not settled** — design decision #3, Kyle's. Unit 3
-(the bench — camera, hands, hammer, impact) is not started; the phase
-acceptance's "two planks and a stick" needs a stick item, which unit 3
-adds with the hammer (whose material is a question for Kyle,
-WESTERN-LAYER § 2.2).
+palette are still **not settled** — design decision #3, Kyle's — and the
+bench's camera framing and the swing's timing curve are decision #2,
+likewise Kyle's: unit 3's presentation numbers (pan 320 ms over one
+cell's width, swing 640 ms, impact at 58%, shake 3 px) are proposals in
+`UiSpec`, measured and asked, not invented. A human playtest of the
+phase acceptance is still Kyle's.
 
 **Playtest acceptance:** a player lays two planks and a stick in the right
 cells, swings, and gets the thing — and lays them in the wrong cells and is
@@ -1371,6 +1393,73 @@ This spec is ready to be built when:
 ## 12. Decisions log
 
 Each decision is atomic: when, what, why, and what was rejected.
+
+**D125 — 2026-12-09 — Phase 1b unit 3 lands: the bench's presentation. The
+stick and the hammer join the registry as carried items, the graph grows
+`split_stick` and `make_hammer` — the phase acceptance's "two planks and a
+stick" becomes craftable — and the camera pan, the hand and the hammer
+smash are client-side theatre over a craft the server already granted. The
+presentation numbers are proposals in `UiSpec`; the framing and the timing
+stay decision #2, Kyle's.**
+
+Unit 2's grid answers. Kyle's description needs the show on top of it:
+*the camera kinda pans over a "crafting table grid" and you place the
+items in there with your hands and SMASH IT with a big ol hammer*
+(WESTERN-LAYER § 2.2). This unit lands the show and the two items it
+needs, and holds the line that document draws: the hammer smash is a
+client-side effect and **must not decide anything**.
+
+- **The stick and the hammer are items, not blocks.** `stick` (257) and
+  `hammer` (258) join the registry as carried goods beside `raw_meat` —
+  no block, no food. The registry promised "tools and ammunition later";
+  this is that later, minimally: carried, craftable, placeable nowhere.
+  Their slot icons are the registry's own glyphs until the art track
+  gives them atlas tiles — the page names no new hex for them.
+- **The graph grows two recipes.** `split_stick` ("make a stick"): two
+  planks down the left column → two sticks, one apiece, no free lunch.
+  `make_hammer` ("make a hammer"): two planks across the top for the
+  head, a stick down from the left for the handle → one hammer. The
+  hammer's material is the phase acceptance's own sentence — *lays two
+  planks and a stick in the right cells, swings, and gets the thing* —
+  and the joke WESTERN-LAYER § 2.2 names, that it is craftable at all.
+  The material is a proposal in the table: change the shape and the
+  server answers differently; no test leans on the material itself.
+- **The presentation is three things, all client-side.** The **camera
+  pan**: when the bench opens, the panel's contents slide in by one
+  cell's width (`bench_pan_ms` 320, `bench_pan_dx` 42 = slot + gutter) —
+  the player's own eyes moving to the bench, never a cutscene (D70): the
+  world keeps running behind, and the body never moves. The **hand**:
+  while a stack is in hand, a gloved hand follows the cursor carrying
+  that stack's own icon — "place the items in there with your hands"
+  made visible over unit 2's click-to-take mechanics. The **hammer
+  smash**: on a granted craft the bench's hammer winds up, falls on a
+  `bench_swing_ms` (640) timeline, the grid shakes and clears at the
+  impact's moment (`bench_impact_pct` 58), the shape bursts into eight
+  paper-and-rust shards, and the result slot flashes. A refusal moves
+  nothing: a "no" gets the server's words, not theatre.
+- **The server decides before the hammer moves** (D30): the swing POSTs
+  the grid as always; the smash plays only on a yes, and the pack is
+  spent by the time the head falls. A client that disconnects mid-swing
+  keeps nothing it did not earn and loses nothing it did. A second
+  swing mid-smash is ignored — one answer at a time.
+- **The numbers are proposals, and the decision is Kyle's.** The pan's
+  duration and travel, the swing's timeline, the impact's moment and the
+  shake's amplitude live in `UiSpec`, served by `ui_spec()` and drawn
+  from by the page — no second copy of any number. They are built
+  against UI-DESIGN § 6's proposed geometry, but the bench camera
+  framing and the swing's timing curve are decision #2 (WESTERN-LAYER
+  § 7.3), and the panel geometry, type scale and palette are decision
+  #3: the unit measured them and asks, it does not invent them. The
+  chrome names no new hex — the palette's paper, its rust, and the
+  panel's own tan.
+- **Rejected: a 3D hammer or hand model.** The bench is a DOM panel over
+  a live world; presentation that lived in `render/` belongs to the look
+  track, and a mesh hammer would couple the signature verb to the atlas
+  schedule. SVG chrome in the palette's colours is testable, diffable,
+  and needs no atlas tile.
+- **Rejected: the smash deciding anything.** No client-side craft check,
+  no optimistic pack mutation, no animation that gates the answer. The
+  timeline is theatre over a fact the server already owns.
 
 **D123 — 2026-12-09 — Phase 1b unit 2 lands: the shaped grid. Recipes now
 carry a *shape* — a set of positions on the bench's 3×3 grid — not a

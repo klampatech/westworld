@@ -3,6 +3,126 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+## 2026-12-09 — Phase 1b unit 3 lands: the bench's presentation — the camera
+pans, the hand carries, the hammer smashes, and the server's answer is the
+answer (D125)
+
+- **Landed as a feature unit** on branch `feat/phase-1b-ui-foundation`,
+  fast-forwarded through #54 (unit 2's merge) before the first commit.
+  **D125** is the number: the merged log ends at D123, and the look
+  session's in-flight branch (`feat/d124-glb-horse-in-game`) claims D124 —
+  D124 is left for it and this unit took D125. **If the look session
+  claims D125 before this one merges, this branch renumbers.** The unit
+  touches `crates/westworld-core/src/items.rs` + `crafting.rs` (the stick
+  and the hammer, the two new recipes — native, tested), the client's
+  `UiSpec` (five presentation numbers) and `ui_spec()`, the page's bench
+  chrome (`assets/web/index.html` — the pan, the hand, the hammer, the
+  smash, the burst, the flash), the two existing proofs whose recipe-table
+  assertions the new rows invalidate (`bench-grid.py`, `craft.py` —
+  assertion lines only), and one new proof (`tools/proofs/bench-smash.py`
+  + `.sh`, wired into CI as its own step). It touches **no render, mesh,
+  model, material or atlas file** (the other agent's column): the stick's
+  and the hammer's slot icons are the registry's own glyphs until the art
+  track gives them atlas tiles.
+
+- **What landed.** The stick (257) and the hammer (258) join the registry
+  as carried items — no block, no food — and the graph grows `split_stick`
+  (two planks down the left column → two sticks) and `make_hammer` (two
+  planks across the top, a stick down from the left → one hammer): the
+  phase acceptance's "two planks and a stick in the right cells, swings,
+  and gets the thing" is craftable, and a native test holds the sentence.
+  The bench's presentation is client-side theatre over a craft the server
+  already granted (D30): the **camera pan** — the panel's contents slide
+  in by one cell's width when the bench opens (`bench_pan_ms` 320,
+  `bench_pan_dx` 42 = slot + gutter), the world keeps running behind, the
+  body never moves (D70); the **hand** — a gloved hand follows the cursor
+  carrying the stack in hand, its own atlas icon or glyph; the **hammer
+  smash** — on a yes the bench's hammer winds up, falls on the
+  `bench_swing_ms` (640) timeline, the grid shakes and clears at the
+  impact's moment (`bench_impact_pct` 58), the shape bursts into eight
+  paper-and-rust shards and the result slot flashes; a refusal moves
+  nothing and speaks the server's words. The burst shards and the flash
+  clean up on their own animations' `animationend`, not wall clocks — a
+  stalled main thread or a frozen frame holds the moment instead of
+  eating it. A second swing mid-smash is ignored. The page's `--show`
+  CSS multiplier (default 1, the product never sets it) scales the whole
+  show — the proof sets it to 8 to freeze frames at leisure. The chrome
+  names no new hex: the palette's paper, its rust, the panel's own tan.
+
+- **Verified, with the numbers.** `tools/proofs/bench-smash.py` (new,
+  with its `.sh`, wired into CI) ran green **0 failures** on five
+  consecutive runs — four debug runs and the official one that wrote the
+  committed pictures — and the whole acceptance chain is played in the
+  browser: two juniper logs broken through the server's /edit, sawn into
+  planks, split into sticks, the last log sawn again so two planks and a
+  stick can lay the hammer. The wrong cells (the stick at the top-right)
+  are refused with the server's reason — *"that is not make a hammer: the
+  stick is at the top-right — make a hammer wants it at the middle-left"*
+  — in the bench's note and the HUD note, and **no smash plays for a no**;
+  the right cells preview the hammer, the swing is granted, and the
+  hammer lands in the pack (258 ×1, the strip's H glyph, 257 ×1 and 258 ×1
+  left). The smash is watched event-driven, never by wall clock: the
+  hammer's `animationstart`/`animationend` span the 640 ms timeline on the
+  real-speed runs, the grid's shake starts with it, the burst flies at
+  class+371 ms (the impact's moment, ±the observers' jitter; on the
+  slowed capture run, class+2970 = 371×8), the result flashes at the same
+  millisecond, the grid clears, and the class comes off. The pan is
+  polled for (the class stays while the bench is open — a loaded box
+  delays the frame that adds it, never its existence). The clock ran
+  11:03 → 11:07 while the bench was open, W moved 0.00 blocks behind it,
+  the pointer lock was released the moment the bench opened, and the edit
+  log held the same **2 records** across the captures (`?edit=0`, D38).
+  Every API refusal answered 400: the misplaced-handle grid (by name),
+  the lone plank (now answered as `make a stick` — the nearest recipe),
+  the spent recipe path, the never-joined client. `/crafts` publishes all
+  six recipes' shapes. `cargo test --workspace` **523 passed, 0 failed, 2
+  ignored** (core crafting 21 → 24, items +1, client ui +1); clippy clean
+  on host **and** `wasm32-unknown-unknown`; `cargo fmt --check` clean;
+  `cargo build --release`, `tools/build-wasm.sh` clean; `asset-gen check`
+  **146/0** (atlas untouched). The eight pictures were read with the
+  vision MCP (`mmx vision describe`): the hammer tilts mid-wind-up over
+  the full grid, the impact frame holds the frozen shards and the glowing
+  result slot over the cleared grid, the hand carries the log with the
+  note "in hand: juniper log", the refusal reads verbatim, and the
+  granted hammer reads in the strip. **Regression:** `bench-grid.sh`,
+  `craft.sh` and `ui-panel.sh` re-ran green against the six-recipe table
+  (their assertion lines updated: the lone-plank refusal now names `make
+  a stick`; the recipe-id lists carry the two new rows). Their
+  re-captured pictures are kept in the diff — they legitimately show the
+  six-recipe craft bar the new rows put there.
+
+- **What was NOT verified.** A human playtest (Kyle's) — the phase
+  acceptance is proved mechanically, not fun, and Phase 1b is not
+  "done" until a person has swung it. The bench below a 720 px viewport
+  (scaled by the same rule, not shot). The stick's and the hammer's atlas
+  tiles (the art track's column — the glyphs stand in, and the craft bar
+  shows the raw id "257×1" for the hammer's stick, pre-existing chrome
+  untouched). The hammer's **material** is this unit's proposal (two
+  planks + a stick, the acceptance sentence's own recipe) — WESTERN-LAYER
+  § 2.2 lists it as a design question; it is one table edit and a test to
+  change if Kyle wants a different one.
+
+- **The ONE next task — and it stops at two decisions, it does not guess
+  them.** Phase 1b is mechanically complete (units 1–3); what remains of
+  it is **Kyle's two decisions**, asked with the numbers measured:
+  **(a) decision #2 — the bench camera framing and the hammer swing's
+  timing**: the pan is 320 ms over 42 px (one slot + one gutter); the
+  swing is a 640 ms timeline — wind-up to 30%, fall to 52%, impact hold
+  at 58%, recover by 100% — with a 3 px grid shake at the impact and an
+  8-shard, 480 ms burst; all five numbers live in `UiSpec`
+  (`bench_pan_ms`, `bench_pan_dx`, `bench_swing_ms`, `bench_impact_pct`,
+  `bench_shake_px`) and the page draws them; **(b) decision #3 — the
+  panel geometry, type scale and UI palette**: the bench is 480×320, a
+  3×3 of 40 px slots, 2 px gutter, 16 px pad, 24 px to the result slot,
+  14/20 body monospace, 18 Rye heading, the palette's canyon red on
+  hover, no new hex — built against UI-DESIGN § 6's proposals, not
+  settled. Kyle answers (or sends the mocks per UI-DESIGN's contract) and
+  the next unit either moves the numbers — one `UiSpec` edit each, the
+  page follows — or builds Phase 1c's board, whose posting panel plugs
+  into unit 1's foundation exactly as the bench did. If the look session
+  needs the features column meanwhile, the board is the next thing after
+  it.
+
 ## 2026-12-09 — Phase 1b unit 2 lands: the shaped grid — recipes carry a
 shape, the server answers a nine-cell grid as a proposal, and the refusal
 says why (D123)

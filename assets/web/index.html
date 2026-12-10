@@ -193,6 +193,112 @@
     border-radius: 3px; color: var(--paper); cursor: pointer;
     font: calc(var(--body-px) * var(--s))/1.4 ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
   #bench-swing:hover { background: rgba(232,220,200,.22); border-color: var(--rust); }
+  /* The bench's presentation (Phase 1b, unit 3): the camera pan, the hand
+     that carries, and the hammer's smash. Every number is the client's own
+     (`ui_spec()`: bench_pan_ms, bench_pan_dx, bench_swing_ms,
+     bench_impact_pct, bench_shake_px) — the page keeps no second copy of
+     any number (UI-DESIGN.md § 1). The colours are the palette's own, named
+     at the top of this file; no hex is invented here. The pan is the
+     player's own eyes moving to the bench, never a cutscene (D70): the
+     world keeps running behind, and the body never moves. */
+  #bench-main { position: relative; }
+  #bench.panning { animation: bench-pan var(--pan-ms) ease-out; }
+  @keyframes bench-pan {
+    from { transform: translateX(calc(var(--pan-dx) * var(--s))); }
+    to { transform: translateX(0); }
+  }
+  /* The hand: what the cursor carries while something is in hand — the
+     "place the items in there with your hands" of Kyle's description, made
+     visible. Chrome: pointer-events: none, above the panel, following the
+     mouse exactly when the note says "in hand". */
+  #bench-hand { position: fixed; left: 0; top: 0; z-index: 160;
+    pointer-events: none; display: none; }
+  #bench-hand.visible { display: block; }
+  #bench-hand .carry { position: absolute; left: 58%; top: -34%;
+    width: calc(var(--slot) * var(--s) * .6);
+    height: calc(var(--slot) * var(--s) * .6); overflow: hidden; }
+  /* The hammer: the bench's own, big enough to be the point. It rests over
+     the grid's right shoulder, head toward the cells, handle out to the
+     wrist; the smash swings it over the handle's end. The svg's colours are
+     the palette's paper and rust and the panel's own tan. */
+  #bench-hammer { position: absolute; z-index: 5; pointer-events: none;
+    left: calc(var(--slot) * var(--s) * 1.55);
+    top: calc(var(--slot) * var(--s) * -0.55);
+    width: calc(var(--slot) * var(--s) * 1.8);
+    height: calc(var(--slot) * var(--s) * 1.8);
+    transform-origin: 90% 50%; }
+  #bench.smashing #bench-hammer {
+    /* `--show` is the show's speed: 1 for the game, 8 for a proof that
+       freezes the frame and needs the flight to last longer than its
+       round trip. The product never sets it; the default is the game. */
+    animation: bench-smash calc(var(--swing-ms) * var(--show, 1)) linear both; }
+  @keyframes bench-smash {
+    0% { transform: rotate(0deg); }
+    30% { transform: rotate(30deg); }   /* the wind-up: the head lifts back */
+    52% { transform: rotate(-52deg); }  /* the fall: the head comes down */
+    58% { transform: rotate(-46deg); }  /* the impact holds a beat */
+    100% { transform: rotate(0deg); }   /* recover, ready for the next */
+  }
+  /* The grid's shake rides the same timeline, so the impact and the hammer
+     land together without a script counting frames. */
+  #bench.smashing #bench-grid {
+    animation: bench-shake calc(var(--swing-ms) * var(--show, 1)) linear both; }
+  @keyframes bench-shake {
+    0%, 54% { transform: translate(0, 0); }
+    58% { transform: translate(calc(var(--shake-px) * var(--s) * -1),
+           calc(var(--shake-px) * var(--s) * .6)); }
+    62% { transform: translate(calc(var(--shake-px) * var(--s)),
+           calc(var(--shake-px) * var(--s) * -.6)); }
+    66% { transform: translate(calc(var(--shake-px) * var(--s) * -.6), 0); }
+    70%, 100% { transform: translate(0, 0); }
+  }
+  /* The burst: the shape flying apart at the impact's moment — the items
+     the server already spent, leaving as the grid clears. Eight directions,
+     paper and rust, no new hex. */
+  #bench-burst { position: absolute; z-index: 6; pointer-events: none;
+    left: calc((var(--slot) * 3 + var(--gutter) * 2) * var(--s) / 2);
+    top: calc((var(--slot) * 3 + var(--gutter) * 2) * var(--s) / 2);
+    width: 0; height: 0; }
+  #bench-burst span { position: absolute; left: 0; top: 0;
+    width: calc(var(--slot) * var(--s) * .16);
+    height: calc(var(--slot) * var(--s) * .16); border-radius: 1px;
+    background: rgba(232,220,200,.85);
+    animation: bench-burst calc(480ms * var(--show, 1)) ease-out both; }
+  #bench-burst span:nth-child(even) { background: rgba(181,80,43,.8); }
+  #bench-burst span:nth-child(1) { --bx: calc(var(--slot) * var(--s) * -.9);
+    --by: calc(var(--slot) * var(--s) * -.7); }
+  #bench-burst span:nth-child(2) { --bx: 0px;
+    --by: calc(var(--slot) * var(--s) * -1.05); }
+  #bench-burst span:nth-child(3) { --bx: calc(var(--slot) * var(--s) * .9);
+    --by: calc(var(--slot) * var(--s) * -.7); }
+  #bench-burst span:nth-child(4) { --bx: calc(var(--slot) * var(--s) * 1.05);
+    --by: 0px; }
+  #bench-burst span:nth-child(5) { --bx: calc(var(--slot) * var(--s) * .9);
+    --by: calc(var(--slot) * var(--s) * .7); }
+  #bench-burst span:nth-child(6) { --bx: 0px;
+    --by: calc(var(--slot) * var(--s) * 1.05); }
+  #bench-burst span:nth-child(7) { --bx: calc(var(--slot) * var(--s) * -.9);
+    --by: calc(var(--slot) * var(--s) * .7); }
+  #bench-burst span:nth-child(8) { --bx: calc(var(--slot) * var(--s) * -1.05);
+    --by: 0px; }
+  @keyframes bench-burst {
+    from { transform: translate(0, 0); opacity: 1; }
+    to { transform: translate(var(--bx, 0px), var(--by, 0px)); opacity: 0; }
+  }
+  /* The result slot's flash: the granted craft's answer, landing. */
+  #bench-result.flash {
+    animation: bench-result-flash calc(420ms * var(--show, 1)) ease-out; }
+  @keyframes bench-result-flash {
+    0% { border-color: var(--rust); background: rgba(181,80,43,.5); }
+    100% { border-color: rgba(232,220,200,.12); background: rgba(232,220,200,.08); }
+  }
+  /* Reduced motion: the show still happens, instantly — the server's answer
+     is the feature; the theatre is not. */
+  @media (prefers-reduced-motion: reduce) {
+    #bench.panning, #bench.smashing #bench-hammer,
+    #bench.smashing #bench-grid, #bench-burst span, #bench-result.flash {
+      animation-duration: 1ms; }
+  }
   /* The compass: a simple indicator of which way is north. */
   #compass { position: fixed; right: 16px; top: 16px; width: 60px; height: 60px;
     background: rgba(27,20,16,.72); border: 1px solid rgba(232,220,200,.22);
@@ -436,6 +542,13 @@ function setupPanelSpec() {
   rootStyle.setProperty("--body-lh", spec.body_lh + "px");
   rootStyle.setProperty("--heading-px", spec.heading_px + "px");
   rootStyle.setProperty("--cols", spec.cols);
+  // The bench's presentation numbers (Phase 1b, unit 3): the client owns
+  // them, the page draws them — proposals until Kyle settles the framing
+  // and the timing (decision #2, WESTERN-LAYER § 7.3).
+  rootStyle.setProperty("--pan-ms", spec.bench_pan_ms + "ms");
+  rootStyle.setProperty("--pan-dx", spec.bench_pan_dx + "px");
+  rootStyle.setProperty("--swing-ms", spec.bench_swing_ms + "ms");
+  rootStyle.setProperty("--shake-px", spec.bench_shake_px + "px");
   fitScale();
   window.addEventListener("resize", fitScale);
 }
@@ -513,12 +626,16 @@ function paintPack(view) {
   }
 }
 
-// The bench (Phase 1b, unit 2): the shaped grid the server answers. The
-// page holds the layout — a proposal the server has not seen — and the
-// server decides: the shape matches or it does not, the pack is spent or it
-// is not (D30). The grid survives closing the panel, because the server
-// never spent it; a granted craft spends it. One item per cell, one click
-// per move: take, place, or swap.
+// The bench (Phase 1b, units 2 and 3): the shaped grid the server answers,
+// and the show it puts on. The page holds the layout — a proposal the
+// server has not seen — and the server decides: the shape matches or it
+// does not, the pack is spent or it is not (D30). The grid survives closing
+// the panel, because the server never spent it; a granted craft spends it.
+// One item per cell, one click per move: take, place, or swap. Unit 3's
+// addition is presentation only: the camera pan that settles onto the grid,
+// the hand that carries, and the hammer's smash — the performance of a
+// craft the server already granted (WESTERN-LAYER § 2.2: the animation must
+// not decide anything).
 let benchGrid = [null, null, null, null, null, null, null, null, null];
 let benchHeld = null; // {id, name, tile} — the stack in hand, or null
 let benchNote = ""; // the server's last word on the bench
@@ -545,10 +662,11 @@ function benchPlaced(id) {
 }
 
 // The icon or glyph one item's slot shows, cropped from the atlas the same
-// way the pack screen's slots are (D18).
-function itemIconEl(item) {
+// way the pack screen's slots are (D18). `px` is the slot's drawn edge for
+// the crop — the hand's carry calls with a smaller slot than the grid's.
+function itemIconEl(item, px) {
   if (item.tile && atlasImg.complete && atlasImg.naturalWidth > 0) {
-    const slotPx = spec.slot * scaleVal;
+    const slotPx = px !== undefined ? px : spec.slot * scaleVal;
     const k = slotPx * 0.76 / item.tile.w;
     const icon = document.createElement("div");
     icon.className = "icon";
@@ -588,6 +706,7 @@ function benchPreview() {
 }
 
 function benchCellClick(i) {
+  if (benchSwinging) return; // the smash is a performance; the bench waits
   const cell = benchGrid[i];
   if (benchHeld !== null) {
     const held = benchHeld;
@@ -607,10 +726,56 @@ function benchCellClick(i) {
 }
 
 function benchTakeClick(item, available) {
+  if (benchSwinging) return; // the smash is a performance; the bench waits
   if (available <= 0) return; // the pack does not hold one more of this
   benchHeld = { id: item.id, name: item.name, tile: item.tile };
   benchNote = "";
   paintBench(true);
+}
+
+// The hand (Phase 1b, unit 3): what the cursor carries while something is
+// in hand — "place the items in there with your hands", made visible. It is
+// chrome: pointer-events none, above the panel, following the mouse exactly
+// when the bench holds a stack, and it carries the stack's own icon.
+const benchHandEl = document.getElementById("bench-hand");
+const benchHandCarryEl = benchHandEl.querySelector(".carry");
+let handKey = "";
+function paintHand(name) {
+  const carrying = name === "bench" && benchHeld !== null && !benchSwinging;
+  benchHandEl.classList.toggle("visible", carrying);
+  if (!carrying) {
+    handKey = "";
+    return;
+  }
+  const key = String(benchHeld.id);
+  if (key !== handKey) {
+    handKey = key;
+    benchHandCarryEl.innerHTML = "";
+    benchHandCarryEl.appendChild(
+      itemIconEl(benchHeld, spec.slot * scaleVal * 0.6)
+    );
+  }
+}
+window.addEventListener("mousemove", (e) => {
+  if (!benchHandEl.classList.contains("visible")) return;
+  benchHandEl.style.transform =
+    `translate(${e.clientX - 12}px, ${e.clientY - 6}px)`;
+});
+
+// The burst: eight shards from the grid's centre at the impact's moment —
+// the shape flying apart as the grid clears. The directions are the CSS's
+// own (nth-child), the timing is the timeline's; this only lets them fly.
+// The cleanup rides each shard's own animation end, not a wall clock: a
+// paused frame holds the shards mid-air, and a stalled main thread removes
+// them when the flight actually ends.
+function spawnBurst() {
+  const burstEl = document.getElementById("bench-burst");
+  burstEl.innerHTML = "";
+  for (let i = 0; i < 8; i++) {
+    const s = document.createElement("span");
+    s.addEventListener("animationend", () => s.remove());
+    burstEl.appendChild(s);
+  }
 }
 
 // One swing at a time: the server owns the answer, and a second swing
@@ -619,22 +784,51 @@ async function benchSwingClick() {
   if (benchSwinging) return;
   benchSwinging = true;
   ui_click();
+  let answer;
   try {
-    const answer = JSON.parse(await craft_grid(JSON.stringify(benchGrid)));
-    if (answer.ok) {
-      benchGrid = [null, null, null, null, null, null, null, null, null];
-      benchHeld = null;
-      const made = (answer.outputs || []).map((o) => {
-        return o[1] + " " + benchItem(o[0]).name.replace(/_/g, " ");
-      }).join(", ");
-      benchNote = "made: " + made;
-    } else {
-      benchNote = answer.why;
-    }
-  } finally {
+    answer = JSON.parse(await craft_grid(JSON.stringify(benchGrid)));
+  } catch (e) {
+    answer = { ok: false, why: "the craft did not reach the bench" };
+  }
+  if (!answer.ok) {
+    // A refusal is not a smash: the hammer stays at rest, and the server's
+    // words are the feedback — the refusal is part of the feature
+    // (UI-DESIGN § 4.2), and it says why in the server's own voice.
+    benchNote = answer.why || "the craft did not reach the server";
     benchSwinging = false;
     paintBench(true);
+    return;
   }
+  // The server granted the craft before the hammer moved (D30): the pack
+  // is spent, and the smash is the performance of an answer that already
+  // is. The grid clears at the impact's moment — the shape flies apart,
+  // the result lands — and the timeline runs to its end before the bench
+  // takes a second swing. The client decides nothing here; it performs.
+  const made = (answer.outputs || []).map((o) => {
+    return o[1] + " " + benchItem(o[0]).name.replace(/_/g, " ");
+  }).join(", ");
+  const swingMs = spec.bench_swing_ms;
+  const impactMs = Math.round(swingMs * spec.bench_impact_pct / 100);
+  benchEl.classList.add("smashing");
+  window.setTimeout(() => {
+    benchGrid = [null, null, null, null, null, null, null, null, null];
+    benchHeld = null;
+    benchNote = "made: " + made;
+    spawnBurst();
+    // The flash restarts from its first frame every time, and its cleanup
+    // rides its own animation's end (see the listener below): a paused
+    // frame holds the glow, and the class is never left on to swallow the
+    // next craft's flash.
+    benchResultEl.classList.remove("flash");
+    void benchResultEl.offsetWidth;
+    benchResultEl.classList.add("flash");
+    paintBench(true);
+  }, impactMs);
+  window.setTimeout(() => {
+    benchEl.classList.remove("smashing");
+    benchSwinging = false;
+    paintBench(true);
+  }, swingMs + 300);
 }
 
 function paintBench(force) {
@@ -710,6 +904,15 @@ function paintBench(force) {
 
 document.getElementById("bench-swing").addEventListener("click", () => { benchSwingClick(); });
 
+// The result slot's flash comes off when its animation ends — the same
+// rule the burst shards follow: cleanup rides the animation's own end,
+// not a wall clock.
+benchResultEl.addEventListener("animationend", (e) => {
+  if (e.animationName === "bench-result-flash") {
+    benchResultEl.classList.remove("flash");
+  }
+});
+
 // The panel's state is the client's: `hud()` says which panel is open and
 // what the text panel carries. The page mirrors it every frame, so a panel
 // opened from anywhere (a key, a proof, a future screen) shows up the same
@@ -719,9 +922,11 @@ let textKey = "";
 function syncPanel(state) {
   if (!spec) return;
   const name = state.panel || "none";
+  const wasBench = panelName === "bench";
   crosshairEl.style.display = state.modal ? "none" : "";
   if (name === panelName && name !== "pack" && name !== "text" && name !== "bench") {
     panelEl.classList.remove("visible");
+    paintHand(name);
     return;
   }
   if (name === "none") {
@@ -730,6 +935,8 @@ function syncPanel(state) {
     packKey = "";
     textKey = "";
     benchEl.classList.remove("visible");
+    benchEl.classList.remove("panning");
+    paintHand(name);
     return;
   }
   panelName = name;
@@ -740,12 +947,24 @@ function syncPanel(state) {
     textBodyEl.style.display = "none";
     benchEl.classList.remove("visible");
     paintPack(JSON.parse(pack_view()));
+    paintHand(name);
   } else if (name === "bench") {
     panelTitleEl.textContent = "the bench";
     packGridEl.style.display = "none";
     textBodyEl.style.display = "none";
     benchEl.classList.add("visible");
+    // The camera settles onto the bench once per open (Phase 1b, unit 3):
+    // the panel's contents slide in by one cell's width — the player's own
+    // eyes moving to the bench, never a cutscene (D70). The world keeps
+    // running behind, and the body never moves. The timing is decision
+    // #2's proposal, carried by the client's own numbers.
+    if (!wasBench) {
+      benchEl.classList.remove("panning");
+      void benchEl.offsetWidth; // restart the animation from its first frame
+      benchEl.classList.add("panning");
+    }
     paintBench(false);
+    paintHand(name);
   } else if (name === "text") {
     const view = JSON.parse(pack_view());
     const key = view.text_title + "\u0000" + view.text_body;
@@ -757,6 +976,7 @@ function syncPanel(state) {
     packGridEl.style.display = "none";
     textBodyEl.style.display = "";
     benchEl.classList.remove("visible");
+    paintHand(name);
   }
 }
 
@@ -944,6 +1164,21 @@ window.addEventListener("keydown", (e) => {
   <div id="bench">
     <div id="bench-main">
       <div id="bench-grid"></div>
+      <div id="bench-burst" aria-hidden="true"></div>
+      <div id="bench-hammer" aria-hidden="true">
+        <svg viewBox="0 0 64 64" width="100%" height="100%">
+          <!-- the head: the palette's paper, iron at dusk -->
+          <rect x="4" y="12" width="18" height="40" rx="3"
+                fill="rgba(232,220,200,.85)"/>
+          <rect x="4" y="12" width="18" height="12" rx="3"
+                fill="rgba(232,220,200,.95)"/>
+          <!-- the rust band: the palette's own accent, a maker's mark -->
+          <rect x="4" y="28" width="18" height="7" fill="rgba(181,80,43,.85)"/>
+          <!-- the handle: the tan the panel's own labels wear -->
+          <rect x="22" y="27" width="38" height="9" rx="3" fill="#c9a27a"/>
+          <rect x="54" y="25" width="7" height="13" rx="2" fill="#c9a27a"/>
+        </svg>
+      </div>
       <div id="bench-result-wrap">
         <div id="bench-result" class="bslot"></div>
         <div id="bench-result-label">made</div>
@@ -953,6 +1188,17 @@ window.addEventListener("keydown", (e) => {
     <div id="bench-note"></div>
     <button id="bench-swing">swing the hammer</button>
   </div>
+</div>
+<div id="bench-hand" aria-hidden="true">
+  <svg width="36" height="36" viewBox="0 0 36 36">
+    <!-- the cuff: the rust band -->
+    <rect x="10" y="26" width="16" height="6" rx="2" fill="rgba(181,80,43,.8)"/>
+    <!-- the palm: the palette's paper, a glove at dusk -->
+    <rect x="9" y="9" width="18" height="19" rx="6" fill="rgba(232,220,200,.88)"/>
+    <!-- the thumb -->
+    <ellipse cx="8" cy="19" rx="4.5" ry="5.5" fill="rgba(232,220,200,.88)"/>
+  </svg>
+  <div class="carry"></div>
 </div>
 <div id="compass">
   <div class="needle"></div>
