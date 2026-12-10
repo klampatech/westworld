@@ -276,9 +276,13 @@ pub struct GltfModel {
     bone_of: Vec<Option<usize>>,
 }
 
-/// The walk, in radians: how far each leg swings at full stride, and when.
+/// The walk, in radians: how far each limb swings at full stride, and when.
 /// Diagonal pairs — a walk's own gait — with the lower legs following their
-/// upper leg a little late, the fold of a real stride.
+/// upper leg a little late, the fold of a real stride. The bones are matched
+/// BY NAME across every GLB, so each model's limbs carry names of its own:
+/// the horse's are front_/back_, the townsman's (D128) are thigh_/shin_ and
+/// upper_arm_/fore_arm_, and the rider's are not here at all — a seated
+/// rider's gait is the horse's.
 const SWING: &[(&str, f32, f32)] = &[
     ("front_upper.L", 0.0, 0.42),
     ("front_upper.R", 0.5, 0.42),
@@ -288,6 +292,17 @@ const SWING: &[(&str, f32, f32)] = &[
     ("front_lower.R", 0.62, 0.3),
     ("back_lower.L", 0.62, 0.3),
     ("back_lower.R", 0.12, 0.3),
+    // The townsman's walk (D128): the box townsman's own gait, amplitudes
+    // and phases carried over part for part — thighs against each other,
+    // shins with them, arms on the diagonal against the legs.
+    ("thigh_upper.L", 0.0, 0.5),
+    ("thigh_upper.R", 0.5, 0.5),
+    ("shin_lower.L", 0.0, 0.22),
+    ("shin_lower.R", 0.5, 0.22),
+    ("upper_arm.L", 0.5, 0.4),
+    ("upper_arm.R", 0.0, 0.4),
+    ("fore_arm.L", 0.5, 0.2),
+    ("fore_arm.R", 0.0, 0.2),
 ];
 
 /// The glTF material names build.py emits, mapped to the atlas materials
@@ -1065,6 +1080,139 @@ mod tests {
         let sun = Sun::default();
         let glb = rider_parsed().mesh(&pose, &atlas, &world, &sun);
         let boxed = crate::model_mesh::mesh_model(&box_rider, &pose, &atlas, &world, &sun);
+        let mut glb_lo = f32::MAX;
+        let mut glb_hi = f32::MIN;
+        let mut box_lo = f32::MAX;
+        let mut box_hi = f32::MIN;
+        for v in glb.vertices.chunks(VERTEX_FLOATS) {
+            glb_lo = glb_lo.min(v[1]);
+            glb_hi = glb_hi.max(v[1]);
+        }
+        for v in boxed.vertices.chunks(VERTEX_FLOATS) {
+            box_lo = box_lo.min(v[1]);
+            box_hi = box_hi.max(v[1]);
+        }
+        assert!(
+            (glb_hi - box_hi).abs() < 0.25,
+            "hat tops disagree: GLB {glb_hi} vs box {box_hi}"
+        );
+        assert!(
+            (glb_lo - box_lo).abs() < 0.25,
+            "boot bottoms disagree: GLB {glb_lo} vs box {box_lo}"
+        );
+    }
+
+    // ── the townsman (D128) ──────────────────────────────────────────────
+
+    const TOWNSMAN_GLB: &[u8] =
+        include_bytes!("../../../assets/models/townsman/townsman-rigged.glb");
+
+    fn townsman_parsed() -> GltfModel {
+        GltfModel::parse(TOWNSMAN_GLB).expect("the committed townsman GLB parses")
+    }
+
+    #[test]
+    fn the_townsman_glb_parses() {
+        let m = townsman_parsed();
+        assert!(!m.primitives.is_empty(), "no primitives parsed");
+        assert_eq!(m.bones.len(), m.joint_nodes.len());
+        assert_eq!(m.bones.len(), 11, "the townsman rig has eleven bones");
+        let mut tris = 0;
+        for prim in &m.primitives {
+            assert_eq!(prim.positions.len(), prim.normals.len());
+            assert_eq!(prim.positions.len(), prim.uvs.len());
+            assert_eq!(prim.positions.len(), prim.joints.len());
+            assert_eq!(prim.positions.len(), prim.weights.len());
+            assert!(prim.indices.len() % 3 == 0, "indices are not triangles");
+            tris += prim.indices.len() / 3;
+            for w in &prim.weights {
+                let sum: f32 = w.iter().sum();
+                assert!((sum - 1.0).abs() < 0.01, "weights sum to {sum}");
+            }
+        }
+        assert_eq!(tris, 1840, "the townsman lost or gained tris in the export");
+    }
+
+    #[test]
+    fn the_townsman_stands_on_the_ground_at_its_root() {
+        // The standing contract: the root is the feet, because the server
+        // publishes the townsman's position as his feet (the same convention
+        // the box townsman is drawn at). So the boots sit on the pose's y,
+        // the hat tops out at about 2 m, and nothing hangs below the ground.
+        let m = townsman_parsed();
+        let pose = Pose {
+            position: [8.5, 41.0, 8.5],
+            yaw: 0.0,
+            gait: 0.0,
+            stride: 0.0,
+        };
+        let mesh = m.mesh(&pose, &atlas(), &flat_world(), &Sun::default());
+        assert!(!mesh.vertices.is_empty());
+        let mut min_y = f32::MAX;
+        let mut max_y = f32::MIN;
+        for v in mesh.vertices.chunks(VERTEX_FLOATS) {
+            for f in v {
+                assert!(f.is_finite(), "a townsman vertex went non-finite");
+            }
+            min_y = min_y.min(v[1]);
+            max_y = max_y.max(v[1]);
+        }
+        assert!(
+            (min_y - 41.0).abs() < 0.1,
+            "the boots are not on the ground: min y {min_y}"
+        );
+        let height = max_y - 41.0;
+        assert!(
+            (1.8..2.1).contains(&height),
+            "the townsman is {height} m tall — a man, not a giant or a child"
+        );
+    }
+
+    #[test]
+    fn a_walking_townsman_differs_from_a_standing_one() {
+        // The gait the client swings is the townsman's own (D47's rule, the
+        // box channel's phases carried over): the legs and arms must move
+        // when the stride does, or the GLB townsman slides along like a
+        // statue on a conveyor.
+        let m = townsman_parsed();
+        let world = flat_world();
+        let atlas = atlas();
+        let sun = Sun::default();
+        let still = m.mesh(&standing(), &atlas, &world, &sun);
+        let walking = m.mesh(
+            &Pose {
+                gait: 0.25,
+                stride: 1.0,
+                ..standing()
+            },
+            &atlas,
+            &world,
+            &sun,
+        );
+        assert_eq!(still.vertices.len(), walking.vertices.len());
+        assert_ne!(still.vertices, walking.vertices, "the limbs do not move");
+    }
+
+    #[test]
+    fn the_glb_townsman_and_the_box_townsman_agree_on_the_ground_convention() {
+        // Both channels place the townsman's root at his feet, so the two
+        // figures must stand at the same heights. This pins the convention
+        // the server's published position (his feet) is written against: if
+        // the GLB townsman's root ever drifts from the box townsman's, he
+        // floats or sinks in the game, and this test says so first.
+        let box_townsman: Model =
+            serde_json::from_str(include_str!("../../../assets/models/townsman.json")).unwrap();
+        let pose = Pose {
+            position: [8.5, 41.0, 8.5],
+            yaw: 0.0,
+            gait: 0.0,
+            stride: 0.0,
+        };
+        let world = flat_world();
+        let atlas = atlas();
+        let sun = Sun::default();
+        let glb = townsman_parsed().mesh(&pose, &atlas, &world, &sun);
+        let boxed = crate::model_mesh::mesh_model(&box_townsman, &pose, &atlas, &world, &sun);
         let mut glb_lo = f32::MAX;
         let mut glb_hi = f32::MIN;
         let mut box_lo = f32::MAX;
