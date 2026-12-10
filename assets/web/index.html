@@ -322,7 +322,10 @@
              calc(var(--card-gap) * var(--s) * .75) calc(var(--pad) * var(--s) * .6);
     display: flex; flex-direction: column; gap: 2px; }
   .pcard.done { opacity: .55; }
-  .phead { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+  .phead { display: flex; align-items: baseline; gap: 8px; min-width: 0;
+    /* D137: the kind's seal is nailed at the card's top-right; the title
+       ellipsises before it reaches the stamp rather than under it. */
+    padding-right: calc(38px * var(--s)); }
   .ptag { color: var(--rust); text-transform: uppercase; letter-spacing: 1px;
     white-space: nowrap;
     font-size: calc(var(--body-px) * var(--s) * .72); }
@@ -345,6 +348,25 @@
     color: var(--rust); border: 1px solid var(--rust); border-radius: 2px;
     padding: 2px 8px; text-transform: uppercase; letter-spacing: 1px;
     font-size: calc(var(--body-px) * var(--s) * .8); }
+  /* The posting's seal (D137, roadmap F2): the town's stamp for the kind,
+     cropped from the atlas tile the client's board_view resolved through
+     the server's manifest (D18's resolution, for a tile that is not a
+     block). Nailed at the card's top-right, the way a posted notice is
+     stamped. The 30px is the page's own number: ui_spec() carries no seal
+     yet, and the spec is the features track's column — when F2's server
+     carries an objective, its icon rides beside the kind tag at 18px. */
+  .pseal { position: absolute; right: calc(var(--pad) * var(--s) * .5);
+    top: calc(var(--pad) * var(--s) * .5);
+    width: calc(30px * var(--s)); height: calc(30px * var(--s));
+    background-repeat: no-repeat;
+    /* The tile is a square of parchment with the wax pressed into it; the
+       clip turns the patch into the stamp, so the dark card shows around a
+       round seal instead of a square label. The wax disc sits inside the
+       clip's own circle with margin to spare — the crop squares the blob
+       with 12% padding, and the wax never reaches the tile's corners. */
+    border-radius: 50%; overflow: hidden; }
+  .pobjicon { width: calc(18px * var(--s)); height: calc(18px * var(--s));
+    background-repeat: no-repeat; flex: none; align-self: center; }
   .bempty { color: #c9a27a; font-size: calc(var(--body-px) * var(--s)); }
   /* The compass: a simple indicator of which way is north. */
   #compass { position: fixed; right: 16px; top: 16px; width: 60px; height: 60px;
@@ -626,7 +648,7 @@ const atlasImg = new Image();
 atlasImg.src = "/atlas.png";
 // When the atlas arrives, the cached pack picture is stale (icons were
 // glyphs): drop the key so the next frame repaints with the real tiles.
-atlasImg.onload = () => { packKey = ""; benchKey = ""; };
+atlasImg.onload = () => { packKey = ""; benchKey = ""; boardKey = ""; };
 
 function openPanel(name) {
   // The client owns the state; the page only asks and releases the mouse.
@@ -1028,7 +1050,33 @@ function paintBoard(view, client) {
     title.className = "ptitle";
     title.textContent = p.title;
     head.appendChild(title);
+    // The objective icon (D137): F2's server will carry an objective on a
+    // posting; when it does, the client resolves its icon the same way it
+    // resolves the seal, and the page draws it beside the kind tag. Until
+    // then this never fires, and no card wears an icon it has no objective
+    // for.
+    if (p.objective_icon && atlasImg.complete && atlasImg.naturalWidth > 0) {
+      const oi = document.createElement("span");
+      oi.className = "pobjicon";
+      const ok = 18 * scaleVal / p.objective_icon.w;
+      oi.style.backgroundImage = "url(/atlas.png)";
+      oi.style.backgroundSize = (atlasImg.naturalWidth * ok) + "px auto";
+      oi.style.backgroundPosition = (-p.objective_icon.x * ok) + "px " + (-p.objective_icon.y * ok) + "px";
+      head.appendChild(oi);
+    }
     el.appendChild(head);
+    // The seal (D137): the kind's stamp, cropped from the atlas tile the
+    // client resolved through the server's manifest. No seal, no stamp —
+    // the page invents none.
+    if (p.seal && atlasImg.complete && atlasImg.naturalWidth > 0) {
+      const seal = document.createElement("span");
+      seal.className = "pseal";
+      const k = 30 * scaleVal / p.seal.w;
+      seal.style.backgroundImage = "url(/atlas.png)";
+      seal.style.backgroundSize = (atlasImg.naturalWidth * k) + "px auto";
+      seal.style.backgroundPosition = (-p.seal.x * k) + "px " + (-p.seal.y * k) + "px";
+      el.appendChild(seal);
+    }
     const body = document.createElement("div");
     body.className = "pbody";
     body.textContent = p.body;

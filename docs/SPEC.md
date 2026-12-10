@@ -1418,6 +1418,94 @@ This spec is ready to be built when:
 
 Each decision is atomic: when, what, why, and what was rejected.
 
+**D137 — 2026-12-10 — The board's cards wear the town's seal: roadmap F2's
+art half. Six wax seals — one per posting kind (`seal_job`, `seal_bounty`,
+`seal_lost_herd`, `seal_price`, `seal_notice`, `seal_rumour`) — and three
+objective pictograms (`obj_kill`, `obj_deliver`, `obj_reach`) are generated,
+committed as overlays, sliced by asset-gen into nine atlas tiles, measured
+by the rule checks on the composite (221 checks, 0 failures), and wired
+into the running board: every posting card wears the seal its kind names,
+cropped from the tile the server's manifest resolved.**
+
+**The pipeline is D136's, extended.** The runbook § 3's rule is kept exactly:
+the base atlas stays byte-reproducible from `materials.rs` (116 painted
+tiles, unchanged); the generated sheets are committed overlays under
+`assets/overlays/` (`post-seals.png`, `notice-seal.png`, `price-seal.png`,
+`rumour-seal.png`, `objective-icons.png`), reviewed as files, never
+regenerated; `icons.rs` slices them; `check_atlas` measures every icon tile —
+green, tonal variation, structure floor, saturation cap — and fails the build
+on a violation. The seam rule does not apply, as with the sign slices: an
+icon is not a tiling texture.
+
+**The slice is content-aware, not a blind grid.** The generation does not
+guarantee a seal sits dead-centre in its cell, so each cell is cropped to
+its own content: the parchment's tone is measured from a four-pixel border
+ring, every pixel that departs from it by more than 40 luminance is content,
+the content box is padded 12% of its own side, squared about its centre, and
+box-averaged down to 32×32. The 12% is a measured correction: at 8% the
+flag's pole grazed the tile's edge in the first contact sheet.
+
+**Three cells of the shared sheet came out wrong, and the picture caught
+them.** The first seal sheet (3×2) delivered hammer, star and longhorn skull
+in its top row, but its bottom row failed review: the coin too faint to read,
+the whisper curves too small in the tile, the bottom-right symbol unreadable.
+Those three kinds — price, notice, rumour — each wear their own whole-frame
+generation instead, which is why the module carries five overlays and not
+two. Two further traps are recorded where the next agent will find them: mmx
+returned **JPEGs carrying `.png` extensions** (converted to PNG24 before
+committing — the decoder refused the signature), and the DOM's square tile
+read as a square parchment patch on the dark card until the seal's span took
+a circular clip — the wax disc sits inside the clip's circle with margin to
+spare, because the crop squares the blob with 12% padding.
+
+**The wiring goes through the manifest, not a second copy.** `board_view()`
+attaches each posting a `seal` tile — `seal_<kind>` resolved through the
+atlas manifest the server shipped, the same resolution D18 gives a block
+item's icon — and the page crops `/atlas.png` with those numbers. The client
+decides no word of the posting; it only knows which stamp the town's board
+wears for a kind. The objective icons ride the same path (`obj_<kind>`,
+attached when a posting carries an objective): F2's server does not carry an
+objective yet, so the branch never fires today, and the proof asserts that no
+card wears an icon it has no objective for. The page's own numbers are
+minimal and named: the seal displays at 30 px and the objective icon at 18 px,
+page-local because `ui_spec()` carries no seal and the spec module is the
+features track's column; the card head takes a 38 px right pad so the title
+ellipsises before the stamp rather than under it.
+
+**The proof is the picture.** `tools/proofs/d137-board-seals.py` starts a
+daylight server (`--hour 11 --day-length 86400`) on its own port, dismisses
+the title through Play, opens the board, and asserts: every card wears
+exactly one seal, and each seal's background position is the manifest tile
+for its kind at the rendered scale (sub-pixel tolerance); the edit log is the
+same before and after; the console stayed clean. It prints **D137 PROOF
+PASSED: every card wears the manifest's seal** — six kinds, six stamps. The
+pictures: `docs/proofs/d137-board-seals-panel.png` / `-panel-lower.png` (the
+six cards, both scrolls) and the stacked pair
+`d137-board-seals-before-after.png` against the pre-seal board. Independently
+of the proof's own assertion, the rendered seals were pixel-matched against
+the atlas tiles: the notice card's seal matches `seal_notice` at MSE 149
+(next-best 948), the job card `seal_job` at 500, the lost-herd card
+`seal_lost_herd` at 577, the bounty card's star confirmed by eye, the price
+and rumour cards at 351 and 261. The standing board proofs
+(`docs/proofs/board-0*.png`) were re-shot on the current tree and the town
+regression (`tools/proofs/town.sh`, 8 frames) re-shot clean.
+
+**What was rejected.** Painted tiles for the seals: the seal is iconography,
+and the generated overlay is the sanctioned path for a wanted image (D136);
+a procedural painter in `materials.rs` would have been a second, cruder art
+system beside it. One shared sheet for all nine icons: three of its cells
+failed review, and a wrong seal on a card is worse than no seal — the wrong
+kind's stamp on a posting is a lie about who posted it. A client-side
+kind→tile table in the page: the page keeps no second copy of any number
+(UI-DESIGN § 1); the manifest the server ships is the single source. A
+transparent-background tile (alpha out of the atlas): the gutter logic and
+every check assume opaque tiles, and the circular clip in the DOM gives the
+same read without touching the atlas's contract.
+
+**The number.** D137: `origin/main`'s log ends at D136 (merged), and no open
+branch claims D137 or above (the features worktree's latest is D135, the
+money feature, spoken for and unmerged).
+
 **D136 — 2026-12-10 — The general store has a painted sign: roadmap F1's
 hero overlay. The generated sign (`assets/overlays/store-sign.png`,
 committed, never regenerated) is composited by asset-gen over the generated

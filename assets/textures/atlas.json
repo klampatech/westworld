@@ -1067,6 +1067,123 @@
           "h": 32
         }
       ]
+    },
+    {
+      "name": "seal_job",
+      "allows_green": false,
+      "tiles": [
+        {
+          "index": 122,
+          "x": 362,
+          "y": 290,
+          "w": 32,
+          "h": 32
+        }
+      ]
+    },
+    {
+      "name": "seal_bounty",
+      "allows_green": false,
+      "tiles": [
+        {
+          "index": 123,
+          "x": 398,
+          "y": 290,
+          "w": 32,
+          "h": 32
+        }
+      ]
+    },
+    {
+      "name": "seal_lost_herd",
+      "allows_green": false,
+      "tiles": [
+        {
+          "index": 124,
+          "x": 434,
+          "y": 290,
+          "w": 32,
+          "h": 32
+        }
+      ]
+    },
+    {
+      "name": "seal_price",
+      "allows_green": false,
+      "tiles": [
+        {
+          "index": 125,
+          "x": 470,
+          "y": 290,
+          "w": 32,
+          "h": 32
+        }
+      ]
+    },
+    {
+      "name": "seal_notice",
+      "allows_green": false,
+      "tiles": [
+        {
+          "index": 126,
+          "x": 2,
+          "y": 326,
+          "w": 32,
+          "h": 32
+        }
+      ]
+    },
+    {
+      "name": "seal_rumour",
+      "allows_green": false,
+      "tiles": [
+        {
+          "index": 127,
+          "x": 38,
+          "y": 326,
+          "w": 32,
+          "h": 32
+        }
+      ]
+    },
+    {
+      "name": "obj_kill",
+      "allows_green": false,
+      "tiles": [
+        {
+          "index": 128,
+          "x": 74,
+          "y": 326,
+          "w": 32,
+          "h": 32
+        }
+      ]
+    },
+    {
+      "name": "obj_deliver",
+      "allows_green": false,
+      "tiles": [
+        {
+          "index": 129,
+          "x": 110,
+          "y": 326,
+          "w": 32,
+          "h": 32
+        }
+      ]
+    },
+    {
+      "name": "obj_reach",
+      "allows_green": false,
+      "tiles": [
+        {
+          "index": 130,
+          "x": 146,
+          "y": 326,
+          "w": 32,
+          "h": 32
+        }
+      ]
     }
   ]
 }
