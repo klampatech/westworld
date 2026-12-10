@@ -3,6 +3,90 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+## 2026-12-09 — The GLB horse's head is un-tucked (D125): the neck reaches
+forward, the muzzle is at the front of the face, and the mounted view now
+holds the neck — D124's named finding closes with a model change and a
+before/after picture, not a measurement.
+
+- **Landed as an art unit** on branch `feat/d125-horse-repose`, cut from
+  `feat/d124-glb-horse-in-game` (stacked: PR #53 → #55 → this one). **D125**
+  is the number (checked at claim time: `origin/main`'s log ends at D123,
+  the only open branch claimed D124 — this one).
+
+- **The change is the spec, not the script.** `tools/props/specs/horse.json`
+  re-poses the whole head chain: neck bone `[0,0.52,1.22] → [0,0.88,1.62]`
+  (up-forward from the withers), head bone `→ [0,1.18,1.48]` (forward, slightly
+  down), neck cone rot −42° (base buried in the chest), head cone rot −120°
+  (thick end at the skull), muzzle forward at y 1.28 (past the head's
+  face-end — where a muzzle belongs), ears on top of the skull, mane along
+  the crest mid-neck-to-poll. Same 31 parts, same segment counts: **1852
+  tris, height 1.769 m**, so the gltf tests' triangle/height assertions hold
+  untouched. The spec's render cameras moved with the silhouette (front view
+  now shoots the head side; side view frames the profile).
+
+- **Three build-and-read passes**, each judged on the picture with
+  `minimax__understand_image`: (1) the re-pose — "the neck does reach
+  forward and upward from the chest", "no obvious gaps or detached parts",
+  posed render reads as a walking horse; (2) the side read found a stray
+  dark sliver at the withers — the mane's bottom tip; (3) the mane
+  shortened — the remaining sliver classified as the mane itself, connected
+  and along the crest, which is what a mane is; further tucking would lose
+  it (D122's lesson runs both ways).
+
+- **The in-game proof is a new script**, `tools/proofs/horse-repose.py`:
+  walk **past** the rail horse (the horses face north and the spawn is
+  south — a "walk up" photographs the tail, which is why D124's closeup read
+  awkwardly), closeup at the head, full silhouette from the north, mount,
+  ride. Before/after at identical cameras on a daylight server
+  (`--port 8377 --no-world --spawn 34,16 --hour 11 --day-length 86400`):
+  the **before** ridden frame holds no neck, no head, no ears; the **after**
+  ridden frame holds the neck, the mane and the tops of the ears — and they
+  stay in frame while the horse moves (`-ridden-moving.png`). The closeup
+  compare reads: before "the head is lower and mostly obscured", after "the
+  neck extends forward and the head is raised higher".
+
+- **Verified** (all executed): `blender --background --factory-startup
+  --python tools/props/build.py -- --spec tools/props/specs/horse.json` →
+  **BUILD OK**, 1852 tris, height 1.769 m, `front_upper_leg.L` travels
+  0.229 m under the pose test, blocks remesh written; `cargo test
+  --workspace` green (167 client tests, including the seven gltf tests
+  against the **new** committed GLB); `cargo clippy --workspace --all-targets
+  -D warnings` clean; `cargo build --release` green. The route answered 200
+  `model/gltf-binary` at **242,144 bytes** (the re-posed file, not D124's
+  243,272) and the after shots are the proof the client drew that file.
+  Pictures: `docs/proofs/d125-repose-before-*.png` / `-after-*.png` (street,
+  closeup, full, ridden, ridden-moving), the compares
+  `d125-repose-compare-{closeup,ridden,full}.png`, and the model renders
+  `d125-horse-repose-render{,-side,-posed}.png` — each read with the vision
+  API.
+
+- **Not verified / named:** no human has ridden the re-posed horse. The wasm
+  client was **not** rebuilt — no client code changed (the GLB is fetched
+  from the server at runtime; the host suite parses the committed file). The
+  dark facets on the head in the game shots are the sun/shadow terms plus
+  the leather muzzle map — present identically in the before shots, not a
+  re-pose regression, but not a polish pass either. The after-full read
+  calls the neck slightly undersized against the torso at distance; the box
+  horse's proportions are the reference and every render pass reads "horse",
+  so this is named, not chased.
+
+- **The merge queue moved with this unit** (standing merge rule, PR #45 —
+  CI green, merge commit, no approval): #53 (D122), #55 (D124) and this PR
+  were merged in stack order; this PR was retargeted to `main` over REST
+  before its merge, per the stacked-PR rule.
+
+- **The ONE next task.** **The rider model through `build.py`** — the batch
+  the focus named after the horse (D122's handoff: "the rider (cast figure
+  on the horse) is the batch the focus named; `build.py` takes it as one
+  more spec"). The cast treatment is settled (`character-prototype.py`,
+  D90/D91) and a box rider already exists in the game (`/models/rider.json`);
+  the unit is `tools/props/specs/rider.json` → a rigged, posed, render-
+  judged GLB — a **seated** figure, because the mounted view is the view
+  Kyle rides in — then the client's gltf path draws the mounted rider from
+  it the way D124 did for the horse (the seat stays the box saddle's, D30).
+  Render-judge it the D122/D125 way: both cameras, vision reads, the pose
+  test, and a picture under `docs/proofs/` before the handoff closes.
+
 ## 2026-12-10 — The rigged horse is in the game (D124): `westworld-client`
 now speaks glTF — a dependency-free GLB loader, CPU skinning with a
 procedural walk, and the server serving `horse-rigged.glb` so every horse
