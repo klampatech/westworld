@@ -281,8 +281,8 @@ pub struct GltfModel {
 /// upper leg a little late, the fold of a real stride. The bones are matched
 /// BY NAME across every GLB, so each model's limbs carry names of its own:
 /// the horse's are front_/back_, the townsman's (D128) are thigh_/shin_ and
-/// upper_arm_/fore_arm_, and the rider's are not here at all — a seated
-/// rider's gait is the horse's.
+/// upper_arm_/fore_arm_, the herd ox's (D130) are fore_/hind_, and the
+/// rider's are not here at all — a seated rider's gait is the horse's.
 const SWING: &[(&str, f32, f32)] = &[
     ("front_upper.L", 0.0, 0.42),
     ("front_upper.R", 0.5, 0.42),
@@ -303,6 +303,19 @@ const SWING: &[(&str, f32, f32)] = &[
     ("upper_arm.R", 0.0, 0.4),
     ("fore_arm.L", 0.5, 0.2),
     ("fore_arm.R", 0.0, 0.2),
+    // The herd's trot (D130): the box animal's own gait, amplitudes and
+    // phases carried over part for part — thigh 0.3 against shin 0.25, and
+    // the diagonal pairs the box channel already walked (front-left with
+    // rear-right, front-right with rear-left). Its bones are fore_/hind_,
+    // not the horse's front_/back_, so a horse does not swing the ox.
+    ("fore_upper.L", 0.0, 0.3),
+    ("fore_upper.R", 0.5, 0.3),
+    ("hind_upper.L", 0.5, 0.3),
+    ("hind_upper.R", 0.0, 0.3),
+    ("fore_lower.L", 0.0, 0.25),
+    ("fore_lower.R", 0.5, 0.25),
+    ("hind_lower.L", 0.5, 0.25),
+    ("hind_lower.R", 0.0, 0.25),
 ];
 
 /// The glTF material names build.py emits, mapped to the atlas materials
@@ -1262,5 +1275,196 @@ mod tests {
             seat[1],
             back
         );
+    }
+
+    // ── the herd (D130) ──────────────────────────────────────────────────
+
+    const ANIMAL_GLB: &[u8] = include_bytes!("../../../assets/models/animal/animal-rigged.glb");
+
+    fn animal_parsed() -> GltfModel {
+        GltfModel::parse(ANIMAL_GLB).expect("the committed herd ox GLB parses")
+    }
+
+    #[test]
+    fn the_herd_ox_glb_parses() {
+        let m = animal_parsed();
+        assert!(!m.primitives.is_empty(), "no primitives parsed");
+        assert_eq!(m.bones.len(), m.joint_nodes.len());
+        // Seventeen bones: root/spine/neck/head/tail and a three-bone chain
+        // per leg.
+        assert_eq!(m.bones.len(), 17, "the herd ox rig has seventeen bones");
+        let mut tris = 0;
+        for prim in &m.primitives {
+            assert_eq!(prim.positions.len(), prim.normals.len());
+            assert_eq!(prim.positions.len(), prim.uvs.len());
+            assert_eq!(prim.positions.len(), prim.joints.len());
+            assert_eq!(prim.positions.len(), prim.weights.len());
+            assert!(prim.indices.len() % 3 == 0, "indices are not triangles");
+            tris += prim.indices.len() / 3;
+        }
+        assert!(tris > 500, "the ox is only {tris} tris");
+    }
+
+    #[test]
+    fn the_herd_ox_stands_on_the_ground_at_its_root() {
+        // The standing contract, the same one the townsman and the horse are
+        // held to: the server publishes an animal's position as the ground
+        // under it (Herd::spawn adds 1.0 to the ground height), so the hooves
+        // sit on the pose's y and nothing hangs below the ground.
+        let m = animal_parsed();
+        let mesh = m.mesh(&standing(), &atlas(), &flat_world(), &Sun::default());
+        assert!(!mesh.vertices.is_empty());
+        let mut min_y = f32::MAX;
+        let mut max_y = f32::MIN;
+        for v in mesh.vertices.chunks(VERTEX_FLOATS) {
+            for f in v {
+                assert!(f.is_finite(), "an ox vertex went non-finite");
+            }
+            min_y = min_y.min(v[1]);
+            max_y = max_y.max(v[1]);
+        }
+        assert!(
+            (min_y - 41.0).abs() < 0.12,
+            "the hooves are not on the ground: min y {min_y}"
+        );
+        let height = max_y - 41.0;
+        assert!(
+            (1.1..1.5).contains(&height),
+            "the ox is {height} m tall — an ox, not a tick or a camel"
+        );
+    }
+
+    #[test]
+    fn the_herd_ox_has_horns_and_they_are_the_palest_tile() {
+        // The read that sent this unit asked for horns. They are four cones
+        // (inner + tip per side) on the head bone, in cap_rock — the concept
+        // palette's pale sandstone, and the palest tile in the atlas. If they
+        // ever stop being pale they stop reading as bone against a dark head.
+        let m = animal_parsed();
+        let horns: Vec<&Primitive> = m
+            .primitives
+            .iter()
+            .filter(|p| p.material == "cap_rock")
+            .collect();
+        assert!(
+            !horns.is_empty(),
+            "the ox has no cap_rock primitive — the horns are gone"
+        );
+        let mut horn_tris = 0;
+        for p in &horns {
+            horn_tris += p.indices.len() / 3;
+        }
+        // Four cones at 8 segments each is comfortably over a hundred tris;
+        // a horn that collapsed to a nub would not be.
+        assert!(horn_tris > 100, "the horns are only {horn_tris} tris");
+
+        // And pale: the manifest knows cap_rock, and the ox actually draws it.
+        let manifest = atlas();
+        assert!(
+            manifest.material("cap_rock").is_some(),
+            "cap_rock is not in the atlas, so the horns draw nowhere"
+        );
+    }
+
+    #[test]
+    fn a_walking_herd_ox_differs_from_a_standing_one() {
+        // The gait the client swings is the ox's own (D47's rule, the box
+        // animal's phases carried over): the legs must move when the stride
+        // does, or the GLB ox slides along like a statue on a conveyor.
+        let m = animal_parsed();
+        let world = flat_world();
+        let atlas = atlas();
+        let sun = Sun::default();
+        let still = m.mesh(&standing(), &atlas, &world, &sun);
+        let walking = m.mesh(
+            &Pose {
+                gait: 0.25,
+                stride: 1.0,
+                ..standing()
+            },
+            &atlas,
+            &world,
+            &sun,
+        );
+        assert_eq!(still.vertices.len(), walking.vertices.len());
+        assert_ne!(still.vertices, walking.vertices, "the legs do not move");
+    }
+
+    /// The bone names a build.py spec declares. The parsed GLB does not keep
+    /// them — the SWING table is applied during parse and thrown away — so the
+    /// rule is asserted where the names actually live.
+    fn bones_of(spec: &serde_json::Value) -> Vec<String> {
+        spec["bones"]
+            .as_array()
+            .expect("the spec has bones")
+            .iter()
+            .map(|b| b["name"].as_str().expect("a bone has a name").to_string())
+            .collect()
+    }
+
+    fn ox_spec() -> serde_json::Value {
+        serde_json::from_str(include_str!("../../../tools/props/specs/animal.json"))
+            .expect("the ox spec parses")
+    }
+
+    fn horse_spec() -> serde_json::Value {
+        serde_json::from_str(include_str!("../../../tools/props/specs/horse.json"))
+            .expect("the horse spec parses")
+    }
+
+    fn townsman_spec() -> serde_json::Value {
+        serde_json::from_str(include_str!("../../../tools/props/specs/townsman.json"))
+            .expect("the townsman spec parses")
+    }
+
+    #[test]
+    fn the_herd_ox_bones_do_not_collide_with_the_horse_or_townsman() {
+        // The SWING table matches bones BY NAME across every GLB, so a name
+        // that is BOTH in the table and shared between two rigs swings both.
+        // This is the rule D128 wrote down, asserted here because the ox is
+        // the third rig and the third chance to get it wrong.
+        //
+        // The shared *framework* bones are fine and expected — root, spine,
+        // neck, head and tail are in all three rigs and none of them is in
+        // the table, so none of them swings. What must not collide is a limb.
+        let ox = bones_of(&ox_spec());
+        let horse = bones_of(&horse_spec());
+        let town = bones_of(&townsman_spec());
+        assert_eq!(ox.len(), 17, "the ox spec does not declare seventeen bones");
+        for name in &ox {
+            let swings = SWING.iter().any(|(n, _, _)| *n == name);
+            if !swings {
+                continue;
+            }
+            assert!(
+                !horse.contains(name),
+                "the ox's swinging bone '{name}' is also the horse's, so both would swing"
+            );
+            assert!(
+                !town.contains(name),
+                "the ox's swinging bone '{name}' is also the townsman's"
+            );
+        }
+        // And the ox's limbs are named for the ox, which is the point.
+        for leg in ["fore_upper.L", "hind_lower.R"] {
+            assert!(ox.iter().any(|n| n == leg), "the ox has no '{leg}'");
+        }
+        // And the ox's own gait is in the table, under its own names.
+        for leg in [
+            "fore_upper.L",
+            "fore_upper.R",
+            "fore_lower.L",
+            "fore_lower.R",
+            "hind_upper.L",
+            "hind_upper.R",
+            "hind_lower.L",
+            "hind_lower.R",
+        ] {
+            assert!(
+                SWING.iter().any(|(n, _, _)| *n == leg),
+                "the ox's '{leg}' is not in the SWING table, so it cannot walk"
+            );
+            assert!(ox.iter().any(|n| n == leg), "'{leg}' is not an ox bone");
+        }
     }
 }

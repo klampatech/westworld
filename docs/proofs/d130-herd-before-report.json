@@ -1,0 +1,13 @@
+{
+  "url": "http://localhost:8391",
+  "herd": 8,
+  "entity_triangles": 11168,
+  "start_distance": 28.33700982952202,
+  "herd_distance": 7.632301456792253,
+  "closeup_distance": 2.771714182184426,
+  "final": {
+    "entity_triangles": 11168,
+    "animals": 8
+  },
+  "errors": []
+}

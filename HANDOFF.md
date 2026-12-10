@@ -3,6 +3,95 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+## 2026-12-10 — The herd is in the game (D130): `tools/props/specs/animal.json`
+→ a pose-tested, rigged, **longhorn-ox** GLB that the client draws on every
+body the server publishes at `/animals` — the fourth body through the
+pipeline, after the horse (D124), the rider (D126) and the townsman (D128).
+Eight animals that were “a crude stack of boxes” with no visible horns now
+have horns, a muzzle, eyes, a shoulder hump and legs with knees.
+
+- **Landed as an art unit** on branch `feat/d130-herd-glb`, cut from
+  `origin/main` at `99be631` (the D128 merge). **D130** is the number; **D129
+  is deliberately left free** for the agent working `feat/phase-1c-board`
+  (PR #60), which claimed D128 before it merged — I told it so on the PR
+  ([comment 7580902991](https://github.com/klampatech/westworld/pull/60#issuecomment-7580902991))
+  and PR #60 is still **open** and still needs renumbering. Do not merge it
+  over the collision.
+
+- **Why not the handoff's named task.** The ONE next task was the player's
+  own body through `build.py`. I did not do it, and the reason is evidence:
+  `Game::set_players` in `crates/westworld-client/src/game.rs` **drops this
+  client's own body** — “the camera is inside that body” — so a solo player
+  never sees `player.json`. It would have failed the focus directive's rule
+  that a unit must land something a human can SEE. The herd is the runner-up
+  the D128 entry named, it is 8 bodies always in the world, and it is the
+  last box body left. **The player body is still the real next task** — it
+  just needs a third-person or mirror path to be visible at all, and that is
+  a design decision, not an art one.
+
+- **The model.** 38 parts, 17 bones (root/spine/neck/head/tail plus a
+  three-bone chain per leg), **2228 tris, height 1.319 m** hoof-to-horn-tip.
+  Root at the ground under the chest — the origin the server publishes
+  (`Herd::spawn` adds 1.0 to the ground height), so the swap does not move
+  the herd. Four materials, all already in the atlas and all passing through
+  `atlas_material` unchanged (`horse_coat`, `horse_dark`, `skin`, and
+  `cap_rock` for the horns), so **the atlas is untouched: 146 checks, 0
+  failures**, same as before. Pose test swings `fore_upper.L` −30° and
+  measures `fore_hoof.L` travel **0.392 m**.
+
+- **Three build-and-read passes, because the first two were wrong.** (1) The
+  first spec stood **1.579 m** — 60% over the box animal — and placed the
+  horns as two independent cones that never met: “a horizontal cream
+  appendage across the forehead”, floating shards. (2) Rebuilt at 1.31 m with
+  the horn segments computed to meet (the inner cone's tip lands exactly on
+  the tip cone's base), eyes added, ears moved off the horn bases: “no major
+  detached pieces … strongly suggest a longhorn ox”. (3) Buried the horn
+  bases into the skull.
+
+- **A real pipeline bug, found by a test.** `build.py`'s proof world makes a
+  `cap_rock` material before the spec's own materials, and Blender's
+  `materials.new` does not refuse a duplicate name — it appends `.001`. So
+  the spec's `cap_rock` exported as `cap_rock.001`, and the client maps an
+  unknown material name through and then **skips it**: the horns would have
+  looked right in the render and drawn **nowhere** in game. `material()` now
+  reuses a same-named material when it is the same colour and refuses when it
+  is not. The fix is **byte-neutral**: rebuilt from their own specs, the
+  `horse`, `rider` and `townsman` GLBs are `cmp`-identical to the committed
+  files. Worth remembering — this is the failure mode D21's “a human looks at
+  the picture” rule exists for, and only the client test caught it.
+
+- **Verified, and what each command printed.** `cargo fmt --all` clean;
+  `cargo test --workspace` all green (**184 client tests**, 0 failed);
+  `cargo clippy --workspace --all-targets -- -D warnings` clean **and** the
+  same on `wasm32-unknown-unknown` (the client changed); `cargo build
+  --release` Finished; `tools/build-wasm.sh` produced a 2,666,554-byte
+  `client_bg.wasm`; `cargo run -p asset-gen -- check` → **146 checks, 0
+  failures**; the route `GET /models/animal/animal-rigged.glb` answers **200
+  at 286,548 bytes**.
+
+- **The proof, and it is a real before/after.** `tools/proofs/herd-glb.sh`
+  builds `origin/main`'s wasm in a throwaway worktree as *before* and this
+  tree's as *after*, same server binary, same seed, `--hour 11 --day-length
+  86400` (D125's trap), and walks the player to the nearest ox the way a
+  person walks. Pictures: `docs/proofs/d130-herd-{before,after}-{herd,
+  closeup}.png`. The numerical proof is exact — `entity_triangles`
+  **11168 → 27072**, i.e. +1988 per animal over 8, and 2228 − 240 = 1988.
+  The reads: before “**No horns are visible**, so it is not clearly
+  recognizable as cattle”; after “**prominent pale, curved horns … clearly
+  visible**”, and at eight blocks “6 animals … several clearly show horns”.
+  **No human has run this yet** — “compiles” is not “works”, and the reads
+  above are a vision model's, not Kyle's.
+
+- **The ONE next task: the player's own body through `build.py`** — but see
+  the second bullet. It is invisible to a solo player as the client is wired
+  today, so either it lands with a third-person/mirror path (a design call
+  for Kyle) or the next unit should be something else. **Runner-up, in order:
+  (a)** the townsman's face is still a featureless mannequin oval and its
+  hands read as blobs at distance — named and unchased in D128, and it needs
+  an atlas change with a check; **(b)** at distance the herd's individual oxen
+  are “tiny four-legged shapes” that do not read as oxen; **(c)** PR #60's
+  D128→D130 renumber, which is blocked on that agent, not on this one.
+
 ## 2026-12-10 — The townsman is in the game (D128): `tools/props/specs/townsman.json`
 → a pose-tested, rigged, standing GLB that the client draws on the server's
 NPC — the third cast figure through the pipeline, after the horse (D124)
