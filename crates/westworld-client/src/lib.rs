@@ -29,6 +29,7 @@ pub mod ray;
 pub mod render;
 pub mod sound_plan;
 pub mod stream;
+pub mod ui;
 pub mod world;
 
 pub use game::{AnimalEntity, Game};

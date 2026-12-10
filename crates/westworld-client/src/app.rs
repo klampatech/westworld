@@ -31,6 +31,7 @@ use crate::sound_plan::{
     family_at, hoof_name, position_of, step_name, town_gain, wind_gain, HOOF_STRIDE, STEP_STRIDE,
 };
 use crate::stream::MESH_BUDGET;
+use crate::ui::{Panel, UiSpec, UiState};
 use westworld_core::{BlockDef, BlockId};
 
 /// The frame loop's own handle: a cell that holds the callback that
@@ -139,6 +140,13 @@ struct App {
     /// Where the town is, as the server published it. `None` in a country
     /// with no town, which is the negative control for the town's ambience.
     town: Option<[f32; 2]>,
+    /// The modal's state (Phase 1b, unit 1): which panel is open. While a
+    /// panel is open the body takes **no new input** — no look, no walk, no
+    /// swing — but the world keeps running underneath it: the ticks still
+    /// advance, the server's clock still moves, the chunks still stream.
+    /// `docs/WESTERN-LAYER.md` § 2.1: "a modal that pauses input without
+    /// pausing the world".
+    ui: UiState,
 }
 
 /// Start the client. The canvas must already be in the page.
@@ -310,6 +318,7 @@ async fn boot(canvas: HtmlCanvasElement, _canvas_id: &str) -> Result<(), JsValue
         was_grounded: true,
         fall_speed: 0.0,
         town: None,
+        ui: UiState::new(),
     }));
     APP.with(|slot| *slot.borrow_mut() = Some(app.clone()));
 
@@ -346,6 +355,16 @@ fn frame(app: &Rc<RefCell<App>>, now: f64) {
     // them again later would read an empty list — `take` has already emptied
     // it — so the hotbar's number keys would silently do nothing.
     let (dx, dy, pressed) = app.input.borrow_mut().take();
+    // The modal gate (Phase 1b): while a panel is open the body takes no
+    // new input at all. The world underneath keeps running — the ticks below
+    // still advance, the clock still moves, the frame still draws — only the
+    // body's ears are covered.
+    let modal = app.ui.modal();
+    let (dx, dy, pressed) = if modal {
+        (0.0, 0.0, Vec::new())
+    } else {
+        (dx, dy, pressed)
+    };
     let sensitivity = app.input.borrow().sensitivity;
     app.game.yaw -= dx * sensitivity;
     app.game.pitch = (app.game.pitch - dy * sensitivity).clamp(-1.55, 1.55);
@@ -353,9 +372,13 @@ fn frame(app: &Rc<RefCell<App>>, now: f64) {
     // The body advances in fixed ticks, the same tick the server uses, so the
     // prediction and the authority agree.
     app.accumulator += dt;
-    let (forward, strafe) = app.input.borrow().axes();
-    let jump = app.input.borrow().jump();
-    let sprint = app.input.borrow().sprint();
+    let (forward, strafe) = if modal {
+        (0.0, 0.0)
+    } else {
+        app.input.borrow().axes()
+    };
+    let jump = !modal && app.input.borrow().jump();
+    let sprint = !modal && app.input.borrow().sprint();
     let mut ticks = 0;
     // A body with no ground under it would fall through the world, and the
     // server would then have to drag it back: the client waits for the chunk
@@ -585,6 +608,14 @@ fn frame(app: &Rc<RefCell<App>>, now: f64) {
 
     // The hotbar: number keys and the wheel choose a block.
     let (clicks, wheel) = app.input.borrow_mut().take_clicks();
+    // ...and while a panel is open, clicks and wheel belong to the panel,
+    // not to the world (the lock is released when it opens, so this is the
+    // belt to the DOM's braces).
+    let (clicks, wheel) = if modal {
+        (Vec::new(), 0.0)
+    } else {
+        (clicks, wheel)
+    };
     // `E` is the horse: it asks the server to mount the nearest horse, or to
     // get off the one this client is riding. The server decides (D30) — a
     // client cannot put itself on a horse across the country.
@@ -1351,6 +1382,139 @@ pub fn craft(recipe_id: &str) {
     });
 }
 
+/// The UI spec every panel box is drawn from (UI-DESIGN.md § 3: the
+/// implementation is specified in numbers). The numbers live in
+/// `crate::ui` — the page keeps no second copy — so the geometry the proof
+/// measures and the geometry the page draws cannot drift apart.
+#[wasm_bindgen]
+pub fn ui_spec() -> String {
+    let spec = UiSpec::default();
+    serde_json::json!({
+        "panel_w": spec.panel_w,
+        "panel_h": spec.panel_h,
+        "ref_h": spec.ref_h,
+        "slot": spec.slot,
+        "gutter": spec.gutter,
+        "pad": spec.pad,
+        "body_px": spec.body_px,
+        "body_lh": spec.body_lh,
+        "heading_px": spec.heading_px,
+        "cols": spec.cols(),
+    })
+    .to_string()
+}
+
+/// Open the panel named `pack`; anything else closes the modal. The page
+/// releases the pointer lock around this call — the panel takes the mouse,
+/// the world keeps running — and the next click on the canvas takes the
+/// lock back.
+#[wasm_bindgen]
+pub fn set_panel(name: &str) {
+    APP.with(|slot| {
+        if let Some(app) = slot.borrow().clone() {
+            let mut app = app.borrow_mut();
+            if name == "pack" {
+                app.ui.open(Panel::Pack);
+            } else {
+                app.ui.close();
+            }
+        }
+    });
+}
+
+/// Open the text panel with server-owned strings. The client writes no
+/// prose of its own here: a posting, a price, a deed, a refusal read in
+/// full — whatever the server said (UI-DESIGN.md § 4).
+#[wasm_bindgen]
+pub fn open_text(title: &str, body: &str) {
+    APP.with(|slot| {
+        if let Some(app) = slot.borrow().clone() {
+            app.borrow_mut().ui.open_text(title, body);
+        }
+    });
+}
+
+/// The pack screen's data: the server's own pack, with the atlas tile each
+/// block item's icon is cropped from. The client counts nothing of its own
+/// (D24): between polls the last answer holds, and the tile is resolved
+/// through the block table and the manifest the server shipped (D18).
+#[wasm_bindgen]
+pub fn pack_view() -> String {
+    let Some(app) = APP.with(|slot| slot.borrow().clone()) else {
+        return serde_json::json!({ "items": [] }).to_string();
+    };
+    let app = app.borrow();
+    let mut items: Vec<serde_json::Value> = Vec::new();
+    if let Some(pack) = app
+        .survival
+        .as_ref()
+        .and_then(|s| s.get("pack"))
+        .and_then(|p| p.as_array())
+    {
+        for entry in pack {
+            let id = entry.get("id").and_then(|v| v.as_u64()).unwrap_or(0) as u16;
+            let name = entry.get("name").and_then(|v| v.as_str()).unwrap_or("?");
+            let count = entry.get("count").and_then(|v| v.as_u64()).unwrap_or(0);
+            let is_block = entry
+                .get("block")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            // Whether the registry says this item is food: the pack screen's
+            // slots ask through `eat_item` only for food, and the server still
+            // decides (D32's rule). The registry is the server's table, the
+            // same one the block table comes from.
+            let is_food = westworld_core::items()
+                .iter()
+                .any(|i| i.id == id && i.is_food());
+            let tile = if is_block {
+                app.blocks
+                    .iter()
+                    .find(|b| b.id == id)
+                    .and_then(|b| app.game.atlas.material(&b.material))
+                    .and_then(|m| m.tiles.first())
+                    .map(|t| {
+                        serde_json::json!({
+                            "x": t.x, "y": t.y, "w": t.w, "h": t.h,
+                        })
+                    })
+            } else {
+                None
+            };
+            items.push(serde_json::json!({
+                "id": id,
+                "name": name,
+                "count": count,
+                "block": is_block,
+                "food": is_food,
+                "tile": tile,
+            }));
+        }
+    }
+    serde_json::json!({
+        "items": items,
+        "panel": app.ui.panel.as_str(),
+        "modal": app.ui.modal(),
+        "text_title": app.ui.text_title,
+        "text_body": app.ui.text_body,
+    })
+    .to_string()
+}
+
+/// Eat one of an item from the pack, by id. The server decides (D32's rule,
+/// a seventh time): the food value is the registry's, and a body cannot eat
+/// what it does not carry. The pack screen's food slots ask through this.
+#[wasm_bindgen]
+pub fn eat_item(item: u16) {
+    let Some(app) = APP.with(|slot| slot.borrow().clone()) else {
+        return;
+    };
+    let body = {
+        let app = app.borrow();
+        serde_json::json!({ "client": app.client, "item": item }).to_string()
+    };
+    spawn_eat(&app, body);
+}
+
 /// Turn the edits on or off. `?edit=0` in the page's address does this, so a
 /// proof capture cannot change the world it measures (D38).
 #[wasm_bindgen]
@@ -1483,6 +1647,8 @@ pub fn hud() -> String {
             "quads": app.game.quads,
             "locked": app.input.borrow().locked,
             "selected": app.selected,
+            "panel": app.ui.panel.as_str(),
+            "modal": app.ui.modal(),
             "target": app.target.map(|h| serde_json::json!({
                 "block": h.block,
                 "face": h.face,
