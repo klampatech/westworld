@@ -247,6 +247,22 @@ async fn boot(canvas: HtmlCanvasElement, _canvas_id: &str) -> Result<(), JsValue
         Err(_) => None,
     };
 
+    // The rigged GLB rider (D126): the seated figure the 3D pipeline built,
+    // drawn on every horse this client does not ride itself. Optional the
+    // same way the horse is — a server without it leaves the box rider —
+    // and a client that cannot parse it says so instead of drawing nothing.
+    let gltf_rider = match fetch_bytes("/models/rider/rider-rigged.glb").await {
+        Ok(bytes) => match crate::gltf::GltfModel::parse(&bytes) {
+            Ok(model) => Some(model),
+            Err(why) => {
+                return Err(JsValue::from_str(&format!(
+                    "the rigged rider is not a GLB this client reads: {why}"
+                )))
+            }
+        },
+        Err(_) => None,
+    };
+
     // The sounds. They are fetched and decoded before the first frame, so a
     // game that starts silently because a file 404'd says so instead.
     let audio = Audio::new()?;
@@ -286,6 +302,9 @@ async fn boot(canvas: HtmlCanvasElement, _canvas_id: &str) -> Result<(), JsValue
     game.set_models(horse_model, rider_model);
     if let Some(glb) = gltf_horse {
         game.set_gltf_horse(glb);
+    }
+    if let Some(glb) = gltf_rider {
+        game.set_gltf_rider(glb);
     }
     game.set_townsman(townsman_model);
     game.set_player_model(player_model);

@@ -1,0 +1,743 @@
+{
+ "name": "rider",
+ "_comment": "The mounted rider (D126): a SEATED figure, root at the saddle seat \u2014 the same origin convention the box rider uses (assets/models/rider.json), because the seat comes from the box horse's saddle (D30) and the simulation's mounted eye height is written against it. Blender space: +y forward (the direction of travel), +z up. Seated pose baked into the part placement: thighs forward-down from the hips (~69 deg from vertical), shins hanging, boots forward, arms bent with the hands forward as if holding the reins. The rig is real (13 bones, connected chains) and pose-tested by swinging the left upper arm \u2014 the rider's own gait is the horse's; a seated rider does not march.",
+ "materials": {
+  "skin": [
+   0.776,
+   0.541,
+   0.388
+  ],
+  "cloth_light": [
+   0.604,
+   0.561,
+   0.486
+  ],
+  "cloth_dark": [
+   0.239,
+   0.208,
+   0.18
+  ],
+  "leather": [
+   0.353,
+   0.231,
+   0.149
+  ]
+ },
+ "_materials_comment": "The four materials the box rider is drawn with, at the atlas palette's own hexes (materials.rs: skin #c68a63, cloth_light #9a8f7c, cloth_dark #3d352e, leather #5a3b26). They pass through the client's atlas_material() unchanged, so the GLB rider lands on the same atlas tiles the box rider does.",
+ "bones": [
+  {
+   "name": "root",
+   "head": [
+    0,
+    0,
+    0.05
+   ],
+   "tail": [
+    0,
+    0,
+    0.28
+   ]
+  },
+  {
+   "name": "spine",
+   "head": [
+    0,
+    0,
+    0.28
+   ],
+   "tail": [
+    0,
+    0.02,
+    0.62
+   ],
+   "parent": "root"
+  },
+  {
+   "name": "head",
+   "head": [
+    0,
+    0.02,
+    0.62
+   ],
+   "tail": [
+    0,
+    0.04,
+    0.88
+   ],
+   "parent": "spine"
+  },
+  {
+   "name": "arm_upper.L",
+   "head": [
+    0.185,
+    0.02,
+    0.6
+   ],
+   "tail": [
+    0.2,
+    0.15,
+    0.4
+   ],
+   "parent": "spine"
+  },
+  {
+   "name": "arm_lower.L",
+   "head": [
+    0.2,
+    0.15,
+    0.4
+   ],
+   "tail": [
+    0.15,
+    0.33,
+    0.32
+   ],
+   "parent": "arm_upper.L"
+  },
+  {
+   "name": "arm_upper.R",
+   "head": [
+    -0.185,
+    0.02,
+    0.6
+   ],
+   "tail": [
+    -0.2,
+    0.15,
+    0.4
+   ],
+   "parent": "spine"
+  },
+  {
+   "name": "arm_lower.R",
+   "head": [
+    -0.2,
+    0.15,
+    0.4
+   ],
+   "tail": [
+    -0.15,
+    0.33,
+    0.32
+   ],
+   "parent": "arm_upper.R"
+  },
+  {
+   "name": "leg_upper.L",
+   "head": [
+    0.14,
+    0.05,
+    0.12
+   ],
+   "tail": [
+    0.16,
+    0.42,
+    -0.02
+   ],
+   "parent": "root"
+  },
+  {
+   "name": "leg_lower.L",
+   "head": [
+    0.16,
+    0.42,
+    -0.02
+   ],
+   "tail": [
+    0.16,
+    0.47,
+    -0.48
+   ],
+   "parent": "leg_upper.L"
+  },
+  {
+   "name": "leg_upper.R",
+   "head": [
+    -0.14,
+    0.05,
+    0.12
+   ],
+   "tail": [
+    -0.16,
+    0.42,
+    -0.02
+   ],
+   "parent": "root"
+  },
+  {
+   "name": "leg_lower.R",
+   "head": [
+    -0.16,
+    0.42,
+    -0.02
+   ],
+   "tail": [
+    -0.16,
+    0.47,
+    -0.48
+   ],
+   "parent": "leg_upper.R"
+  }
+ ],
+ "parts": [
+  {
+   "name": "pelvis",
+   "prim": "cube",
+   "size": [
+    0.27,
+    0.24,
+    0.2
+   ],
+   "loc": [
+    0,
+    0.02,
+    0.13
+   ],
+   "mat": "cloth_dark",
+   "bone": "root"
+  },
+  {
+   "name": "waist",
+   "prim": "sphere",
+   "scale": [
+    0.145,
+    0.12,
+    0.1
+   ],
+   "loc": [
+    0,
+    0.02,
+    0.27
+   ],
+   "segments": 10,
+   "rings": 6,
+   "mat": "cloth_dark",
+   "bone": "spine"
+  },
+  {
+   "name": "torso",
+   "prim": "cone",
+   "r1": 0.145,
+   "r2": 0.165,
+   "depth": 0.36,
+   "loc": [
+    0,
+    0.02,
+    0.45
+   ],
+   "rot": [
+    -4,
+    0,
+    0
+   ],
+   "segments": 12,
+   "mat": "cloth_light",
+   "bone": "spine"
+  },
+  {
+   "name": "chest",
+   "prim": "sphere",
+   "scale": [
+    0.16,
+    0.12,
+    0.09
+   ],
+   "loc": [
+    0,
+    0.03,
+    0.6
+   ],
+   "segments": 10,
+   "rings": 6,
+   "mat": "cloth_light",
+   "bone": "spine"
+  },
+  {
+   "name": "neck",
+   "prim": "cone",
+   "r1": 0.055,
+   "r2": 0.05,
+   "depth": 0.12,
+   "loc": [
+    0,
+    0.03,
+    0.66
+   ],
+   "segments": 10,
+   "mat": "skin",
+   "bone": "head"
+  },
+  {
+   "name": "head",
+   "prim": "sphere",
+   "scale": [
+    0.115,
+    0.125,
+    0.135
+   ],
+   "loc": [
+    0,
+    0.04,
+    0.8
+   ],
+   "segments": 12,
+   "rings": 7,
+   "mat": "skin",
+   "bone": "head"
+  },
+  {
+   "name": "hat_brim",
+   "prim": "cube",
+   "size": [
+    0.4,
+    0.4,
+    0.025
+   ],
+   "loc": [
+    0,
+    0.04,
+    0.885
+   ],
+   "mat": "leather",
+   "bone": "head"
+  },
+  {
+   "name": "hat_crown",
+   "prim": "cone",
+   "r1": 0.125,
+   "r2": 0.095,
+   "depth": 0.17,
+   "loc": [
+    0,
+    0.04,
+    0.975
+   ],
+   "segments": 12,
+   "mat": "leather",
+   "bone": "head"
+  },
+  {
+   "name": "shoulder_joint.L",
+   "prim": "sphere",
+   "scale": [
+    0.058,
+    0.058,
+    0.058
+   ],
+   "loc": [
+    0.185,
+    0.02,
+    0.595
+   ],
+   "segments": 10,
+   "rings": 6,
+   "mat": "cloth_light",
+   "bone": "arm_upper.L"
+  },
+  {
+   "name": "upper_arm.L",
+   "prim": "cone",
+   "r1": 0.048,
+   "r2": 0.06,
+   "depth": 0.25,
+   "loc": [
+    0.1925,
+    0.085,
+    0.5
+   ],
+   "rot": [
+    33,
+    0,
+    -5
+   ],
+   "segments": 10,
+   "mat": "cloth_light",
+   "bone": "arm_upper.L"
+  },
+  {
+   "name": "elbow_joint.L",
+   "prim": "sphere",
+   "scale": [
+    0.05,
+    0.05,
+    0.05
+   ],
+   "loc": [
+    0.2,
+    0.15,
+    0.4
+   ],
+   "segments": 10,
+   "rings": 6,
+   "mat": "skin",
+   "bone": "arm_lower.L"
+  },
+  {
+   "name": "forearm.L",
+   "prim": "cone",
+   "r1": 0.04,
+   "r2": 0.05,
+   "depth": 0.22,
+   "loc": [
+    0.175,
+    0.24,
+    0.36
+   ],
+   "rot": [
+    61,
+    0,
+    13
+   ],
+   "segments": 10,
+   "mat": "skin",
+   "bone": "arm_lower.L"
+  },
+  {
+   "name": "hand.L",
+   "prim": "sphere",
+   "scale": [
+    0.045,
+    0.05,
+    0.04
+   ],
+   "loc": [
+    0.15,
+    0.33,
+    0.32
+   ],
+   "segments": 10,
+   "rings": 6,
+   "mat": "skin",
+   "bone": "arm_lower.L"
+  },
+  {
+   "name": "shoulder_joint.R",
+   "prim": "sphere",
+   "scale": [
+    0.058,
+    0.058,
+    0.058
+   ],
+   "loc": [
+    -0.185,
+    0.02,
+    0.595
+   ],
+   "segments": 10,
+   "rings": 6,
+   "mat": "cloth_light",
+   "bone": "arm_upper.R"
+  },
+  {
+   "name": "upper_arm.R",
+   "prim": "cone",
+   "r1": 0.048,
+   "r2": 0.06,
+   "depth": 0.25,
+   "loc": [
+    -0.1925,
+    0.085,
+    0.5
+   ],
+   "rot": [
+    33,
+    0,
+    5
+   ],
+   "segments": 10,
+   "mat": "cloth_light",
+   "bone": "arm_upper.R"
+  },
+  {
+   "name": "elbow_joint.R",
+   "prim": "sphere",
+   "scale": [
+    0.05,
+    0.05,
+    0.05
+   ],
+   "loc": [
+    -0.2,
+    0.15,
+    0.4
+   ],
+   "segments": 10,
+   "rings": 6,
+   "mat": "skin",
+   "bone": "arm_lower.R"
+  },
+  {
+   "name": "forearm.R",
+   "prim": "cone",
+   "r1": 0.04,
+   "r2": 0.05,
+   "depth": 0.22,
+   "loc": [
+    -0.175,
+    0.24,
+    0.36
+   ],
+   "rot": [
+    61,
+    0,
+    -13
+   ],
+   "segments": 10,
+   "mat": "skin",
+   "bone": "arm_lower.R"
+  },
+  {
+   "name": "hand.R",
+   "prim": "sphere",
+   "scale": [
+    0.045,
+    0.05,
+    0.04
+   ],
+   "loc": [
+    -0.15,
+    0.33,
+    0.32
+   ],
+   "segments": 10,
+   "rings": 6,
+   "mat": "skin",
+   "bone": "arm_lower.R"
+  },
+  {
+   "name": "hip_joint.L",
+   "prim": "sphere",
+   "scale": [
+    0.075,
+    0.07,
+    0.07
+   ],
+   "loc": [
+    0.14,
+    0.05,
+    0.12
+   ],
+   "segments": 10,
+   "rings": 6,
+   "mat": "cloth_dark",
+   "bone": "leg_upper.L"
+  },
+  {
+   "name": "thigh.L",
+   "prim": "cone",
+   "r1": 0.058,
+   "r2": 0.075,
+   "depth": 0.42,
+   "loc": [
+    0.15,
+    0.235,
+    0.05
+   ],
+   "rot": [
+    69,
+    0,
+    -4
+   ],
+   "segments": 10,
+   "mat": "cloth_dark",
+   "bone": "leg_upper.L"
+  },
+  {
+   "name": "knee_joint.L",
+   "prim": "sphere",
+   "scale": [
+    0.058,
+    0.058,
+    0.058
+   ],
+   "loc": [
+    0.16,
+    0.42,
+    -0.02
+   ],
+   "segments": 10,
+   "rings": 6,
+   "mat": "cloth_dark",
+   "bone": "leg_lower.L"
+  },
+  {
+   "name": "shin.L",
+   "prim": "cone",
+   "r1": 0.042,
+   "r2": 0.055,
+   "depth": 0.46,
+   "loc": [
+    0.16,
+    0.445,
+    -0.25
+   ],
+   "rot": [
+    6,
+    0,
+    0
+   ],
+   "segments": 10,
+   "mat": "cloth_dark",
+   "bone": "leg_lower.L"
+  },
+  {
+   "name": "boot.L",
+   "prim": "cube",
+   "size": [
+    0.12,
+    0.17,
+    0.1
+   ],
+   "loc": [
+    0.16,
+    0.5,
+    -0.54
+   ],
+   "rot": [
+    10,
+    0,
+    0
+   ],
+   "mat": "leather",
+   "bone": "leg_lower.L"
+  },
+  {
+   "name": "hip_joint.R",
+   "prim": "sphere",
+   "scale": [
+    0.075,
+    0.07,
+    0.07
+   ],
+   "loc": [
+    -0.14,
+    0.05,
+    0.12
+   ],
+   "segments": 10,
+   "rings": 6,
+   "mat": "cloth_dark",
+   "bone": "leg_upper.R"
+  },
+  {
+   "name": "thigh.R",
+   "prim": "cone",
+   "r1": 0.058,
+   "r2": 0.075,
+   "depth": 0.42,
+   "loc": [
+    -0.15,
+    0.235,
+    0.05
+   ],
+   "rot": [
+    69,
+    0,
+    4
+   ],
+   "segments": 10,
+   "mat": "cloth_dark",
+   "bone": "leg_upper.R"
+  },
+  {
+   "name": "knee_joint.R",
+   "prim": "sphere",
+   "scale": [
+    0.058,
+    0.058,
+    0.058
+   ],
+   "loc": [
+    -0.16,
+    0.42,
+    -0.02
+   ],
+   "segments": 10,
+   "rings": 6,
+   "mat": "cloth_dark",
+   "bone": "leg_lower.R"
+  },
+  {
+   "name": "shin.R",
+   "prim": "cone",
+   "r1": 0.042,
+   "r2": 0.055,
+   "depth": 0.46,
+   "loc": [
+    -0.16,
+    0.445,
+    -0.25
+   ],
+   "rot": [
+    6,
+    0,
+    0
+   ],
+   "segments": 10,
+   "mat": "cloth_dark",
+   "bone": "leg_lower.R"
+  },
+  {
+   "name": "boot.R",
+   "prim": "cube",
+   "size": [
+    0.12,
+    0.17,
+    0.1
+   ],
+   "loc": [
+    -0.16,
+    0.5,
+    -0.54
+   ],
+   "rot": [
+    10,
+    0,
+    0
+   ],
+   "mat": "leather",
+   "bone": "leg_lower.R"
+  }
+ ],
+ "pose_test": {
+  "bones": [
+   {
+    "bone": "arm_upper.L",
+    "axis": [
+     1,
+     0,
+     0
+    ],
+    "degrees": -35
+   }
+  ],
+  "measure": "hand.L"
+ },
+ "voxel": 0.08,
+ "render": {
+  "cam_loc": [
+   1.7,
+   2.7,
+   1.2
+  ],
+  "cam_target": [
+   0,
+   0.1,
+   0.35
+  ],
+  "lens": 50
+ },
+ "render_alt": {
+  "cam_loc": [
+   3.3,
+   0.3,
+   0.8
+  ],
+  "cam_target": [
+   0,
+   0.05,
+   0.35
+  ],
+  "lens": 50
+ }
+}

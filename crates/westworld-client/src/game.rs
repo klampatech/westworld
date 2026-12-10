@@ -169,6 +169,12 @@ pub struct Game {
     /// `horse_model`; the box model still seats the rider, because its
     /// saddle is the seat the simulation was written against.
     pub gltf_horse: Option<GltfModel>,
+    /// The rigged GLB rider, fetched from the server (D126). When it is
+    /// here, the rider of somebody else's horse is drawn from it instead of
+    /// from the box channel's `rider_model`; the seat is still the box
+    /// horse's saddle (D30), because the simulation's mounted eye height is
+    /// written against it.
+    pub gltf_rider: Option<GltfModel>,
     /// The generated townsman, fetched from the server (D18, D24).
     pub townsman_model: Option<Model>,
     /// The generated standing player, fetched from the server (D18, D24).
@@ -209,6 +215,7 @@ impl Game {
             horse_model: None,
             rider_model: None,
             gltf_horse: None,
+            gltf_rider: None,
             townsman_model: None,
             player_model: None,
             animal_model: None,
@@ -231,6 +238,11 @@ impl Game {
     /// The rigged GLB horse arrived from the server (D124).
     pub fn set_gltf_horse(&mut self, horse: GltfModel) {
         self.gltf_horse = Some(horse);
+    }
+
+    /// The rigged GLB rider arrived from the server (D126).
+    pub fn set_gltf_rider(&mut self, rider: GltfModel) {
+        self.gltf_rider = Some(rider);
     }
 
     /// The generated townsman arrived from the server.
@@ -408,13 +420,22 @@ impl Game {
                             position: seat,
                             ..pose
                         };
-                        out.push(mesh_model(
-                            rider_model,
-                            &rider,
-                            &self.atlas,
-                            &self.store,
-                            &self.sun,
-                        ));
+                        // D126: the rigged GLB rider when the server sent
+                        // one, the box channel's rider when it did not. One
+                        // of the two, never both — the same rule D124 set
+                        // for the horse.
+                        match &self.gltf_rider {
+                            Some(glb) => {
+                                out.push(glb.mesh(&rider, &self.atlas, &self.store, &self.sun))
+                            }
+                            None => out.push(mesh_model(
+                                rider_model,
+                                &rider,
+                                &self.atlas,
+                                &self.store,
+                                &self.sun,
+                            )),
+                        }
                     }
                 }
             }

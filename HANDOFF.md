@@ -3,6 +3,127 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+## 2026-12-10 — The rider is in the game (D126): `tools/props/specs/rider.json`
+→ a pose-tested, rigged, seated GLB that the client draws on every horse it
+does not ride itself — and along the way the pipeline's two broken
+requirements are fixed and measured: the blocks remesh that silently dropped
+shells, and the primitive face order that made exports non-reproducible.
+
+- **Landed as an art unit** on branch `feat/d126-rider-glb`, cut from
+  `origin/main` (log ended at D125 at claim time; D126 confirmed free across
+  `origin/main` and the open branches). **D126** is the number.
+
+- **The model.** 28 parts, 11 bones (root/spine/head, upper+lower arm and
+  leg per side), **1804 tris, height 1.664 m**, a seated figure built at the
+  box rider's origin convention — root at the saddle seat (D30), so the seat
+  stays the box horse's saddle the simulation was written against. Materials
+  are the four the box rider already uses (`skin`, `cloth_light`,
+  `cloth_dark`, `leather` — all in the atlas, all passing through
+  `atlas_material` unchanged). The pose test swings `arm_upper.L` −35° and
+  measures `hand.L` travel **0.279 m** — the build fails if the rig does not
+  move the mesh. Three build-and-read passes on the picture: (1) first read
+  "recognizable as a seated western rider" but the boots read as forward-
+  stretched legs and the arms as straight-forward; (2) arms tucked in, stance
+  widened, boots reshaped, cameras re-framed to hold the hat; (3) the reads
+  now: "the seated silhouette reads" (front), thighs-forward/shins-down/boots
+  confirmed (side), posed render "attached at the shoulder… no tearing, no
+  detached pieces".
+
+- **The in-game wiring.** Server route `/models/rider/rider-rigged.glb`
+  (`model/gltf-binary`); the client fetches it optionally the way D124 made
+  the horse optional, parses it, and `entity_meshes` draws the GLB rider at
+  the box saddle's seat when it is present and falls back to the box rider
+  when it is not. Three new gltf tests: the committed rider GLB parses (11
+  bones, 1804 tris, weights sum to 1, every index in range); the rider sits
+  at its root (pelvis at the seat, boots below, hat above, knees forward);
+  and the GLB rider and the box rider agree on the seat convention within
+  0.25 m at the same pose — the contract the server's seat (D30) is written
+  against. **171 client tests, 0 failed.**
+
+- **Two toolchain defects found and fixed, both measured.** (1) *The blocks
+  remesh*: Blender 4.3.2's REMESH modifier in BLOCKS mode ignores
+  `voxel_size` outright (a 1 m cube returns the same 1352 verts at 0.05, 0.1
+  and 0.2, at any object scale) and a joined multi-shell mesh loses whole
+  shells (the rider's joined remesh kept 36 of 958 verts) — which is also
+  why the committed `horse-blocks.glb` was partial (12.7 KB for a 1.8 m
+  horse). `build.py::blocks_remesh` is now the pipeline's own voxel remesh:
+  ray-parity fill per part (every primitive is a closed manifold), union = OR
+  of the insides, one axis-aligned quad per exposed face. Rider blocks:
+  **1856 verts / 928 tris / 51 KB**; horse blocks: **5736 verts / 2868 tris /
+  156 KB**. The blocks read: "a seated human figure built from axis-aligned
+  blocks… no through-holes… no inverted faces". (2) *The export was not
+  reproducible*: the primitive operators emit the same vertex positions every
+  run but a **different face/loop order per process** (three runs of one
+  sphere: identical positions, three different face hashes, three different
+  triangulations), and the exporter triangulates whatever order it is handed
+  — two runs of the identical horse spec produced **12 differing index
+  buffers**. `canonicalize_mesh` sorts each part's faces by a canonical key
+  (min rotation of the vertex ring) and carries each face's UVs and smooth
+  flag with it. Now two independent builds of each model produce
+  **byte-identical** rigged and blocks GLBs — D21 requirement 3 ("the same
+  spec always produces the same bytes") is true for the first time. The horse
+  rigged GLB was re-committed with the canonical order (geometry identical —
+  same vertices, same pose-test travel) and **`horse.sh` re-run green**
+  against it before the commit landed.
+
+- **The in-game proof** is `tools/proofs/rider-glb.{py,sh}`: tab A walks to
+  the rail horse and mounts; tab B — the observer, the only eyes that ever
+  see a rider, because a client never draws its own (D30) — photographs the
+  mounted body from the street and then walks in for a closeup. Before =
+  origin/main's wasm (the box rider), built in a throwaway worktree; after =
+  this tree's wasm (the GLB rider). Same server binary, same daylight
+  showcase (`--hour 11 --day-length 86400` — D125's trap), same spawn; only
+  the wasm swaps. Observer entity triangles: **9,736 → 11,360** (+1,624 =
+  the GLB rider's 1804 minus the box rider's 180). The reads: before "stiff,
+  rigid, mannequin-like… rectangular/prismatic parts"; after "a deliberately
+  upgraded humanoid… wide hat and crown, rounded head, layered/tapered torso,
+  thin bent arms and legs… the silhouette has changed substantially from
+  rigid stacked boxes into a recognizable cowboy-shaped figure" and "seated
+  on the horse… pelvis aligned to the saddle… feels mounted rather than
+  merely floating". Street distance: "clearly a person on a horse".
+
+- **Verified** (all executed): `blender --background --factory-startup
+  --python tools/props/build.py` → **BUILD OK** for both specs (rider: 1.664
+  m, 1804 tris, `hand.L` travels 0.279 m; horse: 1.769 m, 1852 tris,
+  `front_upper_leg.L` travels 0.229 m), and **two independent builds of each
+  model produce byte-identical GLBs** (rigged and blocks, both models);
+  `cargo fmt --all -- --check` clean; `cargo test --workspace` green (171
+  client tests including the three new rider tests, against the **committed**
+  bytes); `cargo clippy --workspace --all-targets -- -D warnings` clean;
+  `cargo clippy -p westworld-client --target wasm32-unknown-unknown
+  --all-targets -- -D warnings` clean; `cargo build --release` green;
+  `tools/build-wasm.sh` green; `cargo run -p asset-gen -- check` → **146
+  checks, 0 failures** (the atlas is untouched — the rider uses existing
+  tiles). The route answered 200 `model/gltf-binary` at **230,424 bytes**
+  (the committed file) and `rider-glb.sh` exited 0 on both runs; `horse.sh`
+  exited 0 against the re-committed horse GLB. Pictures:
+  `docs/proofs/d126-rider-{before,after}-{street,closeup}.png`, the model
+  renders `d126-rider-model-{rest,side,posed,blocks}.png`, and the
+  regenerated `horse-*.png` — each read with `minimax__understand_image`.
+
+- **Not verified / named:** no human has seen the mounted rider — that stays
+  open. The after closeup is from behind (the observer stands south of a
+  north-facing horse), and the read names what it cannot see from there: the
+  rider's dark lower body blends into the horse and the arms hide; those are
+  material/polish items for a later unit that can change the atlas with a
+  check, not geometry breaks. The blocks variants are D21 requirement-2 proof
+  artifacts — the game does not draw them. The before wasm was built from
+  `origin/main` as it stood on 2026-12-10; if main moves before merge, the
+  before picture is still the box rider, because only the rider wiring is new
+  here.
+
+- **The ONE next task.** **The teal windows** — the open defect Kyle named
+  when he asked for art at volume: the town's window material reads teal
+  against the warm horizon; the fix warms it toward the horizon gold and
+  desaturates it, and the proof is `tools/proofs/town.py` read with
+  `minimax__understand_image` (the flat-violet-interior defect beside it is
+  already fixed — D118, PR #49; do not redo it). It is a texture-generator
+  unit (`tools/asset-gen`, the window material in the atlas) with a ready
+  proof script, and it is visible in every town frame. The runner-up batch,
+  if the windows close clean, is **the townsman through `build.py`** — the
+  next cast figure after the horse and the rider, drawn today as a box on
+  every NPC in town.
+
 ## 2026-12-10 — Unit 3's PR survives the merge with the look track:
 D125 → D127, and the two load races that made its CI red are fixed — the
 smash tail rides its own `animationend`, and the proofs wait on their own
@@ -79,6 +200,7 @@ events
   moves the numbers — one `UiSpec` edit each, the page follows — or builds
   Phase 1c's board, whose posting panel plugs into unit 1's foundation
   exactly as the bench did.
+
 
 ## 2026-12-09 — The GLB horse's head is un-tucked (D125): the neck reaches
 forward, the muzzle is at the front of the face, and the mounted view now
