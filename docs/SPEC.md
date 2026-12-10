@@ -1286,29 +1286,6 @@ what it offers — decision #4 (WESTERN-LAYER § 7.3) — is Kyle's**: the seede
 content is placeholder in the spec's own kinds, and the unit measured and
 asked rather than invented.
 
-**Phase 1c progress (2026-12-10, D134): unit 2 — the wire — has landed.**
-The telegraph that already runs out of the town's west boardwalk now has a
-job: it carries postings and state between the town and the railhead. A
-message is taken by the world with the times that own its journey
-(`Clock::abs_hours()` — the day counter's number that only moves forward),
-and it lands on the town's board when the *server's* clock says its time has
-come — the board read is the delivery point, the way an expired posting
-expires on a read. Both files are written down before the landing is
-reported (D35's rule), and the delivered flag is the wire's memory, so a
-restart never posts a landing twice. The seed is a price that has moved and
-a rumour that is travelling, both from the railhead — placeholder content
-pending decision #4, Kyle's. `WIRE_TRAVEL_HOURS = 6.0` is a proposal Kyle can
-move. `--no-town` takes the wire with the town; `--no-world` keeps it in
-memory. Proved in the browser by `tools/proofs/wire.py`: the wire seeded in
-flight, the board before the wire holding the town's own six and no card from
-the railhead, the clock advancing (11.47 → 17.03) while the world runs, the
-landing on eight cards with the railhead's place on two of them, both files
-holding the landing before the answer, the restart not posting it twice, the
-no-town country's negative control ("this country has no town board", "wire
-none"), and the edit log holding the same records across the captures
-(0 → 0). How the traffic is *seen* is decision #5, also Kyle's; a landed
-posting on the board is diegetic visibility and needed no new UI.
-
 ### Phase 2 — The western layer
 
 Cattle and ranching, cattle drives, trade posts and a working economy, money
@@ -1440,6 +1417,84 @@ This spec is ready to be built when:
 ## 12. Decisions log
 
 Each decision is atomic: when, what, why, and what was rejected.
+
+**D136 — 2026-12-10 — The general store has a painted sign: roadmap F1's
+hero overlay. The generated sign (`assets/overlays/store-sign.png`,
+committed, never regenerated) is composited by asset-gen over the generated
+bleached-wood base, sliced six ways — one 32 px tile per block of the
+board — and the rule checks run on the composite like on any painted tile.
+The mesher repeats a tile once per block, so the board is six one-block
+boxes, each wearing its own slice material (`store_sign_0..5`, blocks
+24–29), and the name reads once, edge to edge: “GENERAL STORE”, upright and
+left-to-right from the street. The painted board is not a candidate for the
+fallen-sign weathering: the store's name stays up.**
+
+**Why a hero overlay and not a painted tile.** Roadmap F1's art half names
+the store's signage as the hero overlay — the one place a generated image is
+wanted in the game. The runbook § 3's rule is kept exactly: the base atlas
+stays byte-reproducible from `materials.rs` (116 painted tiles, unchanged);
+the overlay is committed art, reviewed as a file; `sign.rs` crops the text
+band off the generated board (5% inset, a 6:1 band a little below centre —
+measured off the picture), downsamples it deterministically, modulates it by
+the bleached-wood base's own tonal drift so the paint takes the wood's
+gain, and slices it; `check_atlas` measures every overlay tile — green, tonal
+variation, structure floor, saturation cap — and fails the build on a
+violation (176 checks, 0 failures). The seam rule is the one rule that does
+not apply to an overlay tile: a sign slice is not a tiling texture, its wrap
+edge is where the next slice's letters begin.
+
+**The rotation, derived and then proved by two wrong renders.** The mesher
+repeats a tile once per block (`mesh.rs`), and a detail box's UVs run `q0`
+along the face's `u` axis and `q1` along `v`; on the store's +x face (the
+west row's front faces east) `q0` is the box's height and `q1` its length,
+so the tile lands turned 90° and the band must be pre-rotated into the
+tiles. The camera's right is `cross(forward, up)` (`math.rs`'s own view
+basis): facing the west row the viewer looks along −x, so the viewer's right
+is **−z** — the first render came out mirrored because the derivation first
+assumed +z; the second came out with the word order reversed (“RETOL
+SRANGE”) because slice 0 stood at the south end. Both were caught by looking
+at the picture, and both are now held by tests: `sign.rs` derives the tile
+from the band with the corrected mapping, and
+`the_store_sign_is_painted_and_reads_in_order` holds slice 0 at the board's
+north end (the largest z). The atlas carries the result: the after-read is
+“the sign … reads GENERAL STORE … upright and complete … no visible
+mirroring” (`docs/proofs/d136-store-sign-after.png`, before/after pair
+`d136-store-sign-before-after.png`).
+
+**The number.** D136, not D135: the features track's `feat/f1-money-store`
+branch claims D135 for the money feature itself (its commit at 14:40, this
+unit's at 14:23 — a true simultaneous claim, neither merged at claim time).
+The features branch is further along its CI and the money feature is the
+roadmap's keystone, so this unit renumbers — the branch that is cheap to
+renumber is the one with a single commit. D135 belongs to the merged log
+when their branch lands; until then the gap is named here so the next agent
+knows D136 is taken and D135 is spoken for.
+
+**What was rejected.** A single painted tile on the one six-block board (the
+mesher would repeat it six times — the name six times over). A new UV path
+in the mesher for contiguous text (the mesher is the whole town's contract;
+a sign is not worth bending it for — six slices wear six materials and the
+renderer does not change at all). Painting the lettering procedurally in
+`materials.rs` (the roadmap names the sign as the hero overlay — the
+generated image is the deliverable, and the overlay path exists precisely
+for it). Letting the painted board fall in the weathering pass (a fallen
+sign lies with its board's material; a six-slice group falling as one would
+mean re-shaping `fallen_sign` for a group — the store's name stays up, and
+the pass keeps taking plain boards exactly as before). Giving the other
+seven buildings painted signs (F1 is the store; the other names are not
+decided — `painted_sign` is a per-building flag, so the next name is one
+flag and one overlay slice set away).
+
+**Numbers.** Blocks 24 → 30; atlas tiles 116 → 122 (GRID 14 holds 196,
+headroom 74); town detail boxes 503 → 508 (the bound test holds at < 600);
+`cargo test --workspace` 566 passed, 0 failed; clippy clean on all targets;
+release and `wasm32-unknown-unknown` builds Finished. **Not verified:** a
+human has not run it — the reads are the MiniMax vision API's; the lettering
+is soft at 32 px per block by construction (the band is 192 px across six
+blocks) and reads at storefront distance, not at pixel-peep distance; the
+sign was shot from one side only (the west row's front — the only face the
+slices are rotated for); the software renderer was not shot (the WebGL2 path
+is the shipped one, and the tiles are renderer-agnostic pixels).
 
 **D135 — 2026-12-10 — Phase 2, F1 lands: money, prices, and a store. Money
 is a count of a `coin` in the pack — the server owns the mint, the purse is
@@ -1625,6 +1680,7 @@ when.
   decision #8 (the treaty and town names, and the relationship between the
   towns), and `WIRE_TRAVEL_HOURS` as a proposal measured and asked with, not
   invented.
+
 
 **D133 — 2026-12-10 — The bright patch on the west row is identified and
 fixed: it is the general store's north-gable side window — bare glass with no
