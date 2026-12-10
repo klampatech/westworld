@@ -1330,6 +1330,7 @@ pub fn crafts() -> String {
                 "id": recipe.get("id"),
                 "name": recipe.get("name"),
                 "inputs": recipe.get("inputs"),
+                "shape": recipe.get("shape"),
                 "outputs": recipe.get("outputs"),
                 "craftable": satisfiable,
             })
@@ -1382,6 +1383,46 @@ pub fn craft(recipe_id: &str) {
     });
 }
 
+/// Ask the server to answer this bench grid (Phase 1b, unit 2). The grid is
+/// nine cells, row-major, each an item id or null — the page's JSON array.
+/// **The server decides** (D30): it matches the shape the grid lays out
+/// against its own table, spends the pack, and answers; the page plays the
+/// answer and the client decides nothing. The refusal is the server's words,
+/// and it names the shape the nearest recipe wanted — the page shows them in
+/// the bench, and the HUD carries them like every other refusal.
+///
+/// The answer is the server's own JSON on a yes (`ok`, `recipe`, `outputs`,
+/// `pack`), and `{ok: false, why}` on a no — whatever the refusal was, or
+/// that the craft never reached the server.
+#[wasm_bindgen]
+pub async fn craft_grid(grid: &str) -> String {
+    let Some(app) = APP.with(|slot| slot.borrow().clone()) else {
+        return serde_json::json!({ "ok": false, "why": "the client is not running" }).to_string();
+    };
+    let body = {
+        let app = app.borrow();
+        // Garbage is the server's to refuse: a list that is not nine cells
+        // answers "nine cells", which is truer than a client-side guess.
+        let cells: Vec<Option<u16>> = serde_json::from_str(grid).unwrap_or_default();
+        serde_json::json!({ "client": app.client, "grid": cells }).to_string()
+    };
+    match post_json("/craft", &body).await {
+        Ok(Ok(answer)) => {
+            app.borrow_mut().craft_refusal = String::new();
+            String::from_utf8_lossy(&answer).into_owned()
+        }
+        Ok(Err(why)) => {
+            app.borrow_mut().craft_refusal = why.clone();
+            serde_json::json!({ "ok": false, "why": why }).to_string()
+        }
+        Err(e) => {
+            let why = format!("the craft did not reach the server: {e:?}");
+            app.borrow_mut().craft_refusal = why.clone();
+            serde_json::json!({ "ok": false, "why": why }).to_string()
+        }
+    }
+}
+
 /// The UI spec every panel box is drawn from (UI-DESIGN.md § 3: the
 /// implementation is specified in numbers). The numbers live in
 /// `crate::ui` — the page keeps no second copy — so the geometry the proof
@@ -1415,6 +1456,12 @@ pub fn set_panel(name: &str) {
             let mut app = app.borrow_mut();
             if name == "pack" {
                 app.ui.open(Panel::Pack);
+            } else if name == "bench" {
+                // The bench (Phase 1b, unit 2): the shaped grid the server
+                // answers. Same modal rule as the pack — the panel takes the
+                // mouse, the world keeps running — and the grid inside it is
+                // a proposal, never a fact (D30).
+                app.ui.open(Panel::Bench);
             } else {
                 app.ui.close();
             }
@@ -1466,20 +1513,7 @@ pub fn pack_view() -> String {
             let is_food = westworld_core::items()
                 .iter()
                 .any(|i| i.id == id && i.is_food());
-            let tile = if is_block {
-                app.blocks
-                    .iter()
-                    .find(|b| b.id == id)
-                    .and_then(|b| app.game.atlas.material(&b.material))
-                    .and_then(|m| m.tiles.first())
-                    .map(|t| {
-                        serde_json::json!({
-                            "x": t.x, "y": t.y, "w": t.w, "h": t.h,
-                        })
-                    })
-            } else {
-                None
-            };
+            let tile = if is_block { item_tile(&app, id) } else { None };
             items.push(serde_json::json!({
                 "id": id,
                 "name": name,
@@ -1496,6 +1530,49 @@ pub fn pack_view() -> String {
         "modal": app.ui.modal(),
         "text_title": app.ui.text_title,
         "text_body": app.ui.text_body,
+    })
+    .to_string()
+}
+
+/// The atlas tile an item's icon is cropped from (D18): the block table's
+/// material, resolved through the manifest the server shipped. `None` for an
+/// item that places no block — there is no face to crop. The pack screen's
+/// slots and the bench's result slot draw from the same numbers, so one
+/// resolution serves both.
+fn item_tile(app: &App, id: u16) -> Option<serde_json::Value> {
+    app.blocks
+        .iter()
+        .find(|b| b.id == id)
+        .and_then(|b| app.game.atlas.material(&b.material))
+        .and_then(|m| m.tiles.first())
+        .map(|t| {
+            serde_json::json!({
+                "x": t.x, "y": t.y, "w": t.w, "h": t.h,
+            })
+        })
+}
+
+/// One item as the page draws it (Phase 1b, unit 2): the registry's name,
+/// whether it places a block, whether it is food, and the atlas tile its
+/// icon is cropped from (D18) — the same numbers the pack screen's slots are
+/// drawn from. The bench's result slot asks for the item a shape would make
+/// before anyone swings; the server owns the table, the client draws it.
+#[wasm_bindgen]
+pub fn item_view(item: u16) -> String {
+    let Some(app) = APP.with(|slot| slot.borrow().clone()) else {
+        return serde_json::json!({
+            "id": item, "name": "?", "block": false, "food": false, "tile": null,
+        })
+        .to_string();
+    };
+    let app = app.borrow();
+    let def = westworld_core::items().iter().find(|i| i.id == item);
+    serde_json::json!({
+        "id": item,
+        "name": def.map(|d| d.name.clone()).unwrap_or_else(|| "?".to_string()),
+        "block": def.map(|d| d.block.is_some()).unwrap_or(false),
+        "food": def.map(|d| d.is_food()).unwrap_or(false),
+        "tile": item_tile(&app, item),
     })
     .to_string()
 }

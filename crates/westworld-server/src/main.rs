@@ -20,8 +20,9 @@
 //! POST /edit                  break or place one block; the changed chunk comes back.
 //!                            Breaking earns the block's item; placing spends one (D60).
 //! GET  /edits?since=&client=  what has changed since a revision
-//! GET  /crafts                the recipe table
-//! POST /craft                 run one recipe; the server owns the pack
+//! GET  /crafts                the recipe table (shape and derived counts)
+//! POST /craft                 answer a bench grid, or run one recipe; the
+//!                             server owns the pack and the answer
 //! POST /mount                 get on a horse; the server decides
 //! POST /dismount              get off it
 //! GET  /survival?client=      this client's hunger, thirst, stamina, deaths, pack
@@ -66,7 +67,8 @@ use axum::routing::{get, post};
 use axum::Router;
 use serde::Deserialize;
 use westworld_core::{
-    block_def, block_table_json, item_for_block, recipe_table_json, EditRecord, CHUNK_H, CHUNK_W,
+    block_def, block_table_json, item_for_block, recipe_table_json, EditRecord, ItemId, CHUNK_H,
+    CHUNK_W,
 };
 use westworld_world::World;
 
@@ -1458,37 +1460,37 @@ async fn crafts() -> Response {
 #[derive(Deserialize)]
 struct CraftRequest {
     client: String,
-    recipe: String,
+    /// The recipe to run, by id — the craft bar's path: the server runs the
+    /// recipe's shape against the pack.
+    recipe: Option<String>,
+    /// The bench grid (Phase 1b, unit 2): nine cells, row-major, each an
+    /// item id or null. When present the grid **is** the question and
+    /// `recipe` is ignored: the server matches the shape the grid lays out
+    /// against its own table and answers. The grid is a proposal the server
+    /// has not seen; the pack is spent only when the answer is yes (D30).
+    grid: Option<Vec<Option<ItemId>>>,
 }
 
 /// Run one recipe against this client's pack. **The server decides** (D30):
 /// the pack is a server-owned fact, the graph is the server's table, and a
-/// craft is refused — not half-run — when the inputs are not all there or the
-/// outputs would not fit.
-async fn craft(State(state): State<Arc<AppState>>, body: Bytes) -> Response {
-    let request: CraftRequest = match serde_json::from_slice(&body) {
-        Ok(r) => r,
-        Err(e) => return refuse(&format!("the craft request is not JSON: {e}")),
-    };
-    if !touch_client(&state, &request.client) {
-        return refuse("a client that never joined cannot craft");
-    }
-    let Some(recipe) = westworld_core::recipe_by_id(&request.recipe) else {
-        return refuse(&format!("there is no recipe called {}", request.recipe));
-    };
+/// craft is refused — not half-run — when the pack is short or the outputs
+/// would not fit. The shape has already been answered by the time this is
+/// called: the grid path matched it, the recipe path named it.
+fn run_recipe(state: &Arc<AppState>, client: &str, recipe: &westworld_core::RecipeDef) -> Response {
     // `sessions` is the only lock this handler takes: the pack is a session
     // fact, and the graph is static. No world lock, no inversion (D51).
     let mut sessions = state
         .sessions
         .lock()
         .expect("the sessions lock is not poisoned");
-    let Some(session) = sessions.get_mut(&request.client) else {
+    let Some(session) = sessions.get_mut(client) else {
         return refuse("this client has no player");
     };
     let inv = session.inventory_mut();
+    let inputs = recipe.inputs();
     if !recipe.satisfiable(|id| inv.count(id)) {
         let missing: Vec<String> = recipe
-            .inputs
+            .inputs()
             .iter()
             .filter(|(id, n)| inv.count(*id) < *n)
             .map(|(id, n)| {
@@ -1514,7 +1516,7 @@ async fn craft(State(state): State<Arc<AppState>>, body: Bytes) -> Response {
             return refuse("the pack cannot hold what this recipe makes");
         }
     }
-    for (id, n) in &recipe.inputs {
+    for (id, n) in &inputs {
         for _ in 0..*n {
             inv.take(*id);
         }
@@ -1527,11 +1529,47 @@ async fn craft(State(state): State<Arc<AppState>>, body: Bytes) -> Response {
         serde_json::json!({
             "ok": true,
             "recipe": recipe.id,
+            "outputs": recipe.outputs,
             "pack": session.inventory().published(),
         })
         .to_string(),
     )
         .into_response()
+}
+
+/// Answer a craft request: the bench grid the client laid out, or one recipe
+/// by id. **The server decides** (D30, Phase 1b unit 2): the grid is a
+/// proposal the server has not seen, the shape match is the server's, the
+/// refusal names the shape the nearest recipe wanted in the server's own
+/// words, and the pack is spent only when the answer is yes.
+async fn craft(State(state): State<Arc<AppState>>, body: Bytes) -> Response {
+    let request: CraftRequest = match serde_json::from_slice(&body) {
+        Ok(r) => r,
+        Err(e) => return refuse(&format!("the craft request is not JSON: {e}")),
+    };
+    if !touch_client(&state, &request.client) {
+        return refuse("a client that never joined cannot craft");
+    }
+    // The grid path (Phase 1b, unit 2): the bench lays a shape out and the
+    // server answers it. The grid is the question; `recipe` is ignored.
+    if let Some(cells) = request.grid {
+        let Some(grid) = westworld_core::Grid::from_cells(cells) else {
+            return refuse("the bench's grid is nine cells, row-major — this one is not");
+        };
+        let Some(recipe) = westworld_core::match_grid(&grid) else {
+            // The refusal is part of the feature: it names the shape the
+            // nearest recipe wanted, so a nearly-right grid is told why.
+            return refuse(&westworld_core::refusal(&grid));
+        };
+        return run_recipe(&state, &request.client, recipe);
+    }
+    let Some(id) = request.recipe else {
+        return refuse("a craft asks for a grid or a recipe");
+    };
+    let Some(recipe) = westworld_core::recipe_by_id(&id) else {
+        return refuse(&format!("there is no recipe called {id}"));
+    };
+    run_recipe(&state, &request.client, recipe)
 }
 
 /// What has changed since a revision. The usual answer is an empty list.
