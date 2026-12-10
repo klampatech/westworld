@@ -893,7 +893,7 @@ mod tests {
         // The mounted view (D124's finding lives here): yaw π is the heading
         // a riding horse carries, and the rider's eyes sit RIDE_EYE_HEIGHT
         // (2.36 m) above the hooves. The horse must be whole under that
-        // camera — finite, the committed 1852 tris, hooves on the ground,
+        // camera — finite, the committed 1980 tris, hooves on the ground,
         // its back below the eyes, and its body reaching forward into the
         // rider's line of travel.
         let m = parsed();
@@ -904,7 +904,7 @@ mod tests {
             stride: 1.0,
         };
         let mesh = m.mesh(&pose, &atlas(), &flat_world(), &Sun::default());
-        assert_eq!(mesh.indices.len() / 3, 1852, "the riding pose lost tris");
+        assert_eq!(mesh.indices.len() / 3, 1980, "the riding pose lost tris");
         let mut min_y = f32::MAX;
         let mut max_y = f32::MIN;
         let mut front = 0usize;
@@ -1019,7 +1019,7 @@ mod tests {
                 assert!((sum - 1.0).abs() < 0.01, "weights sum to {sum}");
             }
         }
-        assert_eq!(tris, 1804, "the rider lost or gained tris in the export");
+        assert_eq!(tris, 2196, "the rider lost or gained tris in the export");
     }
 
     #[test]
@@ -1143,7 +1143,7 @@ mod tests {
                 assert!((sum - 1.0).abs() < 0.01, "weights sum to {sum}");
             }
         }
-        assert_eq!(tris, 1840, "the townsman lost or gained tris in the export");
+        assert_eq!(tris, 2208, "the townsman lost or gained tris in the export");
     }
 
     #[test]
