@@ -42,6 +42,7 @@
 //! GET  /models/rider/rider-rigged.glb   the rigged rider (D126)
 //! GET  /models/townsman.json  the generated townsman model
 //! GET  /models/townsman/townsman-rigged.glb   the rigged townsman (D128)
+//! GET  /models/animal/animal-rigged.glb       the rigged herd ox (D130)
 //! GET  /models/player.json    the generated standing player model
 //! GET  /models/animal.json    the generated animal model
 //! GET  /sounds.json           the sound manifest
@@ -404,6 +405,7 @@ async fn main() {
         .route("/models/animal.json", get(model_animal))
         .route("/models/horse/horse-rigged.glb", get(model_horse_glb))
         .route("/models/rider/rider-rigged.glb", get(model_rider_glb))
+        .route("/models/animal/animal-rigged.glb", get(model_animal_glb))
         .route("/sounds.json", get(sounds_json))
         .route("/sounds/{name}", get(sound_file))
         .with_state(state.clone());
@@ -1316,6 +1318,17 @@ async fn model_rider(State(state): State<Arc<AppState>>) -> Response {
 async fn model_townsman_glb(State(state): State<Arc<AppState>>) -> Response {
     file(
         &state.models.join("townsman/townsman-rigged.glb"),
+        "model/gltf-binary",
+    )
+    .await
+}
+
+/// The herd's body (D130): the longhorn ox through the pipeline, optional
+/// exactly as the horse's and the townsman's are. A server without the file
+/// 404s and the client draws the box animal instead.
+async fn model_animal_glb(State(state): State<Arc<AppState>>) -> Response {
+    file(
+        &state.models.join("animal/animal-rigged.glb"),
         "model/gltf-binary",
     )
     .await

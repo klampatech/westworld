@@ -1,0 +1,7 @@
+[animal] height 1.319 m, 2228 tris, 38 parts, rigged: True
+  wrote /tmp/animal-out5/animal.png
+  wrote /tmp/animal-out5/animal-side.png
+  [rig] 'fore_hoof.L' travels 0.392 m, whole model 0.392 m
+  the rig moves the mesh
+  wrote /tmp/animal-out5/animal-rigged.glb (skinned, with the armature)
+  remeshed to blocks      3440 verts, 1720 tris, voxel 0.07 m

@@ -1418,6 +1418,123 @@ This spec is ready to be built when:
 
 Each decision is atomic: when, what, why, and what was rejected.
 
+**D130 — 2026-12-10 — The herd goes through the 3D pipeline and into the
+game: `tools/props/specs/animal.json` → a pose-tested rigged longhorn-ox GLB
+(17 bones, 2228 tris, 1.319 m), served at `/models/animal/animal-rigged.glb`
+and drawn by the client on every body the server publishes at `/animals` —
+the fourth body through the pipeline, after the horse (D124), the rider
+(D126) and the townsman (D128).**
+
+The herd was the runner-up the D128 handoff named, and it is the last body in
+the world still drawn as a box: the server publishes `HERD = 8` animals on
+every town country (`Herd::spawn`, a ring of radius 6..24 from the country's
+spawn, placed from the world's own seed), they are the first animals a player
+hunts, and a 2.6-block camera on them read as “a crude stack of boxes … the
+body proportions are rigid and rectangular, the legs are simple block
+segments, the head and muzzle lack facial detail, and the horns or ears are
+indistinct”. The spec answers exactly those four: **horns** that sweep out and
+up from the poll (two tapered cones per side in `cap_rock`, the concept
+palette's pale sandstone — the longhorn's own silhouette, where the box animal
+had two 4 cm ear nubs), a **muzzle** at the end of a tapered head with eyes
+beside it, and legs with a shoulder, a knee, a pastern and a hoof instead of
+one block. The shoulder hump and the dark points (dark lower legs, dark ears,
+dark tail) are the ox's own markings.
+
+**38 parts, 17 bones, 2228 tris, height 1.319 m** hoof-to-horn-tip — clearly
+an ox, clearly smaller than the horse (2.10 m) and no longer the box animal's
+stubby 0.98 m. The root is the ground under the chest, the origin convention
+the server publishes (`Herd::spawn` adds 1.0 to the ground height), so the GLB
+stands on the same surface the box animal's hooves are sunk into and the swap
+does not move the herd. Four materials, all already in the atlas and all
+passing through `atlas_material` unchanged (`horse_coat`, `horse_dark`,
+`skin`, and `cap_rock` for the horns), so the atlas is untouched: **146
+checks, 0 failures**, the same as before this unit.
+
+Three build-and-read passes, each judged on the picture, because the first
+two were wrong in ways only the render could show: (1) the first spec stood
+**1.579 m** tall — 60% over the box animal — and its horns were placed as two
+independent cones that never met, which read as “a horizontal cream appendage
+across the forehead” plus floating shards; (2) the second pass rebuilt the
+ox at 1.31 m with the horn segments computed to meet (the inner cone's tip
+lands exactly on the tip cone's base), added eyes, and moved the ears off the
+horn bases — which read as “no major detached pieces” and “strongly suggest a
+longhorn ox”; (3) the third pass buried the horn bases into the skull.
+
+**The unit also found a real bug in the pipeline, and the test found it.**
+`build.py`'s proof world creates a `desert_sand`, `strata_*` and `cap_rock`
+material before the spec's own materials are made, and Blender's
+`materials.new` does not refuse a duplicate name — it appends `.001`. So a
+spec that asked for `cap_rock` exported `cap_rock.001`, and the client maps an
+unknown material name straight through and then **skips it**: the horns would
+have rendered correctly in the proof picture and drawn *nowhere* in the game.
+A model that looks right in the render and is missing a limb in game is
+exactly the failure D21's “a human looks at the picture” rule exists to catch,
+and the client-side test caught it first. `material()` now reuses an existing
+material of the same name when it is the same colour (the proof world's cap
+rock *is* the atlas's `cap_rock`) and refuses when it is not. The fix is
+**byte-neutral** for the three models already through the pipeline: rebuilt
+from their own specs, `horse`, `rider` and `townsman` GLBs are
+`cmp`-identical to the committed files.
+
+The in-game wiring mirrors D124/D126/D128 exactly: the server serves
+`/models/animal/animal-rigged.glb` (`model/gltf-binary`); the client fetches
+it **optionally** (a server without it leaves the box animal; a client that
+cannot parse it says so instead of drawing nothing), and `entity_meshes`
+draws the GLB ox at the published position when it is present and the box
+animal when it is not — one of the two, never both.
+
+The `SWING` table grows the ox's own gait, and the bone naming is part of the
+contract for the fourth time: the table matches bones **by name across every
+GLB**, so the ox's legs are `fore_`/`hind_` — not the horse's `front_`/`back_`
+and not the townsman's `thigh_`/`shin_`. The amplitudes and phases are the box
+animal's own gait carried over part for part (thigh 0.3 against shin 0.25, on
+the same diagonal pairs the box channel already walked: front-left with
+rear-right). The shared *framework* bones (`root`, `spine`, `neck`, `head`,
+`tail`) are in all three quadruped rigs and are deliberately **not** in the
+table, because a bone that does not swing cannot swing the wrong model; the
+test asserts that rule as written rather than the over-strict “no name is ever
+shared”, which the first draft of it got wrong.
+
+Six new tests pin the contract: the committed GLB parses (17 bones, weights
+and indices well formed); the ox stands on the ground at its root (hooves
+within 0.12 m of the pose's y, height between 1.1 and 1.5 m — an ox, not a
+tick or a camel); the ox has horns and they are the palest tile (a test that
+would have failed on the `.001` bug); a walking ox differs from a standing
+one; the ox's swinging bones do not collide with the horse's or the townsman's
+(checked against the specs, where the names live, since the parsed GLB
+discards them); and the herd is drawn once from either channel, with one mesh
+per ox for all eight. **184 client tests, 0 failed.**
+
+**The proof is a before/after pair at the same server and the same camera**
+(`tools/proofs/herd-glb.sh`, before = `origin/main`'s wasm built in a
+throwaway worktree, after = this tree's, both at `--hour 11 --day-length
+86400` per D125's trap, same seed so the same eight oxen). The numerical
+proof is exact: `entity_triangles` goes **11168 → 27072**, a difference of
+15904 over 8 animals = **1988 tris each**, and 2228 (the ox) − 240 (the box
+animal's 20 boxes × 6 faces × 2 tris) = **1988**. The route answers 200 at
+**286,548 bytes**. The reads: before, “a boxy body, four straight legs, and a
+small blocky head. **No horns are visible**, so it is not clearly recognizable
+as cattle or an ox”; after, “**prominent pale, curved horns extending
+sideways/upward. The horns are clearly visible**”, and at eight blocks “6
+animals are visible … several clearly show horns … read more like horned
+bovines/bison”. What remains named and unchased: at distance the distant oxen
+are “tiny four-legged shapes” that do not individually read as oxen, and the
+face is still a mannequin — proportion and atlas items for a later unit, not
+geometry breaks.
+
+**Rejected:** chasing the handoff's *named* next task, the player's own body
+through `build.py`. It is the standing task in `HANDOFF.md`, but
+`Game::set_players` **drops this client's own body** (“the camera is inside
+that body”), so a solo player never sees `player.json` — it fails the focus
+directive's rule that a unit must land something a human can SEE. It is
+recorded here so the next session does not have to re-derive it. Also
+rejected: repainting the atlas for horn/bone materials (guardrail 1 — the
+atlas is painted only from `materials.rs`, and `cap_rock` is already the
+palest tile in it); renaming the ox's bones to the horse's so the `SWING`
+table would not grow (the table matches by name across every GLB, so a shared
+name swings the wrong model — D128's rule); and leaving the `.001` bug to be
+discovered in game, which is what the client test was written to prevent.
+
 **D129 — 2026-12-10 — Phase 1c unit 1 lands: the board. Postings are
 server-owned records — the spec's six kinds, with an owner, a place, a
 deadline and a reward — seeded on the town's board, read at the board behind
