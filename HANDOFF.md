@@ -94,6 +94,83 @@ that ends in before/after pictures, not a measurement.
   `/home/kyle/.hermes/westworld/art-runbook.md` § 4 and
   `tools/props/character-prototype.py` first. There is no agent-owned graphics
   **defect** left open; this is the art-at-volume work Kyle asked for.
+## 2026-12-09 — Phase 1b unit 1 lands: the UI foundation — the panel system
+every western screen plugs into, a pack screen over a live world, and a
+modal that takes the mouse without pausing the world (D121)
+
+- **Landed as a feature unit** on branch `feat/phase-1b-ui-foundation`,
+  cut from `main` at D118 and fast-forwarded through #49/#50 before the
+  first commit. **D121** is the number: the log on `origin/main` ends at
+  D118, and the look session's in-flight branch (`feat/d119-shadow-edge-
+  softening`) claims D119 — so D119–D120 are left open for it and this
+  unit took D121. **If the look session merges a D120 before this one
+  merges, this branch renumbers** (the branch that renumbers is the one
+  still open). The unit started from an interrupted session's uncommitted
+  work — a native `ui/mod.rs` and app.rs wiring — which was reviewed,
+  fixed (the column-count arithmetic was off by one; `eat_item` deduped
+  onto `spawn_eat`; a `food` flag added from the registry) and finished:
+  the DOM side, the proof, the docs.
+
+- **What landed.** `crates/westworld-client/src/ui/mod.rs` (native on
+  purpose — nine unit tests under `cargo test --workspace`: `UiSpec`'s
+  geometry 480×320 / 40 px slots / scale `min(1, vh/720)`, `Panel`,
+  `UiState`); the app.rs wasm surface (`ui_spec`, `set_panel`,
+  `open_text`, `pack_view`, `eat_item`, and `panel`/`modal` in `hud()`);
+  the frame-loop modal gate (while a panel is open the body takes no new
+  input — look, walk, swing, clicks and wheel are zeroed — while ticks,
+  the clock, the chunk stream and the frame keep running); and the page
+  (`assets/web/index.html`): one `#panel` modal drawn entirely from the
+  client's `ui_spec()` numbers (no second copy of any number in the CSS),
+  the pack slot grid with the atlas's own tiles cropped per the server's
+  manifest (D18) and the server's own counts (D24), food slots that ask
+  the server through `/eat` (D32), the text panel for server-owned words,
+  `I` to toggle the pack, ESC to close a panel before the pause menu, and
+  the pointer-lock dance: the panel releases the lock, the next canvas
+  click takes it back. The old primitive `#inventory` overlay is gone —
+  the panel system replaces it. The chrome names no new hex: the palette
+  hexes in `index.html` are the renderer's own.
+
+- **Verified, with the numbers.** `tools/proofs/ui-panel.py` (new, with
+  its `.sh`) ran green, **0 failures**: the page's CSS vars equal the
+  client's spec (480/320/40/10 cols, scale 1 at 720); the panel rect
+  measured off the DOM is (400, 200, 480, 320) — the spec's centred rect;
+  the pack screen shows 2 slots with 2 atlas icons and the server's counts
+  (2 sand, 1 log — the setup breaks went through the server's `/edit`);
+  the pointer lock is released the moment `I` opens the panel and the
+  crosshair goes; **the world keeps running underneath — the server's
+  clock went 09:03 → 09:06 while the panel was open**; holding W moved
+  the body **0.00 blocks** behind the panel, and after ESC + one canvas
+  click the same W walked **2.20 blocks**; the text panel carries the
+  posting verbatim; the edit log holds the same **3 records** before and
+  after the captures (the page loads `?edit=0`, D38); console clean.
+  `cargo test --workspace` **159 client tests passed** (the nine UI tests
+  are new), `cargo clippy --workspace --all-targets -- -D warnings` clean,
+  `cargo clippy -p westworld-client --target wasm32-unknown-unknown -- -D
+  warnings` clean (the wasm-only trap), `cargo fmt --check` clean,
+  `asset-gen check` **146/0** (atlas untouched). The two pictures were
+  read with the vision MCP: `ui-panel-01-pack-panel.png` shows the pack
+  screen over a live canyon with the panel's heading, slots and counts;
+  `ui-panel-02-text-panel.png` shows the posting read in full.
+
+- **What was NOT verified.** A human playtest (Kyle's). The drag-from-pack
+  interaction (the pack screen shows and eats; moving stacks into a bench
+  grid is unit 2/3's work). The panel at phone-shaped viewports is scaled
+  by the same rule but was not shot below 720 px.
+
+- **The ONE next task — and it stops at a decision, it does not guess.**
+  Phase 1b unit 1 is landed; the features brief says the panel geometry,
+  type scale and UI palette are **Kyle's decision** (WESTERN-LAYER § 7.3
+  #3) and that a unit which invents the framing is thrown away. The next
+  unit therefore **asks Kyle, with the measured numbers, before building
+  the bench**: (a) the panel geometry — the build carries UI-DESIGN § 6's
+  proposals (480×320 panel, 40 px slots, 2 px gutter, 16 px pad, 10
+  columns across, scale `min(1, vh/720)`); (b) the type scale — 14/20 body
+  monospace, 18 heading in Rye; (c) the UI palette — the chrome currently
+  borrows the HUD's translucent paper-on-ink with the canyon red
+  `#b5502b` on hover, no new hex adopted. Then unit 2, the shaped grid:
+  `crates/westworld-core/src/crafting.rs` is still a multiset; the recipe
+  table, the server's craft handler and the refusal message change, and
+  the server still owns the answer.
 
 ## 2026-12-09 — The full-scene confirmation against reading 09 HOLDS from the
 live client's own render path (D117): the graphics focus closes with no fix

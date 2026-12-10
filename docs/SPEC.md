@@ -1189,7 +1189,21 @@ big ol hammer*.
    multiset of counts. The recipe table, the server's craft handler and the
    refusal message all change, and the server still owns the answer.
 3. **The bench.** The camera, the hands, the hammer, the impact, the result.
-   The presentation of a craft the server already granted.
+    The presentation of a craft the server already granted.
+
+**Phase 1b progress (2026-12-09, D121): unit 1 — the UI foundation — has
+landed.** The panel system, the pack screen, the slot grid, the text panel
+and the modal that takes the mouse without pausing the world are built,
+tested natively (nine unit tests) and proved in the browser by
+`tools/proofs/ui-panel.py`: the pack screen shows the server's own pack
+with the atlas's own tiles, the clock ran 09:03 → 09:06 while the panel
+was open, holding W moved the body 0.00 blocks behind the panel and 2.20
+blocks after it closed, and the edit log held the same records across the
+captures. The panel geometry, type scale and UI palette were built
+against UI-DESIGN § 6's proposals and are **not settled** — they are
+design decision #3, Kyle's, and the next unit asks with measured numbers
+instead of guessing. Units 2 (the shaped grid) and 3 (the bench) are not
+started.
 
 **Playtest acceptance:** a player lays two planks and a stick in the right
 cells, swings, and gets the thing — and lays them in the wrong cells and is
@@ -1449,6 +1463,72 @@ clean (the GLSL module is wasm-only); `cargo fmt --all -- --check` clean;
 `cargo build --release` and `tools/build-wasm.sh` clean; `asset-gen check`
 **146/0**; atlas byte-reproducible; `town.sh` 8/8. **Not verified:** a human
 playtest (Kyle's); the reads are the MiniMax vision API's.
+**D121 — 2026-12-09 — Phase 1b unit 1 lands: the UI foundation is a DOM
+panel system that takes the mouse without pausing the world, built against
+the proposed geometry as starting numbers — and the geometry itself, the
+type scale and the UI palette stay Kyle's decision (WESTERN-LAYER § 7.3),
+with the exact questions named in the handoff rather than guessed.**
+
+The client had a hotbar and nothing else; every screen in the western
+layer plugs into what this unit lands, so it comes first (SPEC § 8, Phase
+1b scope item 1). The unit's shape:
+
+- **The panel is one modal, specified in numbers.** `crates/westworld-
+  client/src/ui/mod.rs` holds the geometry and type scale (`UiSpec`:
+  480×320 panel, 40 px slots, 2 px gutter, 14/20 body, 18 heading,
+  scale `min(1, viewport_height/720)` floored at 0.1) and the panel state
+  machine (`Panel::None/Pack/Text`, `UiState`). It is **native on purpose**:
+  nine unit tests run under `cargo test --workspace`, not only in the
+  browser. The page draws every box from `ui_spec()` — there is no second
+  copy of any number in the CSS, so the geometry a proof measures and the
+  geometry the page draws cannot drift apart.
+- **No text on the canvas.** Every glyph is DOM, in the D80 type system:
+  the panel heading is the sign painter's face (Rye), the body is the
+  workman's monospace. The letterpress face ships with the postings board
+  (Phase 1c) and is not borrowed here.
+- **The modal rule is the load-bearing one** (WESTERN-LAYER § 2.1):
+  opening a panel releases the pointer lock, the body takes **no new
+  input** — the frame loop zeroes look, walk, swing, clicks and wheel —
+  but the world keeps running underneath: ticks advance, the server's
+  clock moves, chunks stream, the frame keeps drawing. The proof measures
+  all three halves: the lock is gone the moment the panel opens, the
+  clock advanced 09:03 → 09:06 while the panel was open, holding W moved
+  the body 0.00 blocks, and after ESC + the next canvas click the same W
+  walked 2.20 blocks.
+- **The pack screen shows the server's pack** (`pack_view()`): slots
+  with the atlas tile each block item's icon is cropped from (D18), the
+  server's own counts (D24), and food slots that ask the server through
+  `/eat` — the server still decides (D32's rule). The text panel carries
+  server-owned words read in full; the client writes no prose of its own.
+- **The chrome obeys the rulebook** by construction: the palette hexes
+  the page names are the ones already at the top of `index.html` (the
+  canyon red `#b5502b`, the paper, the violet shadow), no saturated green,
+  and the panel catches the world's own light through the same translucent
+  chrome the HUD uses. No hex was invented.
+
+Proved by `tools/proofs/ui-panel.py` (`.sh`): the pack screen over a live
+world with the server's own tiles and counts, the modal rule above, the
+text panel, and the panel rect measured off the DOM against the client's
+own spec — 0 failures, console clean, and the edit log holds the same 3
+records before and after the captures (D38: the page loads `?edit=0`).
+Pictures: `docs/proofs/ui-panel-01-pack-panel.png`,
+`docs/proofs/ui-panel-02-text-panel.png`.
+
+**What is deliberately NOT decided here.** The panel geometry, the type
+scale and the UI palette are design decision #3 of the nine only a human
+can make (WESTERN-LAYER § 7.3). The numbers above are UI-DESIGN § 6's
+*proposals*, built against and measured, not settled. The next unit stops
+at the decision point and asks Kyle with the measured numbers, per the
+features brief: a unit that invents the framing is a unit thrown away.
+
+Rejected: canvas-drawn text (untestable, and it fights the D80 type
+system); a PNG panel (UI-DESIGN § 1 — a PNG cannot be tested, diffed or
+resized); a modal that pauses the world (the rule is the other way round,
+and a paused world behind a panel is a single-player habit in a
+server-owned game); the client counting its own pack (D24's rule — the
+server owns the pack, the screen mirrors it); a second colour vocabulary
+for the chrome (the palette is the renderer's, and a hex invented in a
+mock has to be adopted into it and checked).
 
 **D117 — 2026-12-09 — The full-scene confirmation against reading 09 holds
 from the live client's own render path: every element of the target is

@@ -1,0 +1,318 @@
+//! The UI foundation (Phase 1b, unit 1): the panel system every western
+//! screen plugs into.
+//!
+//! This module is **native on purpose**: the spec numbers and the panel state
+//! machine are tested by `cargo test --workspace`, not only by the browser.
+//! The wasm glue (the `#[wasm_bindgen]` surface the page calls) lives in
+//! `app.rs`; this file holds the numbers and the rules, and nothing that
+//! touches the DOM.
+//!
+//! Two contracts shape it:
+//!
+//! * `docs/UI-DESIGN.md` — a panel is specified in **numbers** (boxes with
+//!   coordinates, type sizes, spacing), never as a PNG. § 6's proposed sizes
+//!   are the starting values built against here; the design is not settled,
+//!   and the numbers this module carries are proposals until Kyle confirms
+//!   them (the decision is his, per `docs/WESTERN-LAYER.md` § 7.3).
+//! * `docs/WESTERN-LAYER.md` § 2.1 — the acceptance is mechanical: a pack
+//!   screen, a slot grid, a text panel, and a modal that **pauses input
+//!   without pausing the world**.
+//!
+//! The modal rule is the load-bearing one. When a panel is open the body takes
+//! **no new input** — no look, no walk, no swing — but the world keeps
+//! running: the server's clock advances, the chunks stream, the frame loop
+//! keeps drawing. `UiState::modal` is the single gate the frame loop reads.
+
+use serde::{Deserialize, Serialize};
+
+/// The panel geometry and type scale, in CSS pixels (UI-DESIGN.md § 6).
+///
+/// These are the **proposed** sizes the UI was built against — starting
+/// values, not a settled design. The page draws every box from these numbers
+/// (served by `ui_spec`), so changing a value here changes the screen; there
+/// is no second copy of any number in the CSS.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct UiSpec {
+    /// The panel's width, unscaled.
+    pub panel_w: u32,
+    /// The panel's height, unscaled.
+    pub panel_h: u32,
+    /// The viewport height the scale is measured against: at or above this,
+    /// the panel draws at 1:1; below it, it shrinks.
+    pub ref_h: f32,
+    /// One slot's edge, unscaled.
+    pub slot: u32,
+    /// The gap between slots, unscaled.
+    pub gutter: u32,
+    /// The panel's inner padding, unscaled.
+    pub pad: u32,
+    /// Body type size.
+    pub body_px: u32,
+    /// Body line height.
+    pub body_lh: u32,
+    /// Heading type size.
+    pub heading_px: u32,
+}
+
+impl Default for UiSpec {
+    fn default() -> Self {
+        Self {
+            panel_w: 480,
+            panel_h: 320,
+            ref_h: 720.0,
+            slot: 40,
+            gutter: 2,
+            pad: 16,
+            body_px: 14,
+            body_lh: 20,
+            heading_px: 18,
+        }
+    }
+}
+
+impl UiSpec {
+    /// The panel scale for a viewport of `viewport_h` pixels: never above 1,
+    /// and never below the floor the reference height implies (UI-DESIGN
+    /// § 6: `min(1, viewport_height / 720)`).
+    pub fn scale(&self, viewport_h: f32) -> f32 {
+        if viewport_h <= 0.0 {
+            return 1.0;
+        }
+        (viewport_h / self.ref_h).clamp(0.1, 1.0)
+    }
+
+    /// How many slots fit across the panel's inner width. The grid is this
+    /// wide and **scrolls** when it overflows vertically: a grid that cannot
+    /// scroll is a grid that breaks (UI-DESIGN § 2, the overflow case).
+    pub fn cols(&self) -> u32 {
+        let inner = self.panel_w.saturating_sub(2 * self.pad);
+        // `n` slots need `n*slot + (n-1)*gutter <= inner`, so the count is
+        // `(inner + gutter) / (slot + gutter)`.
+        (inner + self.gutter) / (self.slot + self.gutter)
+    }
+
+    /// The panel's drawn rect `(x, y, w, h)` in viewport pixels, centred and
+    /// scaled. Pure maths so the proof can check the geometry it measured
+    /// against the geometry the page was told.
+    pub fn panel_rect(&self, viewport_w: f32, viewport_h: f32) -> (f32, f32, f32, f32) {
+        let s = self.scale(viewport_h);
+        let w = self.panel_w as f32 * s;
+        let h = self.panel_h as f32 * s;
+        ((viewport_w - w) / 2.0, (viewport_h - h) / 2.0, w, h)
+    }
+}
+
+/// Which panel the modal holds. `None` means the world has the mouse and the
+/// body has its keys; anything else is a modal: input pauses, the world does
+/// not.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Panel {
+    #[default]
+    None,
+    /// The pack: what am I carrying.
+    Pack,
+    /// Server-owned text: a posting, a price, a deed, a refusal read in full.
+    Text,
+}
+
+impl Panel {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Panel::None => "none",
+            Panel::Pack => "pack",
+            Panel::Text => "text",
+        }
+    }
+
+    /// Parse the page's vocabulary. An unknown name is `None` — the page can
+    /// only close what it opened, never open a screen this build does not
+    /// have.
+    pub fn parse(name: &str) -> Panel {
+        match name {
+            "pack" => Panel::Pack,
+            "text" => Panel::Text,
+            _ => Panel::None,
+        }
+    }
+}
+
+/// The modal's state: which panel is open, and the text it carries when the
+/// panel is `Text`. The page mirrors this through `hud()`; the frame loop
+/// reads `modal()` to gate input.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct UiState {
+    pub panel: Panel,
+    pub text_title: String,
+    pub text_body: String,
+}
+
+impl UiState {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Is a modal open? While this is true the body takes no new input and
+    /// the world keeps running.
+    pub fn modal(&self) -> bool {
+        self.panel != Panel::None
+    }
+
+    pub fn open(&mut self, panel: Panel) {
+        self.panel = panel;
+        if panel != Panel::Text {
+            self.text_title.clear();
+            self.text_body.clear();
+        }
+    }
+
+    /// Open the text panel with server-owned strings. The client writes no
+    /// prose of its own here: whatever the server said, read in full.
+    pub fn open_text(&mut self, title: &str, body: &str) {
+        self.panel = Panel::Text;
+        self.text_title = title.to_string();
+        self.text_body = body.to_string();
+    }
+
+    pub fn close(&mut self) {
+        self.panel = Panel::None;
+        self.text_title.clear();
+        self.text_body.clear();
+    }
+
+    /// Toggle the pack screen — the `I` key's contract.
+    pub fn toggle_pack(&mut self) {
+        if self.panel == Panel::Pack {
+            self.close();
+        } else {
+            self.open(Panel::Pack);
+        }
+    }
+
+    /// The state as the page draws it.
+    pub fn json(&self) -> String {
+        serde_json::json!({
+            "panel": self.panel.as_str(),
+            "modal": self.modal(),
+            "text_title": self.text_title,
+            "text_body": self.text_body,
+        })
+        .to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_spec_carries_the_proposed_numbers() {
+        // UI-DESIGN.md § 6's proposals, verbatim. If this test moves, the
+        // design moved — say so in the spec, do not just edit the numbers.
+        let s = UiSpec::default();
+        assert_eq!(s.panel_w, 480);
+        assert_eq!(s.panel_h, 320);
+        assert_eq!(s.ref_h, 720.0);
+        assert_eq!(s.slot, 40);
+        assert_eq!(s.gutter, 2);
+        assert_eq!(s.body_px, 14);
+        assert_eq!(s.body_lh, 20);
+        assert_eq!(s.heading_px, 18);
+    }
+
+    #[test]
+    fn the_scale_is_one_at_and_above_the_reference() {
+        let s = UiSpec::default();
+        assert!((s.scale(720.0) - 1.0).abs() < 1e-6);
+        assert!((s.scale(1440.0) - 1.0).abs() < 1e-6);
+        assert!((s.scale(360.0) - 0.5).abs() < 1e-6);
+        // A degenerate viewport never scales to zero or below the floor.
+        assert!(s.scale(0.0) >= 0.1);
+        assert!(s.scale(-5.0) >= 0.1);
+    }
+
+    #[test]
+    fn the_pack_grid_fits_the_panel_and_is_wide_enough() {
+        let s = UiSpec::default();
+        let cols = s.cols();
+        assert!(cols >= 3, "the pack grid must hold a bench's worth across");
+        // cols slots plus cols-1 gutters fit the inner width.
+        let inner = s.panel_w - 2 * s.pad;
+        assert!(cols * s.slot + (cols - 1) * s.gutter <= inner);
+        // ...and one more column would not.
+        assert!(
+            (cols + 1) * s.slot + cols * s.gutter > inner,
+            "the column count is not maximal"
+        );
+    }
+
+    #[test]
+    fn the_panel_rect_is_centred_and_scaled() {
+        let s = UiSpec::default();
+        let (x, y, w, h) = s.panel_rect(1280.0, 720.0);
+        assert!((x - 400.0).abs() < 1e-3 && (y - 200.0).abs() < 1e-3);
+        assert!((w - 480.0).abs() < 1e-3 && (h - 320.0).abs() < 1e-3);
+        // Half height: the panel shrinks to half size, still centred.
+        let (x, y, w, h) = s.panel_rect(1280.0, 360.0);
+        assert!((w - 240.0).abs() < 1e-3 && (h - 160.0).abs() < 1e-3);
+        assert!((x - 520.0).abs() < 1e-3 && (y - 100.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn a_modal_is_open_exactly_when_a_panel_is() {
+        let mut ui = UiState::new();
+        assert!(!ui.modal());
+        ui.open(Panel::Pack);
+        assert!(ui.modal());
+        ui.open_text("the server refused", "the pack does not hold it");
+        assert!(ui.modal());
+        assert_eq!(ui.panel, Panel::Text);
+        ui.close();
+        assert!(!ui.modal());
+        assert_eq!(ui.panel, Panel::None);
+    }
+
+    #[test]
+    fn toggle_pack_opens_and_closes_only_the_pack() {
+        let mut ui = UiState::new();
+        ui.toggle_pack();
+        assert_eq!(ui.panel, Panel::Pack);
+        ui.toggle_pack();
+        assert_eq!(ui.panel, Panel::None);
+        // Toggling the pack from another panel takes it over, and closing it
+        // from another panel leaves that panel alone.
+        ui.open(Panel::Text);
+        ui.toggle_pack();
+        assert_eq!(ui.panel, Panel::Pack);
+    }
+
+    #[test]
+    fn the_text_panel_carries_what_it_was_given() {
+        let mut ui = UiState::new();
+        ui.open_text("a posting", "the herd is wanted at the saloon");
+        assert_eq!(ui.text_title, "a posting");
+        assert_eq!(ui.text_body, "the herd is wanted at the saloon");
+        ui.close();
+        assert!(ui.text_title.is_empty());
+        assert!(ui.text_body.is_empty());
+    }
+
+    #[test]
+    fn an_unknown_panel_name_closes_rather_than_opens() {
+        assert_eq!(Panel::parse("pack"), Panel::Pack);
+        assert_eq!(Panel::parse("text"), Panel::Text);
+        assert_eq!(Panel::parse("nonsense"), Panel::None);
+        assert_eq!(Panel::parse(""), Panel::None);
+    }
+
+    #[test]
+    fn the_state_serialises_for_the_page() {
+        let mut ui = UiState::new();
+        ui.open(Panel::Pack);
+        let v: serde_json::Value = serde_json::from_str(&ui.json()).expect("parses");
+        assert_eq!(v["panel"], "pack");
+        assert_eq!(v["modal"], true);
+        let back: UiState = serde_json::from_str(&ui.json()).expect("round-trips");
+        assert_eq!(back.panel, Panel::Pack);
+    }
+}
