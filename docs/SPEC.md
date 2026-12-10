@@ -1262,6 +1262,30 @@ is cheaper because this phase exists.
 **Playtest acceptance:** a posting appears in one town, and the player finds
 it there.
 
+**Phase 1c progress (2026-12-10, D129): unit 1 — the board — has landed.**
+The bulletin board stands on the town's west boardwalk — a physical object
+the generator builds and the server publishes, not a marker — and the
+postings on it are **server-owned records**: the spec's six kinds (job,
+bounty, lost herd, price, notice, rumour) with an owner, a place, a deadline
+and a reward, seeded once and then kept in `.world/board.json`, seed-checked
+and written *before* the answer is reported (D35's rule). `GET /board` reads
+the board **at the board** — the server measures the reach against where it
+says the player is and refuses with the distance — and `POST /board/accept`
+takes a posting by the server's answer, refused by name if it is unknown,
+taken or run out. The panel is unit 1's foundation with a new face: it takes
+the mouse without pausing the world, the cards are drawn from `UiSpec`'s own
+numbers, and every word on them is the server's. The clock grew a day
+counter that never wraps, because a deadline is a number that only moves
+forward. Proved in the browser by `tools/proofs/board.py`: the board in the
+world, the read that opens only on the yes, the take that the file remembers
+across a restart, the second hand refused by name, the far hand refused with
+a distance (84 blocks), the no-town country's negative control, the world's
+clock advancing and W moving 0.00 blocks behind the open panel, and the edit
+log holding the same records across the captures. **What a posting says and
+what it offers — decision #4 (WESTERN-LAYER § 7.3) — is Kyle's**: the seeded
+content is placeholder in the spec's own kinds, and the unit measured and
+asked rather than invented.
+
 ### Phase 2 — The western layer
 
 Cattle and ranching, cattle drives, trade posts and a working economy, money
@@ -1680,6 +1704,77 @@ palest tile in it); renaming the ox's bones to the horse's so the `SWING`
 table would not grow (the table matches by name across every GLB, so a shared
 name swings the wrong model — D128's rule); and leaving the `.001` bug to be
 discovered in game, which is what the client test was written to prevent.
+
+**D129 — 2026-12-10 — Phase 1c unit 1 lands: the board. Postings are
+server-owned records — the spec's six kinds, with an owner, a place, a
+deadline and a reward — seeded on the town's board, read at the board behind
+a server-measured reach, and taken by the server's answer, written to
+`.world/board.json` before the answer is reported. What a posting *says* and
+what it *offers* stays decision #4, Kyle's: the seeded content is placeholder
+in the spec's own kinds, and the machinery is the part that ships.**
+
+Claimed D128 before the townsman merged (99be631, PR #59); renumbered to
+**D129** per the merged-log rule — the look track left D129 free for this
+unit (PR #60, comment 7580902991) and took D130 for the herd.
+
+`docs/WESTERN-LAYER.md` § 2.3 makes the board the expansion's spine: a train
+robbery, a bounty hunt, an escort job and a missing cow are otherwise four
+bespoke systems with four UIs and four triggers — on the board they are the
+same thing, **a posting**, so a new western feature costs one new posting
+kind and no new delivery. This unit lands that machinery and holds the line
+the document draws: the server owns the postings, and the client reads them.
+
+- **The board is a physical object.** The generator builds it on the west
+  boardwalk between the telegraph poles — two posts, a plank face, a canopy,
+  and four notices nailed at slightly different heights — out of materials
+  the atlas already carries (D18: built, not painted). The server publishes
+  its face through `/entities`; the client tells the player where to walk
+  and decides nothing about where the board stands (D24). `--no-town` takes
+  the board with the town, the same negative control the ambience uses.
+- **Postings are server-owned records** (`board.rs`): kind — the spec's own
+  six, job, bounty, lost herd, price, notice, rumour — title, body, owner,
+  place, deadline, reward, status, and the server's own record of whose hand
+  took it and on which day. The roster grows by adding a kind; the delivery
+  does not change.
+- **The server owns the answer** (D30/D32): `GET /board` measures the reach
+  against where the *server* says the player is — five blocks from the face,
+  a proposal Kyle can move — and refuses with the distance ("the board is 84
+  blocks away — walk to it"). `POST /board/accept` refuses an unknown, taken
+  or run-out posting by name, and the taken card says whose hand took it.
+  The clock grew a **day counter that never wraps**: a deadline is a number
+  that only moves forward, and a posting open through day *d* expires from
+  day *d+1* — the board's own reading expires it on the read, so the page
+  never offers a hand that cannot take it.
+- **The board is a file, not a memory** (D35's rule, for the board's own
+  state): `.world/board.json`, seed-checked and version-checked, written
+  atomically (temporary file, synced, renamed over the old) *before* the
+  accept answers — a posting the server cannot remember is never reported as
+  taken. A torn or foreign file is refused, never guessed at. `--no-world`
+  keeps the board in memory, the way it keeps the edits.
+- **The panel plugs into unit 1's foundation**: `Panel::Board`, the same
+  modal rule — the lock is released when the modal goes up, whatever opened
+  it, and the world keeps running underneath (the clock advances, W moves
+  the body nowhere behind the open panel). The cards are drawn from
+  `UiSpec`'s own numbers — 440 × 76 with an 8 px gap. UI-DESIGN § 6 proposes
+  440 × 56; the card that answers "what is being asked, who wants it, where,
+  by when, and what is the pay" (UI-DESIGN § 4.3) needs three lines at the
+  body's line height, so the height is the measured need — named here, and
+  the decision is Kyle's.
+- **The client writes no prose**: every word on a card is the server's, and
+  the page folds the server's answer into the held board answer, so the
+  taken stamp is the server's record drawn, not the client's guess. A board
+  with nothing on it says so — the empty case is a case the player can see.
+- **Rejected: the board as a quest log.** No map marker, no corner list, no
+  client-side posting cache that outlives the server's answer. The board is
+  a physical object and its records are the server's; the wire (#5) will
+  carry them between towns, and this is the half that makes that possible.
+- **Rejected: rewards as currency.** Money is Phase 2's (#11); until then a
+  reward is a string the server owns, and decision #4 settles what it offers.
+- **What stays open — decision #4, Kyle's:** what a posting says and what
+  it offers. The seeded six are placeholders in the spec's own kinds; the
+  kinds, the fields and the state machine are the machinery, and the words
+  wait for the decision. The card's geometry (440 × 76) and the reach (five
+  blocks) are proposals measured and asked with, not invented.
 
 **D128 — 2026-12-10 — The townsman goes through the 3D pipeline and into the
 game: `tools/props/specs/townsman.json` → a pose-tested rigged standing GLB
@@ -7314,7 +7409,6 @@ minifig no matter what the prompt says, so that needs a three-way prototype
 render rather than an argument. Rejected: picking the direction from
 reference boards alone; shipping any pixel of these renders; deciding the
 character treatment by prompt.
-
 ---
 
 ## 13. Session log

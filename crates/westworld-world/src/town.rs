@@ -112,6 +112,21 @@ pub const POLES: [i32; 9] = [2, 14, 26, 38, 50, 62, 74, 86, 98];
 /// The height of a pole's crossarm above the ground.
 pub const WIRE_Y: f32 = TOWN_GROUND as f32 + 1.0 + 6.75;
 
+/// The bulletin board (Phase 1c): the town's notice board, on the west
+/// boardwalk between the telegraph poles at z 14 and 26, facing the street.
+/// Postings are server-owned records (`docs/WESTERN-LAYER.md` § 2.3); this
+/// is where the player walks up to read them. The post line, clear of the
+/// poles' x and of the kerb's hitching rails.
+pub const BOARD_X: f32 = 29.4;
+/// The board's middle, in z — between the poles, clear of both.
+pub const BOARD_Z: f32 = 21.0;
+/// The board's street-facing surface: the point the server publishes and
+/// measures a reader's reach against, so the client decides nothing about
+/// where the board stands (D24).
+pub const BOARD_FACE: [f32; 2] = [29.5, 21.0];
+/// Where a reader stands: east of the face, on the boardwalk's kerb side.
+pub const BOARD_STAND: [f32; 2] = [31.5, 21.0];
+
 /// Which side of the street a building stands on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Side {
@@ -376,6 +391,7 @@ impl Town {
         }
         b.hitching_posts();
         b.telegraph();
+        b.bulletin_board();
         b.water_tower();
         b.props();
         weathering::weather(&mut b.plan, seed);
@@ -1122,6 +1138,53 @@ impl Builder {
                 z1,
                 building: name,
             });
+        }
+    }
+
+    /// The bulletin board: two posts, a board face, a canopy over it, and
+    /// the notices nailed to the face at slightly different heights — the
+    /// nailed-up irregularity `docs/UI-DESIGN.md` § 4.3 asks of a posting,
+    /// in geometry. Phase 1c's board: the postings themselves are
+    /// server-owned records (`docs/WESTERN-LAYER.md` § 2.3); this is the
+    /// place they are nailed to. Every material is one the atlas already
+    /// carries — the board is built, not painted (D18).
+    fn bulletin_board(&mut self) {
+        let wood = block_id("bleached_wood");
+        let plank = block_id("plank");
+        let y = (TOWN_GROUND + 1) as f32;
+        // The posts: bleached wood, standing on the boardwalk.
+        for z in [BOARD_Z - 1.4, BOARD_Z + 1.4] {
+            self.span(
+                [BOARD_X - 0.1, y, z - 0.1],
+                [BOARD_X + 0.1, y + 2.2, z + 0.1],
+                wood,
+            );
+        }
+        // The face: weathered planks, between the posts.
+        self.span(
+            [BOARD_X - 0.1, y + 0.9, BOARD_Z - 1.5],
+            [BOARD_X + 0.1, y + 2.1, BOARD_Z + 1.5],
+            plank,
+        );
+        // The canopy: a slab over the face, deeper on the street side so
+        // the board reads from the road.
+        self.span(
+            [BOARD_X - 0.3, y + 2.2, BOARD_Z - 1.7],
+            [BOARD_X + 0.5, y + 2.35, BOARD_Z + 1.7],
+            plank,
+        );
+        // The notices: four pale sheets on the face's street side, each at
+        // a slightly different height, two of them overlapping — nailed up,
+        // not laid out.
+        let x0 = BOARD_X + 0.1;
+        let x1 = BOARD_X + 0.16;
+        for (z0, y0, z1, y1) in [
+            (BOARD_Z - 1.2, y + 1.15, BOARD_Z - 0.6, y + 1.75),
+            (BOARD_Z - 0.4, y + 1.3, BOARD_Z + 0.1, y + 1.9),
+            (BOARD_Z + 0.3, y + 1.1, BOARD_Z + 0.9, y + 1.7),
+            (BOARD_Z - 0.1, y + 1.85, BOARD_Z + 0.6, y + 2.05),
+        ] {
+            self.span([x0, y0, z0], [x1, y1, z1], wood);
         }
     }
 
@@ -3509,5 +3572,72 @@ mod tests {
                 isolated
             );
         }
+    }
+
+    // ---- the bulletin board (Phase 1c) ---------------------------------
+
+    #[test]
+    fn the_board_stands_on_the_west_boardwalk_between_the_poles() {
+        // The face and the stand are on the boardwalk's own cells, and the
+        // board's middle is clear of every pole in z.
+        assert!((WALK_W0 as f32..=WALK_W1 as f32 + 1.0).contains(&BOARD_FACE[0]));
+        assert!((WALK_Z0 as f32..=WALK_Z1 as f32).contains(&BOARD_FACE[1]));
+        assert!((WALK_W0 as f32..=WALK_W1 as f32 + 1.0).contains(&BOARD_STAND[0]));
+        for pz in POLES {
+            assert!(
+                (BOARD_Z - pz as f32).abs() > 1.5,
+                "the board stands on the pole at z {pz}"
+            );
+        }
+        // And clear of the kerb's hitching rails, which stand at the road's
+        // own edge (STREET_X0 and beyond).
+        assert!(BOARD_STAND[0] < STREET_X0 as f32);
+    }
+
+    #[test]
+    fn the_board_is_built_and_reads_as_a_board() {
+        let plan = town();
+        let y = (TOWN_GROUND + 1) as f32;
+        // Two posts from the boardwalk to above the face...
+        let posts = plan
+            .boxes
+            .iter()
+            .filter(|b| {
+                (b.centre[0] - BOARD_X).abs() < 0.2
+                    && b.size[1] > 2.0
+                    && (b.centre[2] - BOARD_Z).abs() < 2.0
+            })
+            .count();
+        assert_eq!(posts, 2, "the board stands on two posts");
+        // ...a face between them, wide enough to carry notices...
+        let face = plan.boxes.iter().find(|b| {
+            (b.centre[0] - BOARD_X).abs() < 0.2
+                && b.centre[1] > y + 1.0
+                && b.centre[1] < y + 2.0
+                && b.size[2] > 2.5
+        });
+        assert!(face.is_some(), "the board has a face");
+        // ...a canopy over the face...
+        let canopy = plan
+            .boxes
+            .iter()
+            .find(|b| b.centre[1] > y + 2.1 && (b.centre[2] - BOARD_Z).abs() < 2.0);
+        assert!(canopy.is_some(), "the board wears a canopy");
+        // ...and notices on its street side, at different heights.
+        let notices: Vec<&f32> = plan
+            .boxes
+            .iter()
+            .filter(|b| b.centre[0] > BOARD_X + 0.1 && (b.centre[2] - BOARD_Z).abs() < 1.6)
+            .map(|b| &b.centre[1])
+            .collect();
+        assert!(notices.len() >= 4, "the board carries its notices");
+        let mut heights = notices.clone();
+        heights.sort_by(|a, b| a.total_cmp(b));
+        heights.dedup_by(|a, b| (*a - *b).abs() < 0.05);
+        assert!(
+            heights.len() >= 3,
+            "the notices are nailed up, not laid out: {:?}",
+            notices
+        );
     }
 }
