@@ -3,6 +3,76 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+## 2026-12-10 — The facades stop reading as a stamped grid (D132): four plank
+→ grammars, one per atlas variant — board widths, nail rhythms, board-end
+→ seams and knots now differ between neighbouring blocks.
+
+- **Landed as an art unit** on branch `feat/d132-plank-grammars`, cut from
+  `origin/main` at `4afb7b9` (the D131 CI note). **D132** is the number;
+  checked at claim time against `origin/main` and every remote branch — none
+  claims D132+. D129 remains PR #60's (its renumber), untouched.
+
+- **Why this unit.** The focus directive's two named defects (teal windows,
+  blown-out road) were already fixed and merged as D119 — re-deriving them
+  would be redoing finished work. What D119 explicitly left open, "a unit of
+  its own", was D118's fourth item: **the facades reading as a grid of
+  identical 1 m panels**. It was reproduced first (vision read of the west row
+  at `--spawn 33,50 --hour 11`: "a rigid grid of nearly identical repeating
+  panels … the small dark rectangular marks recur in almost exactly the same
+  arrangement") before any code moved.
+
+- **The cause and the fix.** `paint_plank` gave all four variants the same
+  structure — four boards, gaps at the same heights, nails at u = 0.09/0.91 —
+  and differed only in noise seed, so position-hashed variant choice stamped
+  one picture across the wall. The variant now carries the structure: **0** the
+  original four-board wall; **1** three broad boards, nails set in, one seeded
+  knot; **2** six narrow lining boards (one dark pixel row per gap — measured,
+  a tighter gap falls below 32 px and the boards dissolve); **3** four boards
+  with a SplitMix64-staggered board-end seam on every board, two knots, heavier
+  bleach (silvered). Knots are round in metres and sited mid-board; seams stay
+  in u = 0.25..0.75 so neighbours never double one; every grammar is a whole
+  number of boards per tile with the gap at each board's head, so the boards
+  still tile seamlessly across blocks. Source: `tools/asset-gen/src/
+  materials.rs` (`paint_plank`, `board_hash`, `plank_knot`). The atlas is
+  regenerated, never pasted (guardrail 1).
+
+- **The pictures.** `docs/proofs/d132-facade-west-before.png` / `-after.png`
+  — same camera, only the atlas changed. The pair read: before "a rigid grid
+  of nearly identical repeating panels"; after "more variation in board widths,
+  knots, seams, and the spacing/rhythm of the nail marks … more like real,
+  varied wooden siding." The bright patch the read flagged was cropped from
+  both frames and is **pre-existing in both** — not introduced here, still
+  open. Regression frames: `docs/proofs/d132-street-after.png` (street reads
+  7/10 coherent warm western, no new artifacts) and `-street-east-after.png`.
+  The four grammars measure 4 / 3 / 6 / 4 gap bands in the committed atlas.
+
+- **Verified, and what each command printed.** `asset-gen build` + `check`:
+  **146 checks, 0 failures**; two independent builds `cmp`-identical (png +
+  json); terrain preview regenerated (green 0.000%). `cargo test --workspace`:
+  **545 passed, 0 failed, 2 ignored** — including the atlas-embedded street
+  plum anchor and kerb-touch tests against the new bytes. `cargo fmt --all --
+  --check` clean; `cargo clippy --workspace --all-targets -- -D warnings`
+  clean; `cargo build --release` Finished; `tools/build-wasm.sh` produced a
+  2,666,554-byte `client_bg.wasm` (client code untouched — the web client
+  fetches the atlas at runtime, so the wasm is unchanged). The proof server ran
+  on port 8391 with `--spawn 33,50 --hour 11 --day-length 86400`, every
+  capture `?edit=0`, nothing clicked. **Not verified:** a human has not run it
+  — the reads are the vision API's; the east row's false fronts were shot but
+  not read separately.
+
+- **The ONE next task: the player's own body through `build.py`** — unchanged
+  from D131, still blocked on the same fact: `Game::set_players` drops this
+  client's body, so a solo player never sees `player.json`; it needs a
+  third-person or mirror path, which is a design call for Kyle, not an art
+  one. **Runner-up, in order: (a)** the pre-existing bright patch on one west
+  facade (seen in D132's before AND after — locate it: lit opening, exposed
+  surface, or a trim material); **(b)** the rider's and horse's faces in an
+  in-game picture (mounted-view or stable-horse camera proof); **(c)** at
+  distance the herd's oxen still "do not individually read as oxen" (D130's
+  named residue — D132's grammar work is the template: per-instance structure,
+  not per-instance noise);
+  **(d)** PR #60's D128→D129 renumber, blocked on that agent.
+
 ## 2026-12-10 — The cast gets faces (D131): eyes, brows, nose, moustache
 → and ears on the townsman and the rider, eyes on the horse, real hands on
 the townsman — the D128 handoff's named runner-up, landed as the picture a
