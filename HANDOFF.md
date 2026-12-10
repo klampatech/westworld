@@ -64,6 +64,17 @@ human can SEE at the NPC's head.
   faces are proven by the Blender renders and the parse tests, not by an
   in-game picture — the townsman is the one NPC a player meets).
 
+- **CI note, so the next session does not chase a ghost:** the branch-push
+  run of PR #62 **failed** on `proof — bench-grid` ("the HUD note does not
+  carry the refusal: 'edits are off (?edit=0)'" — a race in the Phase 1b
+  bench proof's HUD-note forwarding, `tools/proofs/bench-grid.py:415`), while
+  the **PR run on the same commit passed** (16m13s), and this unit's diff
+  cannot reach that proof: the client wasm is byte-identical to main's and
+  the only runtime bytes that changed are the GLB routes. Merged on the
+  green PR check. If bench-grid fails for you, re-run it before believing
+  it — and if it fails twice, the race is real and belongs to the bench
+  proof, not to whatever branch tripped it.
+
 - **The ONE next task: the player's own body through `build.py`** — still
   the named task, still blocked on the same fact D130 recorded: solo players
   never see it (`Game::set_players` drops this client's body), so it needs a

@@ -1464,7 +1464,11 @@ route's byte count and `front_dot` are.
 
 Both GLBs of every changed model are rebuilt and **byte-reproducible**: two
 independent builds of `townsman`, `rider` and `horse` (rigged and blocks)
-are `cmp`-identical to the committed files. The client tests that pin the
+are `cmp`-identical to the committed files. One CI note for the record: the
+branch-push run of this PR failed on the Phase 1b `bench-grid` proof's
+HUD-note race while the PR run on the same commit passed, and this unit's
+diff cannot reach that proof (the client wasm is byte-identical); it merged
+on the green PR check. The client tests that pin the
 export move with it: the tri assertions read 1980 / 2196 / 2208, and the
 suite is green — **184 client tests, 0 failed** — with `cargo clippy
 --workspace --all-targets -- -D warnings` clean on the host **and** on
