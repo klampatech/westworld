@@ -1350,6 +1350,106 @@ This spec is ready to be built when:
 
 Each decision is atomic: when, what, why, and what was rejected.
 
+**D119 — 2026-12-09 — The two visible defects Kyle named are fixed by
+warming the glass, calming the road and giving the shadow's carry the
+surface's own grain: the teal windows are warm panes, the sunlit street holds
+colour instead of blowing out, and the plum shadows keep their texture instead
+of going flat magenta — the read is fixed by contrast and grain, not by
+re-deriving the shadow geometry.**
+
+Kyle looked at the game and named what he could see: he does not see a ton of
+visual differences between checks, and there are issues with the shadows from
+the poles and glitchy shadow shading. D118 fixed the interior's flat violet
+and left four things open: **the teal windows, the shadow-edge stair-stepping
+on the 1 m grid, the blown-out sunlit road, and the facades reading as a grid
+of identical 1 m panels.** This unit takes the first three — the ones that
+change a picture a human can see — and lands them as before/after pictures,
+not a measurement.
+
+**The defect, reproduced.** Both were re-shot at the focus's cameras before
+the change. The interior (`--spawn 44,38 --hour 11`) showed the window panes
+as **muted cold teal/greenish-cyan rectangles with diagonal glint streaks**
+against the warm room — the glass material's own `#a8c0be`, too cold for the
+palette, reading as artifacts. The street (`--spawn 36,50 --hour 9`) showed
+the sunlit road **blown out to creamy near-white** in the centre and
+foreground while the shadowed road was a **flat purple/magenta field**, and
+the shadow boundary broke into **jagged, blocky, stair-stepped contours**
+aligned to the voxel grid — the contrast so extreme the quantised edge read
+as a glitch rather than a shadow.
+
+**The fix, and why it is the read and not the numbers.** Three levers, each
+at the layer the defect lives at:
+
+- **The glass is a warm pane, not the sky.** `materials.rs` paints glass
+  `#d8c294` — warmed toward the horizon gold and kept muted, still the
+  brighter/goldier of it against the bleached-wood walls (`#c9b79a`) — and
+  warms the pane's glint from a cool white to `[0.99,0.96,0.88]`. A window is
+  glass catching the day, not a hole in the wall showing the zenith. The
+  atlas is regenerated and byte-reproducible; `asset-gen check` is 146/0
+  (glass saturation 0.281, structure 0.770). Guardrail 1 never exercised: the
+  base is still painted from `materials.rs`, never pasted.
+- **The road is calmed, not darkened.** `road_dust` deepens `#dcc09a →
+  #d2b189` along the same warm hue. The street is still the palest ground in
+  town, but it holds colour and paving texture in full sun instead of going
+  creamy — which also cuts the lit/shadow contrast that was making the
+  quantised edge read as a glitch.
+- **The shadow's carry keeps the surface's grain.** `shade()` (and the
+  `webgl2.rs` GLSL mirror) now modulates the shade by the texture's own
+  luminance — `grain = 0.55 + 0.90·tex_lum`, **one scalar over all three
+  channels** so the hue stays the shade's and a shadow never drifts toward the
+  texture's own hue. A cast shadow is the surface seen in the light that fills
+  it, so a shadowed road keeps its paving and a shadowed wall keeps its boards
+  instead of going a flat magenta field. The grain crosses the old flat carry
+  at mid luminance, so the D66/D92 plum read is unchanged on average — the
+  street-attribution plum test still passes, and the measured right-shadow plum
+  mean `(54,32,48)` now carries visible grain and mottling.
+
+**The shadow edge is softened by cutting its contrast, not by re-deriving the
+geometry.** The diagnosis was explicit: "fix the read, not the numbers." The
+mesher's shadow edge is exact in world space (D105's AABB ray); the
+stair-stepping read came from the **extreme lit/shadow contrast** snapping the
+quantised edge into view. Calming the road and graining the shadow cut that
+contrast, and at 3× the same edge now reads "acceptably smooth for a voxel
+game … no obvious 1-metre grid steps" where before it read "very jagged,
+pronounced blocky, stair-stepped." **Supersampled soft shadows were rejected**
+(see below) — the mesher was not touched.
+
+**The pictures.** `docs/proofs/d119-interior-before.png` / `-after.png` (the
+same interior camera) and `docs/proofs/d119-street-before.png` / `-after.png`
+(the same street camera), each pair read with the MiniMax vision API: the
+interior's panes go "cold teal/greenish-cyan" → "warm yellow-brown/amber … no
+longer read as artifacts … blend into the warm western interior" with **nothing
+else moved**; the street's road goes "blown out, near-white/creamy" →
+"retains more warm yellow-orange colour and visible paving/grain," its shadows
+go "flatter and more solidly coloured" → "preserve more of the road's surface
+texture … not completely flat," and the frame "reads more coherently as a warm
+western scene … improved rather than fully polished." `town.sh` re-shot 8/8
+frames with no regression (the approach frame: "retains a strong warm golden
+tone … shadows read as textured plum … cohere into a warm western scene").
+
+**Rejected.** *Supersampled soft shadows* (jittering each corner's shadow ray
+2×2 to get partial coverage) — the diagnosis said fix the read not the numbers,
+the edge already reads acceptably smooth once the contrast is cut, and a 4×
+shadow-ray cost on the browser's main thread (D33) is a real hitching regression
+for a difference the frame no longer shows. *Desaturating the plum* — the
+shadow's violet is the concept's signature (D66/D92) and the measured mean is
+the approved plum, only now with grain; cooling it would undo hard-won tuning.
+*Darkening the road instead of calming it* — the street must stay the palest
+ground in town; the fix is less glare, not less light. *The facade 1 m-panel
+grid* (D118's fourth open item) — a unit of its own, not slipped in here. *A
+D-number collision* — checked at claim time: the merged log ends at D118 on
+`origin/main` and no local worktree or remote branch claims D119+; D120 is left
+free for the concurrent UI-foundation agent.
+
+**Measured.** `cargo test --workspace` **496 passed, 0 failed, 2 ignored** (was
+495, +1 the new `a_shadow_keeps_the_grain_of_its_surface` test); `cargo clippy
+--workspace --all-targets -- -D warnings` clean and `cargo clippy -p
+westworld-client --target wasm32-unknown-unknown --all-targets -- -D warnings`
+clean (the GLSL module is wasm-only); `cargo fmt --all -- --check` clean;
+`cargo build --release` and `tools/build-wasm.sh` clean; `asset-gen check`
+**146/0**; atlas byte-reproducible; `town.sh` 8/8. **Not verified:** a human
+playtest (Kyle's); the reads are the MiniMax vision API's.
+
 **D117 — 2026-12-09 — The full-scene confirmation against reading 09 holds
 from the live client's own render path: every element of the target is
 present in fresh frames — one warm low sun, long violet shadows, gold horizon

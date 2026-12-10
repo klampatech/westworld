@@ -327,6 +327,17 @@ pub fn shade(
     let sun = sun.clamp(0.0, 1.0);
     let shadow = shadow.clamp(0.0, 1.0);
     let turned = turned.clamp(0.0, 1.0);
+    // **D119 — the carry keeps the surface's own grain.** A cast shadow is
+    // the surface seen in the light that fills it, not a flat field of the
+    // shade's colour: the shade is modulated by the texture's own
+    // luminance, so a shadowed road keeps its paving and a shadowed wall
+    // keeps its boards instead of going flat magenta. The modulation is
+    // ONE scalar over all three channels, so the hue stays the shade's — a
+    // shadow never drifts toward the texture's own hue — and it crosses the
+    // old flat carry at mid luminance, so the D66/D92 plum read is
+    // unchanged on average. The GLSL in `render/webgl2.rs` mirrors it.
+    let tex_lum = 0.2126 * tex[0] + 0.7152 * tex[1] + 0.0722 * tex[2];
+    let grain = 0.55 + 0.90 * tex_lum.clamp(0.0, 1.0);
     let mut out = [0.0f32; 3];
     for i in 0..3 {
         // The light: in a cast shadow the shade's own violet; in sun the sun
@@ -354,8 +365,10 @@ pub fn shade(
         // going flat violet. Indoors, `shadow` is 1 and the sky light is
         // near zero, so the old flat 60% carry crushed every interior floor
         // and wall to one saturated purple field with the texture at 40%.
+        // D119: and the carry is not flat — it is the shade's colour at the
+        // surface's own grain, so the shadow keeps the texture's structure.
         let mix = SHADE_MIX * shadow * reaches;
-        let shaded = lit * (1.0 - mix) + palette.shade[i] * mix;
+        let shaded = lit * (1.0 - mix) + palette.shade[i] * grain * mix;
         // D118: a shadow is never void. A fragment with no light at all still
         // carries the shade's own faint plum — the floor is the shade, not
         // the absence of it.
@@ -426,14 +439,13 @@ mod tests {
     #[test]
     fn a_fragment_in_full_shade_is_carried_to_the_violet_shade() {
         let p = Palette::default();
-        // D66: a shadow is a colour, not an absence. On a white texture the
-        // multiply already is the shade, so the mix changes nothing there —
-        // but on the canyon's own red, the old `tex × shade` was dark brick
-        // (a darkened copy of the lit colour), and the mix is what makes the
-        // shadow plum.
-        let white = shade([1.0, 1.0, 1.0], 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, &p);
-        assert!((white[0] - p.shade[0]).abs() < 1e-6);
-        assert!((white[2] - p.shade[2]).abs() < 1e-6);
+        // D66: a shadow is a colour, not an absence. On the canyon's own
+        // red, the old `tex × shade` was dark brick (a darkened copy of the
+        // lit colour), and the mix is what makes the shadow plum.
+        // D119: the anchor is no longer "white reads the shade" — the carry
+        // keeps the surface's grain, so a white texture carries the shade
+        // lifted by its own luminance. The plum read is what matters, and
+        // the red below still measures it.
         let red = [0.71, 0.31, 0.17]; // the approved canyon red's family
         let c = shade(red, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, &p);
         // The old darkened copy: blue under a third of red, the hue still
@@ -460,6 +472,26 @@ mod tests {
             lum(c) < lum(lit),
             "the shadow is brighter than the lit face: {c:?} vs {lit:?}"
         );
+    }
+
+    #[test]
+    fn a_shadow_keeps_the_grain_of_its_surface() {
+        // D119: a shadow is the surface seen in the light that fills it, not
+        // a flat field. Two boards of the same wood, one sun-bleached and
+        // one dark, shadowed together: the bleached board's shadow is the
+        // brighter of the two — the grain survives instead of going flat
+        // magenta — and both stay the shade's plum, because the grain is one
+        // scalar over the channels and the hue never drifts.
+        let p = Palette::default();
+        let dark = [0.30f32, 0.22, 0.16];
+        let bleached = [0.72, 0.60, 0.46];
+        let cd = shade(dark, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, &p);
+        let cb = shade(bleached, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, &p);
+        let lum = |x: [f32; 3]| 0.2126 * x[0] + 0.7152 * x[1] + 0.0722 * x[2];
+        assert!(lum(cb) > lum(cd), "the shadow went flat: {cb:?} vs {cd:?}");
+        for c in [cd, cb] {
+            assert!(c[2] > c[1], "the shadow drifted off the plum: {c:?}");
+        }
     }
 
     #[test]
