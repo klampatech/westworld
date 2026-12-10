@@ -3,6 +3,102 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+## 2026-12-10 — The bright patch on the west row is identified and fixed
+→ (D133): it was the general store's north-gable side window — bare glass,
+→ no joinery — and every side window now wears the same ⅛-block frame the
+→ front windows always wore.
+
+- **Landed as an art unit** on branch `feat/d133-side-window-frames`, cut
+  from `origin/main` at `82de029` (the D132 merge). **D133** is the number;
+  checked at claim time against `origin/main` and every remote branch — none
+  claims D133+.
+
+- **Why this unit.** D132's runner-up (a): the pre-existing bright patch on
+  one west facade, "visible in D132's before AND after — locate it: lit
+  opening, exposed surface, or a trim material." This unit locates it **and
+  fixes it** — the unit rule forbids ending in "measured, no fix," and the
+  patch is the one artifact on the west row Kyle's eye caught.
+
+- **The identification.** Reproduced first, at the camera that found it
+  (`--spawn 33,50 --yaw π/2 --hour 11 --day-length 86400`): a tall narrow
+  pale rectangle at frame x≈0.76, y≈0.49 on the adobe wall. Projection math
+  put it at world ≈ (21.3, 65.8, 42.5); the block dump confirmed it:
+  `21 65 42 glass`, `21 66 42 glass` — the general store's **north-gable
+  side window**. It is a **lit opening**: plain glass (D119's warm `#d8c294`
+  pane, brighter than the adobe it sits in) with no frame, because
+  `building()` left side windows plain on the premise that they "face the
+  next building or the country." That premise is wrong: the gable walls
+  stand in the 3-block gaps between the rows' buildings, the street sees
+  them, and a bare pane reads as a pale rectangle pasted on the wall. The
+  front windows never had this problem — they wear ⅛-block dark-stone
+  joinery (D110).
+
+- **The fix.** `side_window_frame()` in `crates/westworld-world/src/
+  town.rs` gives every side window the same joinery the front window wears —
+  two jambs, a sill, a head — turned to stand proud of the gable wall, in
+  the same dark stone, on the gable's outward face under the `face_x()`
+  convention (`z0` wall's face = plane `z0`; `z1` wall's face = plane `z1+1`).
+  Every frame is recorded whole in `plan.joinery`, so weathering wears a
+  frame or leaves it, never a member of it (D110). The glass is untouched —
+  D119 warmed it on purpose and the interior read approved it; the frame is
+  what makes the glass read as a window. Town boxes 362 → 503; the two bound
+  tests' headroom moves 500 → 600 (still headroom, not a target). New test
+  `every_side_window_wears_a_frame`: every side window of every building
+  wears two jambs, a sill and a head (≥ 20 framed).
+
+- **The pictures.** `docs/proofs/d133-gable-window-street-before.png` /
+  `-after.png` — the camera that found the defect. Street after-read: "a
+  tall, narrow window is clearly visible … a dark frame with visible side
+  jambs, a top head, and a lower sill … it reads as an actual window rather
+  than a flat pasted-on rectangle … no obvious new artifacts." Close-up pair
+  `d133-gable-window-closeup-before.png` / `-after.png` (`26,44`, yaw 1.28):
+  before "a bare pale rectangle … a pasted-on or texture-mapped artifact";
+  after "a narrow, dark-framed window … the dark side jambs, sill, and head
+  clearly outline a recessed opening." Measured: the old patch region of the
+  street frame moved mean |Δ| 11.9 (max 105.7); the whole frame moved 0.87%
+  of pixels; regression frames re-shot 8/8 (`town.sh`), no-town frames
+  unchanged (mean |Δ| 0.03).
+
+- **Verified, and what each command printed.** `cargo test --workspace`:
+  **562 passed, 0 failed, 2 ignored** (the world crate 85 → 86 with the new
+  test; the two bound tests re-headroomed to 600 and green). `cargo fmt
+  --all` clean; `cargo clippy --workspace --all-targets -- -D warnings`
+  clean; `cargo build --release` Finished; `cargo check -p westworld-world
+  --target wasm32-unknown-unknown` Finished — the client code is untouched,
+  so the wasm is byte-unchanged and was not rebuilt. Proof servers on ports
+  8405/8409/8410/8411, `--no-world --hour 11 --day-length 86400`, every
+  capture `?edit=0`, nothing clicked. **Not verified:** a human has not run
+  it — the reads are the MiniMax vision API's; the east row's gable windows
+  were not shot separately (the fix is global and the test covers every
+  building); the weathering RNG stream shifted with the added frames, so a
+  different ~45% subset of the town's joinery now wears — deterministic per
+  seed and the frame-by-frame property tests hold, but no human has looked
+  at the worn mix yet.
+
+- **The ONE next task: `tools/props/build.py` — the general spec→rigged-
+  glTF pipeline — and one model through it.** The focus directive names it
+  the first art unit after the two defects (both now closed: D118/D119 and
+  D133): D21's four requirements stand (not a voxelised minifig; consumable
+  by the voxel pipeline; reproducible from source; glTF in, glTF out), and
+  `tools/props/character-prototype.py` is the worked example. **Not the
+  player body** — that stays blocked on Kyle's `set_players` design call
+  (third-person or mirror path); the first model through the pipeline should
+  be a prop or cast piece with real geometry, landed with a picture of the
+  model itself.
+
+- **Runner-up, in order: (a)** the one pre-existing pale patch that is
+  **not** this unit's — the sharp-edged flat zone near the roofline at the
+  general store's facade corner (street frame ≈ 1102,234; pixel-unchanged
+  by D133, mean |Δ| 0.02; zoom read: "flat, light-colored patch of plaster
+  or paint … mostly straight and sharply defined"; candidates: a
+  storefront-shelf top catching the sun, a D108 chalk zone, a cornice
+  corbel, or a sign — locate by block dump + projection, fix with the same
+  before/after discipline); **(b)** the rider's and horse's faces in an
+  in-game picture (mounted-view or stable-horse camera proof); **(c)** at
+  distance the herd's oxen still "do not individually read as oxen" (D130's
+  named residue — per-instance structure, not per-instance noise);
+  **(d)** PR #60's D128→D129 renumber, blocked on that agent.
+
 ## 2026-12-10 — The facades stop reading as a stamped grid (D132): four plank
 → grammars, one per atlas variant — board widths, nail rhythms, board-end
 → seams and knots now differ between neighbouring blocks.

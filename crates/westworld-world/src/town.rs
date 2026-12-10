@@ -792,9 +792,13 @@ impl Builder {
         }
 
         // Windows: on the front, either side of the door, and one on each
-        // side wall per storey. The front windows are the ones the street
-        // sees, so they are the ones that wear ⅛-block frames; the side
-        // windows face the next building or the country and stay plain.
+        // side wall per storey. Both wear ⅛-block frames (D133): the side
+        // windows were left plain on the premise that they face the next
+        // building or the country, but the gable walls stand in the gaps
+        // between the rows' buildings and the street sees them — and a
+        // bare pane of glass on a gable reads from the street as a pale
+        // rectangle pasted on the wall, not as a window. The frame is what
+        // makes the glass read as a window, front or side.
         for (sill, z) in b.front_windows() {
             self.set(front, sill, z, glass);
             self.set(front, sill + 1, z, glass);
@@ -819,6 +823,15 @@ impl Builder {
             for side_z in [b.z0, b.z1] {
                 self.set(mid, sill, side_z, glass);
                 self.set(mid, sill + 1, side_z, glass);
+                // The side window wears the same joinery as the front's
+                // (D133), recorded whole so the weathering pass wears a
+                // frame or leaves it, never a member of it (D110).
+                let start = self.plan.boxes.len();
+                self.side_window_frame(mid, sill, side_z, side_z == b.z0);
+                self.plan.joinery.push(JoineryFrame {
+                    building: here,
+                    boxes: self.plan.boxes[start..].to_vec(),
+                });
             }
         }
         let start = self.plan.boxes.len();
@@ -1004,6 +1017,48 @@ impl Builder {
                 frame,
             );
         }
+    }
+
+    /// One side window's ⅛-block frame: two jambs, a sill and a head — the
+    /// same joinery the front window wears, turned to stand proud of the
+    /// gable wall instead of the facade. The gable walls stand in the gaps
+    /// between the rows' buildings and the street sees them, so the side
+    /// window wears a frame for the same reason the front does (D133):
+    /// without it the bare glass reads as a pale rectangle pasted on the
+    /// wall. `z0_side` says which gable the window is on — the `z0` wall
+    /// faces −z, the `z1` wall faces +z.
+    fn side_window_frame(&mut self, mid: i32, sill: i32, side_z: i32, z0_side: bool) {
+        let frame = block_id("dark_stone");
+        // The gable wall's outward face, the same convention as `face_x`: a
+        // block at `z0` occupies `[z0, z0+1)`, so the z0 wall's face is the
+        // plane `z0` and the z1 wall's face is the plane `z1 + 1`. The frame
+        // stands on the face and protrudes ⅛ from it.
+        let (face, out) = if z0_side {
+            (side_z as f32, -1.0)
+        } else {
+            (side_z as f32 + 1.0, 1.0)
+        };
+        let cz = face + out * EIGHTH * 0.5;
+        let t = EIGHTH * 0.5;
+        let y0 = sill as f32;
+        let y1 = sill as f32 + 2.0;
+        // The jambs, one either side of the glass, spanning it whole.
+        for jx in [mid as f32 - EIGHTH, mid as f32 + 1.0] {
+            self.span([jx, y0, cz - t], [jx + EIGHTH, y1, cz + t], frame);
+        }
+        // The sill board, a hair wider than the glass so its shadow reads.
+        self.span(
+            [mid as f32 - EIGHTH, y0 - EIGHTH, cz - t],
+            [mid as f32 + 1.0 + EIGHTH, y0, cz + t],
+            frame,
+        );
+        // The head: a gable wall wears no porch roof or shelf, so the
+        // window always has one.
+        self.span(
+            [mid as f32 - EIGHTH, y1, cz - t],
+            [mid as f32 + 1.0 + EIGHTH, y1 + EIGHTH, cz + t],
+            frame,
+        );
     }
 
     /// The door's ⅛-block frame: two jambs and a head around the opening,
@@ -2619,6 +2674,93 @@ mod tests {
     }
 
     #[test]
+    fn every_side_window_wears_a_frame() {
+        // D133: the gable walls stand in the gaps between the rows'
+        // buildings and the street sees them, so the side windows wear the
+        // same ⅛-block joinery as the front's — without it the bare glass
+        // reads from the street as a pale rectangle pasted on the wall,
+        // which is how the general store's gable window read before.
+        let plan = town();
+        const EPS: f32 = 1e-3;
+        let mut framed = 0;
+        for b in &plan.buildings {
+            let ground = TOWN_GROUND + 1;
+            let mid = (b.x0() + b.x1()) / 2;
+            for storey in 0..b.storeys {
+                let sill = ground + storey * 4 + 1;
+                for side_z in [b.z0, b.z1] {
+                    // The gable's outward face and the band the frame
+                    // stands in: the z0 wall's face is the plane z0 and
+                    // the frame stands inside it (−z); the z1 wall's face
+                    // is the plane z1+1 and the frame stands outside (+z).
+                    let (lo, hi) = if side_z == b.z0 {
+                        (side_z as f32 - EIGHTH, side_z as f32)
+                    } else {
+                        (side_z as f32 + 1.0, side_z as f32 + 1.0 + EIGHTH)
+                    };
+                    let members: Vec<&DetailBox> = plan
+                        .boxes
+                        .iter()
+                        .filter(|bx| {
+                            (bx.material == block_id("dark_stone")
+                                || bx.material == block_id("weathered_stone"))
+                                && (bx.size[2] - EIGHTH).abs() < 0.01 // proud by ⅛, not more
+                                && bx.centre[2] - bx.size[2] * 0.5 >= lo - EPS
+                                && bx.centre[2] + bx.size[2] * 0.5 <= hi + EPS
+                                && bx.centre[0] - bx.size[0] * 0.5
+                                    >= mid as f32 - EIGHTH - EPS
+                                && bx.centre[0] + bx.size[0] * 0.5
+                                    <= mid as f32 + 1.0 + EIGHTH + EPS
+                                && bx.centre[1] - bx.size[1] * 0.5
+                                    >= sill as f32 - EIGHTH - EPS
+                                && bx.centre[1] + bx.size[1] * 0.5
+                                    <= sill as f32 + 2.0 + EIGHTH + EPS
+                        })
+                        .collect();
+                    assert!(
+                        !members.is_empty(),
+                        "{}'s side window at z={side_z}/sill={sill} has no frame",
+                        b.name
+                    );
+                    // Two jambs: one either side of the glass, spanning
+                    // it whole.
+                    let jambs = members
+                        .iter()
+                        .filter(|bx| {
+                            bx.size[1] >= 2.0 - EPS
+                                && (bx.centre[0] + bx.size[0] * 0.5 <= mid as f32 + EPS
+                                    || bx.centre[0] - bx.size[0] * 0.5 >= mid as f32 + 1.0 - EPS)
+                        })
+                        .count();
+                    assert_eq!(jambs, 2, "{}'s side window has {jambs} jambs", b.name);
+                    // A sill under the glass.
+                    assert!(
+                        members
+                            .iter()
+                            .any(|bx| { bx.centre[1] + bx.size[1] * 0.5 <= sill as f32 + EPS }),
+                        "{}'s side window has no sill",
+                        b.name
+                    );
+                    // A head over the glass: a gable wall wears no porch
+                    // roof or shelf, so every side window has one.
+                    assert!(
+                        members.iter().any(|bx| {
+                            bx.centre[1] - bx.size[1] * 0.5 >= sill as f32 + 2.0 - EPS
+                        }),
+                        "{}'s side window has no head",
+                        b.name
+                    );
+                    framed += 1;
+                }
+            }
+        }
+        assert!(
+            framed >= 20,
+            "only {framed} framed side windows in the town"
+        );
+    }
+
+    #[test]
     fn the_door_wears_a_frame() {
         // The doorway reads as a cut in joinery: two ⅛-block jambs flanking
         // the opening and a head over it, in the same dark stone as the
@@ -2883,7 +3025,7 @@ mod tests {
                 }
             }
             assert!(
-                plan.boxes.len() < 500,
+                plan.boxes.len() < 600,
                 "seed {seed}: the town carries {} detail boxes",
                 plan.boxes.len()
             );
@@ -3484,10 +3626,13 @@ mod tests {
         // Rule 3's grammar is sub-block, and the mesher draws every box as
         // six quads: a town that grew past a few hundred boxes would be
         // trading the frame rate for the joinery. The bound is headroom
-        // over the current 362, not a target to hit.
+        // over the current 503, not a target to hit — D133's side-window
+        // frames took the town from 362 to 503, and the headroom is kept
+        // at about a hundred boxes so the next joinery unit has room and
+        // the one after that has to mean it.
         let plan = town();
         assert!(
-            plan.boxes.len() < 500,
+            plan.boxes.len() < 600,
             "the town carries {} detail boxes",
             plan.boxes.len()
         );

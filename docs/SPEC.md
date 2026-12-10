@@ -1418,6 +1418,93 @@ This spec is ready to be built when:
 
 Each decision is atomic: when, what, why, and what was rejected.
 
+**D133 — 2026-12-10 — The bright patch on the west row is identified and
+fixed: it is the general store's north-gable side window — bare glass with no
+joinery — and every side window in the town now wears the same ⅛-block
+dark-stone frame the front windows have always worn. The premise that side
+windows "face the next building or the country and stay plain" was wrong:
+the gable walls stand in the gaps between the rows' buildings, the street
+sees them, and a bare pane of D119's warm glass on an adobe gable reads from
+the street as a pale rectangle pasted on the wall, not as a window.**
+
+**The defect, identified.** The bright patch D132's reads flagged ("visible in
+both before AND after — locate it: lit opening, exposed surface, or a trim
+material") was reproduced first, at the camera that found it
+(`--spawn 33,50 --yaw π/2 --hour 11 --day-length 86400`): a tall narrow pale
+rectangle at frame x≈0.76, y≈0.49 on the orange-brown adobe wall. The vision
+read: "doesn't convincingly read as a glass window — more like an illuminated
+blank rectangular section, a missing texture/panel, or a strong
+discoloration/lighting artifact"; head-on from the alley it read as "pale
+yellow-beige … soft blurry diagonal light streaks … overexposed or
+artifact-like." Projection math put the patch at world ≈ (21.3, 65.8, 42.5),
+and the block dump confirmed it: `21 65 42 glass`, `21 66 42 glass` — the
+general store's **north-gable side window**. It is a *lit opening*: plain
+glass (D119's warm `#d8c294` pane, brighter than the adobe it sits in) with
+no frame, because `building()` left side windows plain on the premise that
+they face the next building or the country. The front windows never had this
+problem — they wear ⅛-block dark-stone joinery (D110) — and the gable walls
+stand in the 3-block gaps between the rows' buildings, so the street sees
+them. The bare pane is what read as a pasted-on rectangle.
+
+**The fix.** `side_window_frame()` gives every side window the same joinery
+the front window wears — two jambs, a sill, a head — turned to stand proud of
+the gable wall instead of the facade, in the same dark stone. The frame stands
+on the gable's outward face under the same convention as `face_x()`: the `z0`
+wall's face is the plane `z0`, the `z1` wall's face is the plane `z1 + 1`,
+and the frame protrudes ⅛ from it. Every frame is recorded whole in
+`plan.joinery`, so the weathering pass wears a frame or leaves it, never a
+member of it (D110) — roughly half the town's side frames come out weathered.
+A gable wall wears no porch roof or shelf, so every side window keeps its
+head. The glass is untouched: D119 warmed it deliberately and the interior
+read approved it; the frame is what makes the glass read as a window, and the
+front windows are the proof that it does. The town grows 362 → 503 detail
+boxes; the two bound tests' headroom moves 500 → 600, still headroom, not a
+target. New test `every_side_window_wears_a_frame`: every side window of
+every building wears two jambs, a sill and a head (≥ 20 framed).
+
+**The pictures.** `docs/proofs/d133-gable-window-street-before.png` /
+`-after.png` — the camera that found the defect (`33,50`, yaw π/2, hour 11).
+The street after-read: "a tall, narrow window is clearly visible … a dark
+frame with visible side jambs, a top head, and a lower sill … it reads as an
+actual window rather than a flat pasted-on rectangle … no obvious new
+artifacts." `docs/proofs/d133-gable-window-closeup-before.png` / `-after.png`
+— the same gable from a moderate distance (`26,44`, yaw 1.28): before "a bare
+pale rectangle … a pasted-on or texture-mapped artifact"; after "a narrow,
+dark-framed window … the dark side jambs, sill, and head clearly outline a
+recessed opening." Measured: the old patch region of the street frame moved
+mean |Δ| 11.9 (max 105.7); the whole frame moved 0.87% of pixels; the town's
+regression frames re-shot 8/8 with the no-town frames unchanged (mean |Δ|
+0.03). One pre-existing pale patch remains — the sharp-edged flat zone near
+the roofline at the general store's facade corner (street frame ≈ 1102,234;
+mean |Δ| 0.02 between before and after, so **not** this unit's) — named as
+the residue in the handoff.
+
+**Rejected.** *Darkening the glass material* — D119 warmed and brightened the
+pane on purpose and the interior read approved it ("warm yellow-brown/amber
+panes … blend"); darkening it globally would regress that win for a defect
+the frame already fixes. *Removing the side windows from the gable walls* —
+the openings are designed town structure, and the new test holds them framed
+instead. *Shutters or a deeper reveal* — new geometry and a new vocabulary
+for a read the existing ⅛ joinery already fixes; the front windows prove the
+pattern works from the street. *Leaving it and reporting the measurement* —
+the patch is what Kyle's eye caught, and "measured, no fix" is the failed
+unit shape (D115/D116).
+
+**Measured.** `cargo test --workspace`: **562 passed, 0 failed, 2 ignored**
+(the world crate 85 → 86 with the new test; the two bound tests re-headroomed
+to 600). `cargo fmt --all` clean; `cargo clippy --workspace --all-targets --
+-D warnings` clean; `cargo build --release` Finished; `cargo check -p
+westworld-world --target wasm32-unknown-unknown` Finished (the client code is
+untouched — the wasm is byte-unchanged, not rebuilt). The proof servers ran
+on ports 8405/8409/8410/8411 with `--no-world --hour 11 --day-length 86400`,
+every capture `?edit=0`, nothing clicked. **Not verified:** a human has not
+run it — the reads are the MiniMax vision API's; the east row's gable windows
+were not shot separately (the fix is global and the test covers every
+building); the weathering RNG stream shifted with the added frames, so a
+different ~45% subset of the town's joinery now wears — deterministic per
+seed, and the frame-by-frame property tests hold, but no human has looked at
+the worn mix yet.
+
 **D132 — 2026-12-10 — The facades stop reading as a grid of identical 1 m
 panels: the plank material grows four structural grammars — one per atlas
 variant — so neighbouring blocks show different board widths, nail rhythms,
