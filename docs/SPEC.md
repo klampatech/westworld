@@ -1191,19 +1191,27 @@ big ol hammer*.
 3. **The bench.** The camera, the hands, the hammer, the impact, the result.
     The presentation of a craft the server already granted.
 
-**Phase 1b progress (2026-12-09, D121): unit 1 — the UI foundation — has
-landed.** The panel system, the pack screen, the slot grid, the text panel
-and the modal that takes the mouse without pausing the world are built,
-tested natively (nine unit tests) and proved in the browser by
-`tools/proofs/ui-panel.py`: the pack screen shows the server's own pack
-with the atlas's own tiles, the clock ran 09:03 → 09:06 while the panel
-was open, holding W moved the body 0.00 blocks behind the panel and 2.20
-blocks after it closed, and the edit log held the same records across the
-captures. The panel geometry, type scale and UI palette were built
-against UI-DESIGN § 6's proposals and are **not settled** — they are
-design decision #3, Kyle's, and the next unit asks with measured numbers
-instead of guessing. Units 2 (the shaped grid) and 3 (the bench) are not
-started.
+**Phase 1b progress (2026-12-09, D123): unit 2 — the shaped grid — has
+landed, on unit 1's foundation (D121).** Recipes carry a **shape** — a set
+of positions on the bench's 3×3 grid — not a multiset of counts: the
+counts are derived from the shape, the server's `POST /craft` answers a
+nine-cell grid as a proposal and spends the pack only on a yes, and the
+refusal names the shape the nearest recipe wanted ("that is not saw
+planks: the juniper_log is at the bottom-right — saw planks wants it at
+the top-left"). The bench is a panel on unit 1's foundation: `B` opens
+it, it takes the mouse without pausing the world, items are laid one per
+cell, the result slot previews the exact match, and the swing is the
+server's answer — the client performs. Tested natively (core crafting 9 →
+21 tests) and proved in the browser by `tools/proofs/bench-grid.py`: the
+wrong cells are refused with the reason, the right cells are granted and
+the planks land in the pack, the clock ran 11:03 → 11:08 while the bench
+was open, W moved 0.00 blocks behind it, and the edit log held the same
+records across the captures. Unit 1's panel geometry, type scale and UI
+palette are still **not settled** — design decision #3, Kyle's. Unit 3
+(the bench — camera, hands, hammer, impact) is not started; the phase
+acceptance's "two planks and a stick" needs a stick item, which unit 3
+adds with the hammer (whose material is a question for Kyle,
+WESTERN-LAYER § 2.2).
 
 **Playtest acceptance:** a player lays two planks and a stick in the right
 cells, swings, and gets the thing — and lays them in the wrong cells and is
@@ -1363,6 +1371,89 @@ This spec is ready to be built when:
 ## 12. Decisions log
 
 Each decision is atomic: when, what, why, and what was rejected.
+
+**D123 — 2026-12-09 — Phase 1b unit 2 lands: the shaped grid. Recipes now
+carry a *shape* — a set of positions on the bench's 3×3 grid — not a
+multiset of counts; the server's craft handler answers a nine-cell grid as
+a proposal, spends the pack only on a yes, and the refusal names the shape
+the nearest recipe wanted, so a nearly-right grid is told why it is not.**
+
+Phase 1's graph was a multiset — inputs as (item, count) pairs, and the
+pack answering "does it hold them?". The bench is the game's signature
+verb (SPEC § 8), and Kyle's verb — *place the items in there with your
+hands and SMASH IT with a big ol hammer* — needs positions to mean
+something: a multiset cannot say "in these cells". This unit changes the
+definition:
+
+- **`RecipeDef` carries `shape`**: `(row, col, item)` cells on the 3×3
+  grid, row 0 the top, col 0 the left. The counts are **derived** from the
+  shape (`inputs()`), never stored beside it — the shape is the one
+  definition, and the two cannot drift. The wire table (D24) publishes the
+  shape beside the derived counts, so the craft bar still lights what the
+  pack can feed and Phase 1's proof reads the same fields it always did.
+- **Matching is exact**: every cell of the shape holds the item the shape
+  names, and no cell outside the shape holds anything. No two recipes may
+  share a shape (tested), so the grid's answer is unique. A near-match is
+  not a match — a verb that half-worked would teach the player nothing.
+- **The server still owns the answer** (D30): `POST /craft` takes a
+  nine-cell grid (row-major, each cell an item id or null) as a
+  **proposal** — the server has not seen it, and the pack is spent only
+  when the answer is yes — matches it against the server's table, and
+  spends and produces through the same `run_recipe` the craft bar's
+  recipe-id path uses. A grid of the wrong size, a craft that asks for
+  neither a grid nor a recipe, and a client that never joined are all
+  refused, not half-run.
+- **The refusal is part of the feature** (UI-DESIGN § 4.2): when the grid
+  matches nothing, the server answers with the shape the nearest recipe
+  wanted — fewest wrong or unwanted cells, ties to more-correct-cells-
+  first, then table order — and why the grid is not it: where a misplaced
+  item sits ("the juniper_log is at the bottom-right — saw planks wants it
+  at the top-left"), what an empty cell must hold, what an unwanted cell
+  holds. A nearly-right recipe is the most satisfying thing in a crafting
+  game, and it only works if the game says so.
+- **The bench is a panel on unit 1's foundation** (D121): `B` opens it, it
+  takes the mouse without pausing the world (the same modal gate the pack
+  proved), one item per cell with take/place/swap clicks, a result slot
+  previewing the exact match (display only — the server decides the
+  swing), a pack strip showing the server's pack less what the grid
+  proposes, and a swing that POSTs the grid. The grid survives closing the
+  panel (the server never spent it) and is spent by a granted craft. The
+  client writes no prose of its own: the refusal and "made: 2 plank" are
+  the server's answer read verbatim, and the chrome names no new hex.
+
+**What was rejected:** bounding-box normalisation (the film version's
+pattern-matching trick) — exact positions keep the refusal's *why* precise
+and the matcher honest; a server-side grid state — the proposal is page
+state, and a server grid would be a second pack to sync; a client-side
+craft decision — the preview is a hint, the answer is the server's.
+
+**Measured.** `cargo test --workspace` **518 passed, 0 failed, 2 ignored**
+(core crafting 9 → 21 tests: the shape invariants, the matching round
+trip, the refusal diagnostics; the client's UI tests 159 → 161);
+`cargo clippy --workspace --all-targets -- -D warnings` clean **and**
+`cargo clippy -p westworld-client --target wasm32-unknown-unknown
+--all-targets -- -D warnings` clean (the wasm-only trap);
+`cargo fmt --all -- --check` clean; `cargo build --release` and
+`tools/build-wasm.sh` clean; `asset-gen check` **146/0** (atlas
+untouched). `tools/proofs/bench-grid.py` (`.sh`, new, and wired into CI
+as its own step) ran green, **0 failures**: the bench's cells measure
+40×40 (the spec's slot) and the result slot sits 24 px from the grid
+(UI-DESIGN § 6); `B` opens the bench over a live world and the pointer
+lock is released the moment it does; the server's clock went 11:03 →
+11:08 while the bench was open and holding W moved the body 0.00 blocks;
+the log in the bottom-right was refused with the named reason in both the
+bench's note and the HUD; the log in the top-left previewed 2 planks and
+the swing was granted — the pack holds 2 planks and no log; the edit log
+held the same 4 records across the captures (the page loads `?edit=0`,
+D38); every API refusal answered 400. `craft.sh` and `ui-panel.sh`
+re-ran green against the changed handler and wire format. The five
+pictures were read with the vision MCP: the refusal reads verbatim, the
+preview reads, the granted craft reads in the pack.
+
+**Not verified:** a human playtest (Kyle's); the bench below a 720 px
+viewport; the phase acceptance's "two planks and a stick" — there is no
+stick item in the registry, and unit 3 adds it with the hammer, whose
+material WESTERN-LAYER § 2.2 flags as a question for Kyle.
 
 **D122 — 2026-12-10 — The 3D pipeline at volume exists: `tools/props/build.py`
 takes a JSON model spec and emits a rendered, pose-tested, rig-verified, block
