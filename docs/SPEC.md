@@ -1418,6 +1418,76 @@ This spec is ready to be built when:
 
 Each decision is atomic: when, what, why, and what was rejected.
 
+**D149 — 2026-12-11 — The town moves like a town: the slideshow dies
+client-side.** Roadmap F28. Kyle: *"Watching the saloon doors swing, the
+townsfolk walk, the cattle graze, it all looks like a slideshow."* The cause
+was already named in the roadmap: the server publishes entity state **four
+times a second**, and the client eased only the **remote players** toward
+`position + velocity × age` (`advance_players`, the `drawn` and `age` fields)
+while the NPC, the herd, the horses, the dogs and the door leaves were drawn
+**at** the publication — a step a person can see, four times a second. A
+second player looked smooth because the player path had the extrapolation and
+the entities did not.
+
+**The fix is one rule, written once, applied to every published body.**
+`Game::advance_bodies` runs each frame after `advance_players`: each body's
+drawn position chases a target — the published position carried forward by
+the published velocity for as long as the publication is old (`age`, capped
+at **one second**, four missed polls, so a body that stops comes to rest *on*
+its publication and not half a block past it) — with the players' own gain
+`k = 1 − e^(−20·dt)`, the same number the other players' bodies are carried
+by. The rule is a single closure called for the horse, the townsman, the
+animal and the dog, so none of them can drift from the rule the others ride;
+the gait's `distance` is the client's own count of the eased motion, exactly
+as a carried player's stride is. `carry_drawn` carries `drawn` and `age`
+**by id** across a publication, so a new publication never teleports a body
+the client was already drawing, and a body the server has never published
+starts where the server says it is. The client predicts nothing: every input
+still travels to the server and back (D13, D24, D30 untouched) — this is
+drawn-position smoothing between authoritative publications, the same thing
+the remote players already had.
+
+**The door is an angle, not a point, and its ease is bounded by the jamb.**
+The leaf carries `drawn_angle` the same way in the same units it is swung in
+(the published angle carried by the published angular velocity, then eased),
+but an eased angle can overshoot its publication, and the server never
+publishes past its own stop: `doors.rs` clamps the swung angle at
+**±1.9 radians** (`MAX_SWING`, the jamb), so the drawn angle is clamped to
+the same ±1.9 in a mirrored constant (`game.rs::MAX_SWING`). Measured live:
+an unclamped ease reached **2.31 radians** against the 1.9 stop at a slow
+frame rate — the leaf would have drawn through the jamb the world forbids it
+to enter. The picture must not draw what the world never lets happen.
+
+**`?ease=0` is the negative control.** It sets `body_ease` false: every body
+is drawn **at** its publication and every leaf at its angle, the way the
+client drew the town before F28 — the slideshow, kept in the build as the
+proof's other half so the A/B picture is a measurement and not a claim.
+
+**The stakes and the station need nothing.** F28's done-when names the claim
+stakes; they and the surveyor's station are **static bodies** — placed once
+at startup, published as position and yaw with no velocity (D145, D146) —
+so they are already continuous: there is no motion between publications to
+smooth. The riders' own horses are likewise untouched: a mounted horse is
+drawn where the client's own movement puts it, and the ease is for bodies
+this client does not drive.
+
+**What was rejected.** Raising the server's publish rate (4 Hz → higher):
+bandwidth grows with it, and every step in between still exists — the steps
+only get smaller; the defect is in the drawing, and the drawing is the
+client's column. Client-side NPC prediction (the client steering the townsman
+itself): that is a second simulation of a body the server owns, and it is
+exactly what D24 and D30 forbid — the players' ease works because it only
+*draws* between publications, and so does this. An unclamped door ease: the
+measured 2.31-rad overshoot draws the leaf through the jamb, so the ease is
+bounded by the server's own stop.
+
+**The number.** D149: `origin/main` ends at D146 (`5fec804`) and the
+in-flight art branch `feat/d147-telegraph-and-rumours` claims D147–D148
+(every head on `origin` checked). D149 is the next free number on every
+remote head, so this entry collides with no open branch in either merge
+order; if that changes before this branch merges, the merged log's numbers
+win and the open branch renumbers.
+
 **D148 — 2026-12-11 — The surface convention: a placed body stands at
 `ground_height + 1`.** The sounder's first in-game picture read as "a dark
 rectangular box or bump... flush with or slightly recessed into the
@@ -1468,10 +1538,11 @@ of what those units shipped — a stub and a corral; the standing pictures are
 committed under their own names, and this entry names what each old picture
 actually shows).
 
-**The number.** D148: `origin/main` ends at D146 (`5fec804`) and no open
-remote head claims D147 or above (every head on `origin` checked). If the
-features track's next unit claims D147/D148 before this branch merges, this
-branch renumbers.
+**The number.** D148: claimed while `origin/main` ended at D146 (`5fec804`)
+and no open remote head claimed D147 or above. The features track's F28 unit
+merged as **D149** (`5c1b0ad`) and left D147/D148 open — the gap the runbook
+asks a concurrent agent to leave — so these numbers stand and this branch does
+not renumber.
 
 **D147 — 2026-12-11 — The town's telegraph sounder: roadmap F11's art half,
 first part.** F11's art list names two things — **the rumour's panel face**
@@ -1548,10 +1619,9 @@ instrument — the notice board is one board, the station is one station). A
 second town feature hanging off it (the rumour's half-life is F11's server
 half and the features track's column).
 
-**The number.** D147: `origin/main` ends at D146 (`5fec804`) and no open
-remote head claims D147 or above (every head on `origin` checked). If the
-features track's next unit claims D147 before this branch merges, this branch
-renumbers.
+**The number.** D147: claimed while `origin/main` ended at D146 (`5fec804`)
+and no open remote head claimed D147 or above. The features track's F28 unit
+merged as **D149** (`5c1b0ad`) and left D147/D148 open, so these numbers stand.
 
 **D146 — 2026-12-11 — The surveyor's tools: roadmap F9's art half, second
 coherent part.** D145 staked the plat and named what was left: the deed hero

@@ -47,6 +47,14 @@ pub const ANIMAL_STRIDE: f32 = 0.8;
 /// (D144, roadmap F8). The dog is a third again smaller than the ox and
 /// works at a trot, so its stride is its own number between the two.
 pub const DOG_STRIDE: f32 = 0.55;
+/// The door's own stopping point, mirrored from the server's `doors.rs`
+/// (D112's flap): the server clamps the published angle at ±1.9 radians —
+/// the leaf bangs against the jamb and no further, and the server never
+/// publishes past it. The drawn angle is a picture of that swing (D148),
+/// so the ease must not draw the leaf through the stop the server will
+/// never let it into: an eased leaf that overshoots its publication is
+/// bounded by the jamb too, exactly as the published flap is.
+pub const MAX_SWING: f32 = 1.9;
 
 /// One horse, as the server published it (`GET /entities`).
 #[derive(Clone, Debug, PartialEq)]
@@ -60,6 +68,18 @@ pub struct HorseEntity {
     pub distance: f32,
     /// The id of the client riding it, if any.
     pub rider: Option<String>,
+    /// Where this client draws the horse this frame (D148, roadmap F28).
+    /// The server publishes four times a second; a body drawn only when a
+    /// publication arrives moves in steps a person can see, so the drawn
+    /// position chases the published one **carried forward by the published
+    /// velocity for as long as the publication is old** (`age`) — the exact
+    /// rule the other players' bodies are carried by.
+    pub drawn: [f32; 3],
+    /// How long ago the server published this body, in seconds. It is what
+    /// the velocity is extrapolated over, and it is reset by a new
+    /// publication — so a body that has stopped is drawn where the server
+    /// says it is, and not half a block past it.
+    pub age: f32,
 }
 
 /// One NPC, as the server published it (`GET /entities`).
@@ -77,6 +97,11 @@ pub struct NpcEntity {
     pub walking: bool,
     /// The hour its current stop began.
     pub hour: f32,
+    /// Where this client draws the townsman this frame (D148, roadmap
+    /// F28), carried by the same rule the horse's `drawn` is.
+    pub drawn: [f32; 3],
+    /// How long ago the server published this body, in seconds.
+    pub age: f32,
 }
 
 /// One animal of the herd, as the server published it (`GET /animals`).
@@ -99,6 +124,12 @@ pub struct AnimalEntity {
     /// client fetched simply wears no brand, the way a missing GLB leaves a
     /// figure unarmed.
     pub brand: u32,
+    /// Where this client draws the animal this frame (D148, roadmap F28),
+    /// carried by the same rule the horse's `drawn` is: the herd that
+    /// grazes in four-times-a-second steps is the slideshow Kyle named.
+    pub drawn: [f32; 3],
+    /// How long ago the server published this body, in seconds.
+    pub age: f32,
 }
 
 /// One of the drive's cattle dogs, as the server published it (`GET
@@ -117,6 +148,11 @@ pub struct DogEntity {
     pub yaw: f32,
     /// How far it has worked, which is what its gait is made of (D47).
     pub distance: f32,
+    /// Where this client draws the dog this frame (D148, roadmap F28),
+    /// carried by the same rule the horse's `drawn` is.
+    pub drawn: [f32; 3],
+    /// How long ago the server published this body, in seconds.
+    pub age: f32,
 }
 
 /// One of the town's claim stakes, as the server published it (`GET
@@ -190,6 +226,15 @@ pub struct DoorEntity {
     pub angle: f32,
     /// The angular velocity, radians per second — what the squeak tracks.
     pub vel: f32,
+    /// The swing this client draws the leaf at this frame (D148, roadmap
+    /// F28): the door is an angle, not a point, so it is carried by the
+    /// same rule in the same units it is swung in — the published angle
+    /// carried forward by the published angular velocity for as long as the
+    /// publication is old, then eased toward it. A door whose swing snaps
+    /// between publications is the slideshow in one leaf.
+    pub drawn_angle: f32,
+    /// How long ago the server published this leaf, in seconds.
+    pub age: f32,
 }
 
 /// One **other** player, as the server published it (`GET /players`).
@@ -390,6 +435,14 @@ pub struct Game {
     /// The horse this client rides, if any. The server decides (D30); this is
     /// the client's copy of that answer.
     pub mounted: Option<u32>,
+    /// Whether the town's bodies are carried between publications (D148,
+    /// roadmap F28): true, the default, is the smooth town — every published
+    /// body is drawn where this client is drawing it, carried by its
+    /// published velocity and eased toward it, exactly as the other players'
+    /// bodies are. False is the negative control `?ease=0`: every body is
+    /// drawn **at** its publication, the way the client drew the town before
+    /// F28 — the slideshow, kept as the proof's other half.
+    pub body_ease: bool,
 }
 
 impl Game {
@@ -435,6 +488,7 @@ impl Game {
             clock: WorldClock::default(),
             client: String::new(),
             mounted: None,
+            body_ease: true,
         }
     }
 
@@ -488,7 +542,46 @@ impl Game {
 
     /// The swinging door leaves the server published (D112's mechanism).
     pub fn set_doors(&mut self, doors: Vec<DoorEntity>) {
-        self.doors = doors;
+        let ease = self.body_ease;
+        Self::carry_drawn(
+            ease,
+            &mut self.doors,
+            doors,
+            |a: &DoorEntity, b: &DoorEntity| a.id == b.id && a.leaf == b.leaf,
+            |old: &DoorEntity, new: &mut DoorEntity| new.drawn_angle = old.drawn_angle,
+        );
+    }
+
+    /// Carry the drawn state of the bodies this client was already drawing
+    /// from one publication to the next (D148, roadmap F28): a body the new
+    /// publication holds keeps the `drawn` position and the gait it had, so
+    /// a new publication is not a teleport and a walk is not a march on the
+    /// spot — the exact rule `set_players` has always carried the other
+    /// players by. A body this client has never drawn starts where the
+    /// server says it is.
+    ///
+    /// With the ease off (`?ease=0`, the negative control) nothing is
+    /// carried: the parsed values win as they stand, and the town is drawn
+    /// **at** its publications, the way it was drawn before F28.
+    fn carry_drawn<T>(
+        ease: bool,
+        list: &mut Vec<T>,
+        published: Vec<T>,
+        same: impl Fn(&T, &T) -> bool,
+        carry: impl Fn(&T, &mut T),
+    ) {
+        let previous = std::mem::take(list);
+        *list = published
+            .into_iter()
+            .map(|mut body| {
+                if ease {
+                    if let Some(old) = previous.iter().find(|o| same(o, &body)) {
+                        carry(old, &mut body);
+                    }
+                }
+                body
+            })
+            .collect();
     }
 
     /// D140: where the revolver hangs. Its origin is the frame — where the
@@ -506,9 +599,12 @@ impl Game {
         let (s, c) = (npc.yaw.sin(), npc.yaw.cos());
         Pose {
             position: [
-                npc.position[0] + c * HIP[0] + s * HIP[2],
-                npc.position[1] + HIP[1],
-                npc.position[2] - s * HIP[0] + c * HIP[2],
+                // The drawn place, not the published one (D148, roadmap
+                // F28): the gun rides the body this client is drawing, or it
+                // detaches from it four times a second.
+                npc.drawn[0] + c * HIP[0] + s * HIP[2],
+                npc.drawn[1] + HIP[1],
+                npc.drawn[2] - s * HIP[0] + c * HIP[2],
             ],
             yaw: npc.yaw,
             gait: 0.0,
@@ -540,9 +636,10 @@ impl Game {
         const HEAD: [f32; 3] = [0.0, 1.83, -0.04];
         Pose {
             position: [
-                npc.position[0] + c * HEAD[0] + s * HEAD[2],
-                npc.position[1] + HEAD[1],
-                npc.position[2] - s * HEAD[0] + c * HEAD[2],
+                // The drawn place, for the same reason the hip is (D148).
+                npc.drawn[0] + c * HEAD[0] + s * HEAD[2],
+                npc.drawn[1] + HEAD[1],
+                npc.drawn[2] - s * HEAD[0] + c * HEAD[2],
             ],
             yaw: npc.yaw,
             gait: 0.0,
@@ -556,7 +653,10 @@ impl Game {
     /// through one rule instead of two.
     fn npc_place(npc: &NpcEntity) -> crate::gltf::Mat4 {
         let (s, c) = (npc.yaw.sin(), npc.yaw.cos());
-        crate::gltf::from_parts([[c, 0.0, s], [0.0, 1.0, 0.0], [-s, 0.0, c]], npc.position)
+        // The drawn place, so the iron rides the body this client is drawing
+        // (D148, roadmap F28) — the same rule the hip and the head are built
+        // on.
+        crate::gltf::from_parts([[c, 0.0, s], [0.0, 1.0, 0.0], [-s, 0.0, c]], npc.drawn)
     }
 
     /// The rigged GLB herd ox arrived from the server (D130).
@@ -621,27 +721,186 @@ impl Game {
         }
     }
 
+    /// Carry every body the town moves from one frame to the next (D148,
+    /// roadmap F28) — the horses, the townsman, the herd, the drive's dogs
+    /// and the saloon doors' leaves — by the **exact rule** the other
+    /// players' bodies are carried by, not a second one of its own: the
+    /// drawn position is carried forward by the published velocity for as
+    /// long as the publication is old, capped at one second (four missed
+    /// polls) so a body that stops comes to rest *on* its publication, and
+    /// eased toward it twenty times a second. The doors are the same rule in
+    /// the units they are swung in: the drawn swing is the published angle
+    /// carried forward by the published angular velocity, then eased toward
+    /// it; a door whose velocity has published zero comes to rest on its
+    /// published angle.
+    ///
+    /// With the ease off (`?ease=0`, the negative control) every body is
+    /// snapped to its publication every frame: the town is drawn in
+    /// four-times-a-second steps, which is the defect this feature fixes,
+    /// kept as the proof's other half.
+    pub fn advance_bodies(&mut self, dt: f32) {
+        if !self.body_ease {
+            for h in &mut self.entities {
+                h.drawn = h.position;
+                h.age = 0.0;
+            }
+            for n in &mut self.npcs {
+                n.drawn = n.position;
+                n.age = 0.0;
+            }
+            for a in &mut self.animals {
+                a.drawn = a.position;
+                a.age = 0.0;
+            }
+            for d in &mut self.dogs {
+                d.drawn = d.position;
+                d.age = 0.0;
+            }
+            for d in &mut self.doors {
+                d.drawn_angle = d.angle;
+                d.age = 0.0;
+            }
+            return;
+        }
+        // Twenty a second: the players' own number — fast enough that a
+        // walking body's drawn position lags the published one by about a
+        // seventh of a block, slow enough that a correction is not a
+        // visible jump.
+        let k = 1.0 - (-dt * 20.0).exp();
+        // One body, one frame: the rule written once and called for every
+        // body in town, so the horses cannot drift from the rule the herd
+        // is carried by.
+        let one = |age: &mut f32,
+                   drawn: &mut [f32; 3],
+                   position: [f32; 3],
+                   velocity: [f32; 3],
+                   distance: &mut f32| {
+            // A publication that stops arriving must not carry a body off
+            // into the distance: the extrapolation is capped at a second,
+            // which is four missed polls.
+            *age = (*age + dt).min(1.0);
+            for axis in 0..3 {
+                let target = position[axis] + velocity[axis] * *age;
+                drawn[axis] += (target - drawn[axis]) * k;
+            }
+            let speed = (velocity[0] * velocity[0] + velocity[2] * velocity[2]).sqrt();
+            *distance += speed * dt;
+        };
+        for h in &mut self.entities {
+            one(
+                &mut h.age,
+                &mut h.drawn,
+                h.position,
+                h.velocity,
+                &mut h.distance,
+            );
+        }
+        for n in &mut self.npcs {
+            one(
+                &mut n.age,
+                &mut n.drawn,
+                n.position,
+                n.velocity,
+                &mut n.distance,
+            );
+        }
+        for a in &mut self.animals {
+            one(
+                &mut a.age,
+                &mut a.drawn,
+                a.position,
+                a.velocity,
+                &mut a.distance,
+            );
+        }
+        for d in &mut self.dogs {
+            one(
+                &mut d.age,
+                &mut d.drawn,
+                d.position,
+                d.velocity,
+                &mut d.distance,
+            );
+        }
+        for d in &mut self.doors {
+            // The same rule, in the units the door is swung in. A flap that
+            // overshoots its turning point is bounded by the ease and the
+            // next publication, exactly as a walker's stride is; a door at
+            // rest has published zero velocity and comes to rest on its
+            // published angle.
+            d.age = (d.age + dt).min(1.0);
+            let target = d.angle + d.vel * d.age;
+            d.drawn_angle += (target - d.drawn_angle) * k;
+            // And the jamb: the extrapolated target can carry the drawn
+            // leaf past the swing the server's own spring and damper stop
+            // at (measured 2.31 radians at a slow frame rate against a
+            // 1.9-radian stop) — the picture must not draw what the world
+            // never lets happen.
+            d.drawn_angle = d.drawn_angle.clamp(-MAX_SWING, MAX_SWING);
+        }
+    }
+
     /// The NPCs and the clock the server published.
     pub fn set_world_state(&mut self, npcs: Vec<NpcEntity>, clock: WorldClock) {
-        self.npcs = npcs;
+        let ease = self.body_ease;
+        Self::carry_drawn(
+            ease,
+            &mut self.npcs,
+            npcs,
+            |a: &NpcEntity, b: &NpcEntity| a.id == b.id,
+            |old: &NpcEntity, new: &mut NpcEntity| {
+                new.drawn = old.drawn;
+                new.distance = old.distance;
+            },
+        );
         self.clock = clock;
     }
 
     /// The horses the server published.
     pub fn set_entities(&mut self, entities: Vec<HorseEntity>) {
-        self.entities = entities;
+        let ease = self.body_ease;
+        Self::carry_drawn(
+            ease,
+            &mut self.entities,
+            entities,
+            |a: &HorseEntity, b: &HorseEntity| a.id == b.id,
+            |old: &HorseEntity, new: &mut HorseEntity| {
+                new.drawn = old.drawn;
+                new.distance = old.distance;
+            },
+        );
     }
 
     /// The herd the server published. An animal's gait is distance over
     /// stride (D47), exactly as the horse's and the townsman's are.
     pub fn set_animals(&mut self, animals: Vec<AnimalEntity>) {
-        self.animals = animals;
+        let ease = self.body_ease;
+        Self::carry_drawn(
+            ease,
+            &mut self.animals,
+            animals,
+            |a: &AnimalEntity, b: &AnimalEntity| a.id == b.id,
+            |old: &AnimalEntity, new: &mut AnimalEntity| {
+                new.drawn = old.drawn;
+                new.distance = old.distance;
+            },
+        );
     }
 
     /// The drive's dogs the server published (D144, roadmap F8). A dog's gait
     /// is distance over its own stride, exactly as the herd's is.
     pub fn set_dogs(&mut self, dogs: Vec<DogEntity>) {
-        self.dogs = dogs;
+        let ease = self.body_ease;
+        Self::carry_drawn(
+            ease,
+            &mut self.dogs,
+            dogs,
+            |a: &DogEntity, b: &DogEntity| a.id == b.id,
+            |old: &DogEntity, new: &mut DogEntity| {
+                new.drawn = old.drawn;
+                new.distance = old.distance;
+            },
+        );
     }
 
     /// The rigged GLB cattle dog arrived from the server (D144).
@@ -740,7 +999,11 @@ impl Game {
                 let (position, yaw) = if mine {
                     (own.position, self.yaw)
                 } else {
-                    (entity.position, entity.yaw)
+                    // Somebody else's horse is drawn where this client is
+                    // drawing it (D148, roadmap F28), carried between the
+                    // four-times-a-second publications — not at the last
+                    // publication, which is the slideshow.
+                    (entity.drawn, entity.yaw)
                 };
                 let speed = (entity.velocity[0] * entity.velocity[0]
                     + entity.velocity[2] * entity.velocity[2])
@@ -811,7 +1074,10 @@ impl Game {
                 let speed =
                     (npc.velocity[0] * npc.velocity[0] + npc.velocity[2] * npc.velocity[2]).sqrt();
                 let pose = Pose {
-                    position: npc.position,
+                    // Drawn where this client is drawing him (D148, roadmap
+                    // F28): the townsman is carried between the publications
+                    // exactly as the other players are.
+                    position: npc.drawn,
                     yaw: npc.yaw,
                     gait: npc.distance / NPC_STRIDE,
                     stride: (speed / WALK_SPEED).clamp(0.0, 1.0),
@@ -902,7 +1168,10 @@ impl Game {
                     + animal.velocity[2] * animal.velocity[2])
                     .sqrt();
                 let pose = Pose {
-                    position: animal.position,
+                    // Drawn where this client is drawing it (D148, roadmap
+                    // F28): the herd is carried between the publications —
+                    // a cow that steps four times a second is the slideshow.
+                    position: animal.drawn,
                     yaw: animal.yaw,
                     gait: animal.distance / ANIMAL_STRIDE,
                     stride: (speed / WALK_SPEED).clamp(0.0, 1.0),
@@ -926,7 +1195,7 @@ impl Game {
                         {
                             out.push(decal.mesh(
                                 &Pose {
-                                    position: animal.position,
+                                    position: animal.drawn,
                                     yaw: animal.yaw,
                                     gait: 0.0,
                                     stride: 0.0,
@@ -963,7 +1232,10 @@ impl Game {
                 let speed =
                     (dog.velocity[0] * dog.velocity[0] + dog.velocity[2] * dog.velocity[2]).sqrt();
                 let pose = Pose {
-                    position: dog.position,
+                    // Drawn where this client is drawing it (D148, roadmap
+                    // F28): the dog is carried between the publications,
+                    // the way the herd it herds is.
+                    position: dog.drawn,
                     yaw: dog.yaw,
                     gait: dog.distance / DOG_STRIDE,
                     stride: (speed / WALK_SPEED).clamp(0.0, 1.0),
@@ -1052,9 +1324,9 @@ impl Game {
         if let Some(door) = &self.gltf_door {
             for d in &self.doors {
                 let yaw = if d.leaf == 0 {
-                    -std::f32::consts::FRAC_PI_2 - d.angle
+                    -std::f32::consts::FRAC_PI_2 - d.drawn_angle
                 } else {
-                    std::f32::consts::FRAC_PI_2 + d.angle
+                    std::f32::consts::FRAC_PI_2 + d.drawn_angle
                 };
                 out.push(door.mesh(
                     &Pose {
@@ -1656,6 +1928,8 @@ mod tests {
             stop: "bank".to_string(),
             walking: false,
             hour: 10.0,
+            drawn: position,
+            age: 0.0,
         }
     }
 
@@ -2205,6 +2479,20 @@ mod tests {
             velocity: [0.0; 3],
             distance: 0.0,
             brand: 0,
+            drawn: position,
+            age: 0.0,
+        }
+    }
+
+    fn dog(id: u32, position: [f32; 3]) -> DogEntity {
+        DogEntity {
+            id,
+            position,
+            yaw: 0.0,
+            velocity: [0.0; 3],
+            distance: 0.0,
+            drawn: position,
+            age: 0.0,
         }
     }
 
@@ -2216,6 +2504,22 @@ mod tests {
             velocity: [0.0; 3],
             distance: 0.0,
             rider: rider.map(|r| r.to_string()),
+            drawn: position,
+            age: 0.0,
+        }
+    }
+
+    /// One leaf of a swinging door, as the server publishes it: at rest at
+    /// the given angle, the hinge the town builder put it on.
+    fn door(id: u32, leaf: u32, hinge: [f32; 3], angle: f32) -> DoorEntity {
+        DoorEntity {
+            id,
+            leaf,
+            hinge,
+            angle,
+            vel: 0.0,
+            drawn_angle: angle,
+            age: 0.0,
         }
     }
 
@@ -2495,5 +2799,343 @@ mod tests {
             low[1] > 40.9 && low[1] < 41.2,
             "the boots are not on the published feet: {low:?}"
         );
+    }
+
+    // ---- D148, roadmap F28: the town moves like a town ----
+
+    #[test]
+    fn the_town_eases_by_default() {
+        let game = Game::new(manifest());
+        assert!(
+            game.body_ease,
+            "the smooth town is the default; ?ease=0 is the negative control"
+        );
+    }
+
+    #[test]
+    fn a_publication_does_not_teleport_a_body_it_was_already_drawing() {
+        let mut game = Game::new(manifest());
+        game.on_chunk(ground_chunk(0, 0, 40));
+        game.set_world_state(vec![npc(0, [8.5, 41.0, 8.5])], WorldClock::default());
+        game.advance_bodies(1.0 / 60.0);
+        let walked = game.npcs[0].distance;
+        let mut moved = npc(0, [9.5, 41.0, 8.5]);
+        moved.velocity = [3.4, 0.0, 0.0];
+        game.set_world_state(vec![moved], WorldClock::default());
+        assert_eq!(
+            game.npcs[0].drawn,
+            [8.5, 41.0, 8.5],
+            "the body jumped to the new publication"
+        );
+        assert_eq!(game.npcs[0].distance, walked);
+        assert_eq!(
+            game.npcs[0].age, 0.0,
+            "the new publication did not reset its age"
+        );
+    }
+
+    #[test]
+    fn every_body_the_town_moves_is_drawn_every_frame_not_four_times_a_second() {
+        // The real case, for every body the town moves: the server publishes
+        // four times a second and the client draws sixty. With the ease the
+        // drawn body moves on every frame — the town is a town, not a
+        // slideshow (D148, roadmap F28).
+        let mut game = Game::new(manifest());
+        game.on_chunk(ground_chunk(0, 0, 40));
+        let speed = 3.4f32; // the townsman's walk
+        let mut x = 8.5f32;
+        let mut npc_x = Vec::new();
+        let mut horse_x = Vec::new();
+        let mut animal_x = Vec::new();
+        let mut dog_x = Vec::new();
+        for _ in 0..4 {
+            let mut published = npc(0, [x, 41.0, 8.5]);
+            published.velocity = [speed, 0.0, 0.0];
+            game.set_world_state(vec![published], WorldClock::default());
+            let mut h = horse(1, [x + 4.0, 41.0, 8.5], None);
+            h.velocity = [speed, 0.0, 0.0];
+            game.set_entities(vec![h]);
+            let mut a = animal_entity(2, [x + 8.0, 41.0, 8.5]);
+            a.velocity = [speed, 0.0, 0.0];
+            game.set_animals(vec![a]);
+            let mut d = dog(3, [x + 12.0, 41.0, 8.5]);
+            d.velocity = [speed, 0.0, 0.0];
+            game.set_dogs(vec![d]);
+            // One poll interval of frames between the publications.
+            for _ in 0..15 {
+                game.advance_bodies(1.0 / 60.0);
+                npc_x.push(game.npcs[0].drawn[0]);
+                horse_x.push(game.entities[0].drawn[0]);
+                animal_x.push(game.animals[0].drawn[0]);
+                dog_x.push(game.dogs[0].drawn[0]);
+            }
+            x += speed * 0.25;
+        }
+        for (name, track) in [
+            ("townsman", &npc_x),
+            ("horse", &horse_x),
+            ("animal", &animal_x),
+            ("dog", &dog_x),
+        ] {
+            assert_eq!(track.len(), 60, "the {name} did not run the full second");
+            let mut moved = 0;
+            let mut worst = 0.0f32;
+            for pair in track.windows(2) {
+                let step = (pair[1] - pair[0]).abs();
+                if step > 1e-4 {
+                    moved += 1;
+                }
+                worst = worst.max(step);
+            }
+            assert!(
+                moved >= 55,
+                "the {name} moved on {moved} of 59 frame pairs — the slideshow"
+            );
+            // A walking body covers speed/60 a frame; the ease's catch-up
+            // after a publication may add to it, but never a whole step of
+            // the publication (speed/4 = 0.85).
+            assert!(
+                worst < 0.2,
+                "the {name} stepped {worst} blocks at a publication"
+            );
+        }
+    }
+
+    #[test]
+    fn a_body_that_stops_comes_to_rest_on_its_publication() {
+        let mut game = Game::new(manifest());
+        game.on_chunk(ground_chunk(0, 0, 40));
+        let mut published = npc(0, [8.5, 41.0, 8.5]);
+        published.velocity = [3.4, 0.0, 0.0];
+        game.set_world_state(vec![published], WorldClock::default());
+        for _ in 0..15 {
+            game.advance_bodies(1.0 / 60.0);
+        }
+        // It stops where the server says: the next publication has the body
+        // standing still, and the extrapolation is capped, so the drawn body
+        // comes to rest *on* the publication and not past it.
+        let stood = 9.35f32;
+        game.set_world_state(vec![npc(0, [stood, 41.0, 8.5])], WorldClock::default());
+        for _ in 0..240 {
+            game.advance_bodies(1.0 / 60.0);
+        }
+        let drawn = game.npcs[0].drawn;
+        assert!(
+            (drawn[0] - stood).abs() < 0.05,
+            "the body did not settle on the published position: {drawn:?}"
+        );
+    }
+
+    #[test]
+    fn a_new_body_starts_where_the_server_says_it_is() {
+        let mut game = Game::new(manifest());
+        game.on_chunk(ground_chunk(0, 0, 40));
+        game.set_animals(vec![animal_entity(0, [8.5, 41.0, 8.5])]);
+        game.advance_bodies(1.0 / 60.0);
+        // A calf the server published for the first time between frames
+        // starts at its own publication, not at some other body's place.
+        game.set_animals(vec![
+            animal_entity(0, [8.5, 41.0, 8.5]),
+            animal_entity(1, [20.5, 41.0, 8.5]),
+        ]);
+        assert_eq!(game.animals[0].drawn, [8.5, 41.0, 8.5]);
+        assert_eq!(game.animals[1].drawn, [20.5, 41.0, 8.5]);
+    }
+
+    #[test]
+    fn the_gait_of_a_carried_body_is_the_clients_own_count() {
+        let mut game = Game::new(manifest());
+        game.on_chunk(ground_chunk(0, 0, 40));
+        let mut published = npc(0, [8.5, 41.0, 8.5]);
+        published.velocity = [3.4, 0.0, 0.0];
+        published.distance = 10.0; // the server's own count
+        game.set_world_state(vec![published], WorldClock::default());
+        for _ in 0..15 {
+            game.advance_bodies(1.0 / 60.0);
+        }
+        // A quarter of a second of walking at 3.4 blocks a second adds
+        // 0.85 to the client's own count, which starts from the server's.
+        assert!(
+            (game.npcs[0].distance - 10.85).abs() < 0.01,
+            "the gait did not advance with the walk: {}",
+            game.npcs[0].distance
+        );
+        // The next publication carries the server's number again; the
+        // client's count does not reset to it — the gait is continuous, not
+        // a march on the spot at every poll.
+        let mut again = npc(0, [9.35, 41.0, 8.5]);
+        again.velocity = [3.4, 0.0, 0.0];
+        again.distance = 10.0;
+        game.set_world_state(vec![again], WorldClock::default());
+        assert!(
+            game.npcs[0].distance > 10.8,
+            "the publication reset the gait: {}",
+            game.npcs[0].distance
+        );
+    }
+
+    #[test]
+    fn a_door_swing_is_interpolated_not_snapped() {
+        let mut game = Game::new(manifest());
+        game.on_chunk(ground_chunk(0, 0, 40));
+        let hinge = [25.0, 41.0, 38.5];
+        // The server's own flap: a shove carries the leaf over at a steady
+        // angular velocity, published four times a second. The flap stays
+        // inside the jamb's stop (the published angle never passes
+        // MAX_SWING, and neither does the drawn one — the clamp below the
+        // ease holds it there): this test is about the cadence of the
+        // swing, and `the_eased_door_never_draws_past_the_jamb` is about
+        // its magnitude.
+        let vel = 3.0f32;
+        let mut angle = 0.0f32;
+        let mut drawn = Vec::new();
+        for _ in 0..2 {
+            let mut d = door(0, 0, hinge, angle);
+            d.vel = vel;
+            game.set_doors(vec![d]);
+            for _ in 0..15 {
+                game.advance_bodies(1.0 / 60.0);
+                drawn.push(game.doors[0].drawn_angle);
+            }
+            angle += vel * 0.25;
+        }
+        // Thirty frames of swing, thirty places: the leaf moves on every
+        // frame, not in two steps.
+        let mut moved = 0;
+        let mut worst = 0.0f32;
+        for pair in drawn.windows(2) {
+            let step = (pair[1] - pair[0]).abs();
+            if step > 1e-4 {
+                moved += 1;
+            }
+            worst = worst.max(step);
+        }
+        assert!(
+            moved >= 27,
+            "the door moved on {moved} of 29 frame pairs — the slideshow"
+        );
+        // No frame jumps a step of the publication (vel/4 = 0.75 rad).
+        assert!(
+            worst < 0.4,
+            "the door stepped {worst} radians at a publication"
+        );
+        // And a door that has come to rest comes to rest on its angle: the
+        // spring has carried it to 1.9 and published zero velocity.
+        game.set_doors(vec![door(0, 0, hinge, 1.9)]);
+        for _ in 0..240 {
+            game.advance_bodies(1.0 / 60.0);
+        }
+        assert!(
+            (game.doors[0].drawn_angle - 1.9).abs() < 0.01,
+            "the leaf did not settle on its published angle: {}",
+            game.doors[0].drawn_angle
+        );
+    }
+
+    #[test]
+    fn a_door_leaf_keeps_its_swing_across_a_publication() {
+        let mut game = Game::new(manifest());
+        game.on_chunk(ground_chunk(0, 0, 40));
+        let hinge = [25.0, 41.0, 38.5];
+        let mut d = door(0, 0, hinge, 0.5);
+        d.vel = 6.0;
+        game.set_doors(vec![d]);
+        for _ in 0..15 {
+            game.advance_bodies(1.0 / 60.0);
+        }
+        let mid = game.doors[0].drawn_angle;
+        // The next publication, with the leaf further along: the drawn swing
+        // does not jump to it.
+        let mut next = door(0, 0, hinge, 1.2);
+        next.vel = 6.0;
+        game.set_doors(vec![next]);
+        assert_eq!(
+            game.doors[0].drawn_angle, mid,
+            "the leaf jumped to the new publication"
+        );
+        // The leaves are carried by (id, leaf): a second leaf on the same
+        // door is a different body and starts at its own publication.
+        let mut both = door(0, 0, hinge, 1.2);
+        both.vel = 6.0;
+        let mut other = door(0, 1, hinge, 0.0);
+        other.vel = -6.0;
+        game.set_doors(vec![both, other]);
+        assert_eq!(game.doors[1].drawn_angle, 0.0);
+    }
+
+    #[test]
+    fn the_eased_door_never_draws_past_the_jamb() {
+        // The server stops the leaf at MAX_SWING — the jamb's bang (D112) —
+        // and never publishes past it. The ease extrapolates the published
+        // angle by the published velocity, and at a slow frame rate that
+        // target sails past the stop (the live proof measured a drawn 2.31
+        // radians against a 1.9-radian stop). The drawn angle is a picture
+        // of the swing: it must not draw the leaf through a wall the world
+        // never lets it into, in either direction.
+        let mut game = Game::new(manifest());
+        game.on_chunk(ground_chunk(0, 0, 40));
+        let hinge = [25.0, 41.0, 38.5];
+        let mut into_the_room = door(0, 0, hinge, 1.2);
+        into_the_room.vel = 12.0;
+        game.set_doors(vec![into_the_room]);
+        for _ in 0..60 {
+            game.advance_bodies(1.0 / 30.0); // a slow client's frame
+        }
+        assert!(
+            game.doors[0].drawn_angle <= MAX_SWING + 1e-4,
+            "the ease drew the leaf {} radians — past the jamb's {}-radian stop",
+            game.doors[0].drawn_angle,
+            MAX_SWING
+        );
+        // And the other way: a leaf swinging out to the street stops at the
+        // other jamb too.
+        let mut to_the_street = door(0, 0, hinge, -1.2);
+        to_the_street.vel = -12.0;
+        game.set_doors(vec![to_the_street]);
+        for _ in 0..60 {
+            game.advance_bodies(1.0 / 30.0);
+        }
+        assert!(
+            game.doors[0].drawn_angle >= -MAX_SWING - 1e-4,
+            "the ease drew the leaf {} radians — past the street-side stop",
+            game.doors[0].drawn_angle
+        );
+    }
+
+    #[test]
+    fn with_the_ease_off_the_town_is_drawn_at_its_publications() {
+        // The negative control (?ease=0, D38's rule): every body is drawn
+        // **at** its publication, the way the client drew the town before
+        // F28 — the slideshow, kept so the proof can show both halves.
+        let mut game = Game::new(manifest());
+        game.on_chunk(ground_chunk(0, 0, 40));
+        game.body_ease = false;
+        let mut published = npc(0, [8.5, 41.0, 8.5]);
+        published.velocity = [3.4, 0.0, 0.0];
+        game.set_world_state(vec![published], WorldClock::default());
+        game.advance_bodies(1.0 / 60.0);
+        assert_eq!(game.npcs[0].drawn, [8.5, 41.0, 8.5]);
+        // The next publication is a step, not a carry: nothing is carried
+        // over and the body is drawn at it.
+        let mut moved = npc(0, [9.35, 41.0, 8.5]);
+        moved.velocity = [3.4, 0.0, 0.0];
+        game.set_world_state(vec![moved], WorldClock::default());
+        assert_eq!(
+            game.npcs[0].drawn,
+            [9.35, 41.0, 8.5],
+            "the ease carried a body the control wants at its publication"
+        );
+        // The gait is the published one, not the client's own count.
+        let mut gaits = npc(0, [9.35, 41.0, 8.5]);
+        gaits.velocity = [3.4, 0.0, 0.0];
+        gaits.distance = 7.0;
+        game.set_world_state(vec![gaits], WorldClock::default());
+        game.advance_bodies(1.0 / 60.0);
+        assert_eq!(game.npcs[0].distance, 7.0);
+        // The door snaps too.
+        let hinge = [25.0, 41.0, 38.5];
+        game.set_doors(vec![door(0, 0, hinge, 1.2)]);
+        game.advance_bodies(1.0 / 60.0);
+        assert_eq!(game.doors[0].drawn_angle, 1.2);
     }
 }

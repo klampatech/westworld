@@ -59,6 +59,12 @@ thread_local! {
 /// applies whether the page sets it before or after `start`.
 static EDITS_WANTED: AtomicBool = AtomicBool::new(true);
 static RECONCILE_WANTED: AtomicBool = AtomicBool::new(true);
+/// Whether the town's bodies are carried between publications (D148,
+/// roadmap F28). `?ease=0` in the page's address stores false here before
+/// the client exists, the way the other two switches do: the setter
+/// remembers what the page asked for and the client reads it again as it
+/// boots.
+static EASE_WANTED: AtomicBool = AtomicBool::new(true);
 
 struct App {
     game: Game,
@@ -571,6 +577,11 @@ async fn boot(canvas: HtmlCanvasElement, _canvas_id: &str) -> Result<(), JsValue
     }
     game.client = client.clone();
     game.teleport(spawn);
+    // The ease the page asked for, read again as the client boots (D148):
+    // the page applies `?ease=0` before the client exists, and a fast
+    // machine must not draw a frame of smooth town before the control takes
+    // hold.
+    game.body_ease = EASE_WANTED.load(std::sync::atomic::Ordering::Relaxed);
 
     let input = Rc::new(RefCell::new(Input::new()));
     attach(input.clone(), canvas.clone());
@@ -1199,6 +1210,10 @@ fn frame(app: &Rc<RefCell<App>>, now: f64) {
                             .get("rider")
                             .and_then(|r| r.as_str())
                             .map(|r| r.to_string()),
+                        // The drawn place starts at the publication (D148);
+                        // `set_entities` carries it between publications.
+                        drawn: vec3(h.get("position")).unwrap_or([0.0; 3]),
+                        age: 0.0,
                     })
                 })
                 .collect();
@@ -1224,6 +1239,10 @@ fn frame(app: &Rc<RefCell<App>>, now: f64) {
                             .to_string(),
                         walking: n.get("walking").and_then(|w| w.as_bool()).unwrap_or(false),
                         hour: n.get("hour").and_then(|h| h.as_f64()).unwrap_or(0.0) as f32,
+                        // The drawn place starts at the publication (D148);
+                        // `set_world_state` carries it between publications.
+                        drawn: vec3(n.get("position")).unwrap_or([0.0; 3]),
+                        age: 0.0,
                     })
                 })
                 .collect();
@@ -1281,6 +1300,10 @@ fn frame(app: &Rc<RefCell<App>>, now: f64) {
                         // a server that has not caught up with F7, not a
                         // client that invented one.
                         brand: a.get("brand").and_then(|b| b.as_u64()).unwrap_or(0) as u32,
+                        // The drawn place starts at the publication (D148);
+                        // `set_animals` carries it between publications.
+                        drawn: vec3(a.get("position")).unwrap_or([0.0; 3]),
+                        age: 0.0,
                     })
                 })
                 .collect();
@@ -1307,6 +1330,10 @@ fn frame(app: &Rc<RefCell<App>>, now: f64) {
                         yaw: d.get("yaw").and_then(|y| y.as_f64()).unwrap_or(0.0) as f32,
                         velocity: vec3(d.get("velocity")).unwrap_or([0.0; 3]),
                         distance: d.get("distance").and_then(|x| x.as_f64()).unwrap_or(0.0) as f32,
+                        // The drawn place starts at the publication (D148);
+                        // `set_dogs` carries it between publications.
+                        drawn: vec3(d.get("position")).unwrap_or([0.0; 3]),
+                        age: 0.0,
                     })
                 })
                 .collect();
@@ -1375,6 +1402,10 @@ fn frame(app: &Rc<RefCell<App>>, now: f64) {
                         hinge: vec3(d.get("hinge"))?,
                         angle: d.get("angle").and_then(|a| a.as_f64()).unwrap_or(0.0) as f32,
                         vel: d.get("vel").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32,
+                        // The drawn swing starts at the publication (D148);
+                        // `set_doors` carries it between publications.
+                        drawn_angle: d.get("angle").and_then(|a| a.as_f64()).unwrap_or(0.0) as f32,
+                        age: 0.0,
                     })
                 })
                 .collect();
@@ -1445,6 +1476,11 @@ fn frame(app: &Rc<RefCell<App>>, now: f64) {
         });
     }
     app.game.advance_players(dt);
+    // And the town's own bodies — the horses, the townsman, the herd, the
+    // dogs, the doors — by the same rule (D148, roadmap F28): drawn where
+    // this client is drawing them, carried between the four-times-a-second
+    // publications, so the town moves like a town and not like a slideshow.
+    app.game.advance_bodies(dt);
 
     // How is this body holding up? The server owns the meters (D30); the
     // client draws them. Asked four times a second, like the players: the
@@ -2484,6 +2520,21 @@ pub fn set_reconcile(enabled: bool) {
     });
 }
 
+/// Turn the town's ease on or off (D148, roadmap F28). `?ease=0` in the
+/// page's address does this: the negative control for the proof that the
+/// town's bodies are carried between the server's publications — with the
+/// ease off, every body is drawn **at** its publication, the way the client
+/// drew the town before F28.
+#[wasm_bindgen]
+pub fn set_ease(enabled: bool) {
+    EASE_WANTED.store(enabled, std::sync::atomic::Ordering::Relaxed);
+    APP.with(|slot| {
+        if let Some(app) = slot.borrow().clone() {
+            app.borrow_mut().game.body_ease = enabled;
+        }
+    });
+}
+
 /// Break or place a block where the crosshair is. The page's own buttons and
 /// the proofs use this; the answer arrives through the chunk the server sends
 /// back, or in `refusal` on the HUD if the server said no.
@@ -2733,6 +2784,11 @@ pub fn horses() -> String {
                         "yaw": h.yaw,
                         "distance": h.distance,
                         "rider": h.rider,
+                        // Where this client is drawing the horse (D148,
+                        // roadmap F28): the proofs measure the smoothness of
+                        // the drawn body, the way they measure the players'.
+                        "drawn": h.drawn,
+                        "age": h.age,
                     })
                 })
                 .collect(),
@@ -2762,6 +2818,9 @@ pub fn animals() -> String {
                         "yaw": a.yaw,
                         "distance": a.distance,
                         "brand": a.brand,
+                        // Where this client is drawing the animal (D148).
+                        "drawn": a.drawn,
+                        "age": a.age,
                     })
                 })
                 .collect(),
@@ -2790,6 +2849,9 @@ pub fn dogs() -> String {
                         "position": d.position,
                         "yaw": d.yaw,
                         "distance": d.distance,
+                        // Where this client is drawing the dog (D148).
+                        "drawn": d.drawn,
+                        "age": d.age,
                     })
                 })
                 .collect(),
@@ -2819,6 +2881,41 @@ pub fn npcs() -> String {
                         "stop": n.stop,
                         "walking": n.walking,
                         "hour": n.hour,
+                        // Where this client is drawing the townsman (D148).
+                        "drawn": n.drawn,
+                        "age": n.age,
+                    })
+                })
+                .collect(),
+        )
+        .to_string()
+    })
+}
+
+/// Every leaf of every swinging door the client has been told about, for
+/// the proofs (D148, roadmap F28): the angle the server published, the
+/// angle this client is drawing it at, and how old the publication is —
+/// the door's slideshow is measured the way the bodies' are.
+#[wasm_bindgen]
+pub fn doors() -> String {
+    APP.with(|slot| {
+        let Some(app) = slot.borrow().clone() else {
+            return "[]".to_string();
+        };
+        let app = app.borrow();
+        serde_json::Value::Array(
+            app.game
+                .doors
+                .iter()
+                .map(|d| {
+                    serde_json::json!({
+                        "id": d.id,
+                        "leaf": d.leaf,
+                        "hinge": d.hinge,
+                        "angle": d.angle,
+                        "vel": d.vel,
+                        "drawn_angle": d.drawn_angle,
+                        "age": d.age,
                     })
                 })
                 .collect(),
