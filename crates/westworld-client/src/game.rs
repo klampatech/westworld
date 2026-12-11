@@ -182,6 +182,14 @@ pub struct Game {
     /// `townsman_model`; the gait is the same published one (D47), swung by
     /// the client exactly as the box channel swings it.
     pub gltf_townsman: Option<GltfModel>,
+    /// The rigged GLB revolver, fetched from the server (D140). When it is
+    /// here AND the townsman is drawn from `gltf_townsman`, the revolver is
+    /// composited onto his right hip at his own yaw: it is built in holstered
+    /// orientation with its origin at the frame, so it hangs from the holster
+    /// the townsman's spec wears. Optional the same way the cast's are — a
+    /// server without it leaves its figures unarmed, and a box townsman never
+    /// wears one, because the box channel has no holster to hang it from.
+    pub gltf_revolver: Option<GltfModel>,
     /// The generated standing player, fetched from the server (D18, D24).
     /// This is what a second tab draws the first one's body with.
     pub player_model: Option<Model>,
@@ -230,6 +238,7 @@ impl Game {
             gltf_rider: None,
             townsman_model: None,
             gltf_townsman: None,
+            gltf_revolver: None,
             gltf_animal: None,
             player_model: None,
             animal_model: None,
@@ -262,6 +271,36 @@ impl Game {
     /// The rigged GLB townsman arrived from the server (D128).
     pub fn set_gltf_townsman(&mut self, townsman: GltfModel) {
         self.gltf_townsman = Some(townsman);
+    }
+
+    /// The rigged GLB revolver arrived from the server (D140).
+    pub fn set_gltf_revolver(&mut self, revolver: GltfModel) {
+        self.gltf_revolver = Some(revolver);
+    }
+
+    /// D140: where the revolver hangs. Its origin is the frame — where the
+    /// hand would be — and the offset puts that frame at the mouth of the
+    /// townsman's holster: a hand's breadth outboard of the hip, a little
+    /// behind its centreline, at the belt. The offset is in the model's
+    /// exported frame (+x is the figure's right, +y up, and the export's z
+    /// flip makes "a touch behind him" +z) and is turned by the figure's own
+    /// yaw with the same rotation `GltfModel::mesh` applies to its vertices,
+    /// so the gun stays on the same hip at every heading. The gait is
+    /// zeroed on purpose: the revolver's bones are not in the client's swing
+    /// table, and a hanging gun does not march.
+    fn hip_pose(npc: &NpcEntity) -> Pose {
+        const HIP: [f32; 3] = [0.172, 1.03, 0.06];
+        let (s, c) = (npc.yaw.sin(), npc.yaw.cos());
+        Pose {
+            position: [
+                npc.position[0] + c * HIP[0] + s * HIP[2],
+                npc.position[1] + HIP[1],
+                npc.position[2] - s * HIP[0] + c * HIP[2],
+            ],
+            yaw: npc.yaw,
+            gait: 0.0,
+            stride: 0.0,
+        }
     }
 
     /// The rigged GLB herd ox arrived from the server (D130).
@@ -481,7 +520,19 @@ impl Game {
                     stride: (speed / WALK_SPEED).clamp(0.0, 1.0),
                 };
                 match &self.gltf_townsman {
-                    Some(glb) => out.push(glb.mesh(&pose, &self.atlas, &self.store, &self.sun)),
+                    Some(glb) => {
+                        out.push(glb.mesh(&pose, &self.atlas, &self.store, &self.sun));
+                        // D140: the revolver on his hip, composited at the
+                        // same yaw — one mesh per NPC, the gun riding with it.
+                        if let Some(revolver) = &self.gltf_revolver {
+                            out.push(revolver.mesh(
+                                &Self::hip_pose(npc),
+                                &self.atlas,
+                                &self.store,
+                                &self.sun,
+                            ));
+                        }
+                    }
                     None => {
                         if let Some(model) = &self.townsman_model {
                             out.push(mesh_model(
@@ -1149,6 +1200,89 @@ mod tests {
             game.entity_meshes().len(),
             1,
             "the townsman was drawn twice, or not at all, with both channels here"
+        );
+    }
+
+    #[test]
+    fn the_townsman_wears_the_revolver_on_his_hip() {
+        // D140: the revolver is composited, not baked — the GLB townsman
+        // plus the revolver GLB is two meshes, the figure and the gun, and
+        // the gun sits at the hip the townsman's spec wears. A revolver with
+        // no GLB townsman to wear it stays sheathed: the box townsman is
+        // drawn alone, because the box channel has no holster to hang it
+        // from, and a gun floating beside a box figure is worse than an
+        // unarmed one.
+        let mut game = Game::new(manifest());
+        game.on_chunk(ground_chunk(0, 0, 40));
+        game.set_world_state(vec![npc(0, [8.5, 41.0, 8.5])], WorldClock::default());
+        let townsman: Model =
+            serde_json::from_str(include_str!("../../../assets/models/townsman.json")).unwrap();
+        game.set_townsman(townsman);
+        game.set_gltf_revolver(
+            crate::gltf::GltfModel::parse(include_bytes!(
+                "../../../assets/models/revolver/revolver-rigged.glb"
+            ))
+            .expect("the committed revolver GLB parses"),
+        );
+        assert_eq!(
+            game.entity_meshes().len(),
+            1,
+            "the box townsman must not wear a floating revolver"
+        );
+        game.set_gltf_townsman(
+            crate::gltf::GltfModel::parse(include_bytes!(
+                "../../../assets/models/townsman/townsman-rigged.glb"
+            ))
+            .expect("the committed townsman GLB parses"),
+        );
+        let meshes = game.entity_meshes();
+        assert_eq!(
+            meshes.len(),
+            2,
+            "the townsman and his revolver were not both drawn"
+        );
+
+        // The gun's centroid rides the hip offset at every heading: +x is the
+        // figure's right, and the offset turns with his yaw exactly as the
+        // mesh's own vertices do — the same rotation, pulled out of
+        // `GltfModel::mesh` and applied to [0.172, 1.03, 0.06].
+        let centroid = |m: &Mesh| {
+            let n = m.vertices_count() as f32;
+            let mut c = [0.0f32; 3];
+            for v in 0..m.vertices_count() {
+                let base = v * crate::mesh::VERTEX_FLOATS;
+                for (k, slot) in c.iter_mut().enumerate() {
+                    *slot += m.vertices[base + k];
+                }
+            }
+            [c[0] / n, c[1] / n, c[2] / n]
+        };
+        let gun = &meshes[1];
+        let at_yaw_zero = centroid(gun);
+        let hip_zero = [8.5 + 0.172, 41.0 + 1.03, 8.5 + 0.06];
+        let d0 = ((at_yaw_zero[0] - hip_zero[0]).powi(2)
+            + (at_yaw_zero[1] - hip_zero[1]).powi(2)
+            + (at_yaw_zero[2] - hip_zero[2]).powi(2))
+        .sqrt();
+        assert!(
+            d0 < 0.12,
+            "the revolver's centre is {d0:.3} m from the hip it should hang from at yaw 0"
+        );
+        let mut turned = npc(0, [8.5, 41.0, 8.5]);
+        turned.yaw = std::f32::consts::FRAC_PI_2;
+        game.set_world_state(vec![turned], WorldClock::default());
+        let meshes = game.entity_meshes();
+        let at_yaw_quarter = centroid(&meshes[1]);
+        // yaw = pi/2 turns the offset [0.172, 1.03, 0.06] to [0.06, 1.03,
+        // -0.172]: the gun stays on his right hip as he faces a new way.
+        let hip_quarter = [8.5 + 0.06, 41.0 + 1.03, 8.5 - 0.172];
+        let d1 = ((at_yaw_quarter[0] - hip_quarter[0]).powi(2)
+            + (at_yaw_quarter[1] - hip_quarter[1]).powi(2)
+            + (at_yaw_quarter[2] - hip_quarter[2]).powi(2))
+        .sqrt();
+        assert!(
+            d1 < 0.12,
+            "the revolver's centre is {d1:.3} m from the hip it should hang from at yaw pi/2"
         );
     }
 

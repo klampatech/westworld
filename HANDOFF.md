@@ -3,6 +3,95 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+## 2026-12-10 — The town wears a gun belt and the revolver rides the hip:
+→ roadmap F4's art half
+→ (D140): the single-action revolver is built through the general 3D pipeline,
+→ the townsman's spec grows the gun belt, loops and right-hip holster it hangs
+→ from, and the client composites the revolver GLB onto that hip at the
+→ figure's own yaw. Entity triangles 27,952 → 28,504 — the 552 delta is the
+→ gun belt (132) plus the revolver (420), exactly.
+
+- **ROADMAP F4 ART** — with the split named: the revolver GLB and the gun
+  belt + holster are in the game (the revolver is the first real prop through
+  the 3D pipeline since the cast, as the roadmap's F4 art list calls it);
+  the muzzle flash, the bullet, the duel's street dressing and Dead Eye's
+  grade wait for F4's server state — the shot, the duel and the mechanic —
+  the way D137's objective icons and D138's jail door waited. The unit is the
+  highest-ranked feature with no `ROADMAP F<n> ART` marker after F3.
+
+- **Landed as an art unit** on branch `feat/d140-armed-cast`, cut from
+  `origin/main` at `5daf5f9` (the D138 merge). **D140** is the number —
+  `origin/main` ends at D138, and the features worktree's `feat/f2-jobs-that-pay`
+  **claims D139 for F2** in its committed HANDOFF entry (unmerged). This branch
+  was cut believing D139 was free and was renumbered when the claim was found:
+  the earlier documented claim stands. If the features track's next unit needs
+  D140 before this merges, this branch renumbers again.
+
+- **The unit.** The roadmap is the queue. F1's art half carried its marker
+  (D136), F2's (D137) and F3's (D138), so this unit is the **highest-ranked
+  unmarked feature's art half: F4 — guns and the duel**. Of F4's art list — "the
+  revolver as a prop, the gun belt and holster, the muzzle flash, the bullet,
+  the duel street dressing, the Dead Eye grading" — the revolver, the belt and
+  the holster are what can exist before F4's server code; the muzzle flash and
+  the bullet need the shot to exist as server state, the duel street dressing
+  needs the duel, and the Dead Eye grading needs the mechanic, so like D137's
+  objective icons and D138's jail door they wait, and the split is named in D140.
+
+- **The mechanism (D140).** The revolver is the first standalone prop through
+  `tools/props/build.py` since the cast: 17 parts from the pipeline's three
+  primitives, 420 tris, `voxel: 0.02` so the 2.9 cm barrel survives the blocks
+  remesh. It is built in **holstered orientation** — muzzle down, grip up
+  leaning 16°, drum axis vertical — because the client's pose carries yaw only
+  and cannot tilt it; the origin is the frame, and the client places it at the
+  holster's mouth with a hip offset `[0.172, 1.03, 0.06]` turned by the
+  figure's yaw with the same rotation `GltfModel::mesh` applies to its
+  vertices. The right hip is a derivation, not a guess: the figure faces `+y`
+  and stands `+z`-up, forward × up = ŷ × ẑ = `+x` (the spec's `.L`-on-`+x`
+  bone names are a mirage the gait never notices). The rig is `root` plus a
+  `cylinder` bone down the drum's spin axis; the pipeline's pose test spins it
+  50° and measures 2.8 cm of drum travel — the exact motion F4's firing
+  animation will need, proven before the feature exists. Materials are four
+  existing atlas tiles (`dark_stone`, `horse_dark`, `leather`, `lamp_amber`);
+  the base atlas is untouched and stays byte-reproducible.
+
+- **The silhouette earned its read, and the vision said so twice.** The first
+  render read as "a tilted post with a thin thing sticking sideways"; the fix
+  is the stepped-width vertical stack the eye reads a revolver by — flared
+  grip < frame < wide fluted drum < thin barrel — plus six flush flutes, a
+  dark muzzle, front sight, hammer, guard and trigger. The renders are 16:9,
+  whose **vertical** field is the narrow one: the first framing (lens 80,
+  0.48 m) cropped the grip; lens 40 at 0.84 m frames the 0.30 m gun with
+  margin. Three review passes went into the prop — the contract warns three is
+  a failure of planning — and the third stopped at "the side view reads as a
+  stylized revolver": the in-game composite is the judge, not the pipeline
+  render.
+
+- **What was verified, and how.** `cargo fmt --all --check`,
+  `cargo clippy --workspace --all-targets -- -D warnings` and the same for the
+  wasm target: clean. `cargo test --workspace`: green — the client's lib suite
+  stands at **188** with two new tests (the hip composite's centroid ride at
+  yaw 0 and π/2; the holstered-orientation parse pin), and the townsman's
+  tri-count pin re-based 2208 → 2340. `cargo build --release` and the wasm
+  release build: clean. The picture proof:
+  `tools/proofs/d140-armed-townsman.sh` runs the before (origin/main client
+  + assets via a throwaway worktree; the new server binary with `--root` — no
+  old server build) and after (this tree) at the same spawn under
+  `--hour 11 --day-length 86400`: **entity_triangles 27,952 → 28,504** (Δ552 =
+  132 + 420), the revolver route **404 before / 200 after** (62,704 bytes),
+  and six pictures under `docs/proofs/d140-armed-townsman-*.png`. The vision
+  reads the after-hip as "the gun seated in a holster pressed against the
+  hip/thigh, minor intersection normal for a holstered weapon"; the before-hip
+  carries no gun belt. **Not yet verified by a human:** the run is scripted
+  end to end; nobody has walked up to the townsman in a live session and seen
+  the gun.
+
+- **The ONE next task:** the art half of **F5 — reputation** (the roadmap's
+  next unmarked feature): its art list is "reputation seals/badges in the
+  panel, the town's notice board showing standing" — overlay/tile work in the
+  D137/D138 pipeline, cheap once F1–F3 exist as the roadmap says. Check the
+  roadmap's F5 section first, and check the features worktree's claimed
+  numbers before taking a decision number.
+
 ## 2026-12-10 — The bounty wears a wanted poster, the board wears the town's
 → star: roadmap F3's art half
 → (D138): the wanted poster — the single most western image in this game — is

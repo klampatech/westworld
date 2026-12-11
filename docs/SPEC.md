@@ -1418,6 +1418,115 @@ This spec is ready to be built when:
 
 Each decision is atomic: when, what, why, and what was rejected.
 
+**D140 — 2026-12-10 — The town wears a gun belt and the revolver rides the
+hip: roadmap F4's art half.** The single-action revolver — F4's defining prop —
+is built through the general 3D pipeline (`tools/props/build.py`, the same
+headless-Blender spec-in/glTF-out the cast went through in D122/D126), the
+townsman's spec grows the gun belt it hangs from (wider belt over the old one,
+brass buckle, three cartridge loops with dark tips, and a holster on the
+**right** hip), and the client composites the revolver GLB onto that hip at
+the figure's own yaw. The split is named, not hidden: of F4's art list — "the
+revolver as a prop, the gun belt and holster, the muzzle flash, the bullet,
+the duel street dressing, the Dead Eye grading" — the revolver, the belt and
+the holster are what can exist before F4's server code; the muzzle flash and
+the bullet need the shot to exist as server state, the duel street dressing
+needs the duel, and the Dead Eye grading needs the mechanic, so like D137's
+objective icons (which waited for the board's kinds) and the jail door D138
+named for the server's jail, they wait for F4's machinery, and this entry says
+so rather than pretending F4's art is done.
+
+**The gun is built in the orientation the game draws it, because the pose
+cannot tilt it.** The client's `Pose` carries a position, a yaw, a gait and a
+stride — no pitch. A gun that has to hang muzzle-down from a hip that turns
+with the body therefore bakes its hanging orientation into the model: built in
+Blender space with the muzzle at −z (down), the grip at +z (up) leaning
+16° forward, the drum's axis vertical, and `+y` the same "forward" the
+townsman faces, so the barrel offsets toward his front when it hangs at his
+side. The origin is the **frame** — where the hand would be — and the client
+places it at the holster's mouth with a hip offset of `[0.172, 1.03, 0.06]`
+in the exported frame, turned by the figure's yaw with the same rotation
+`GltfModel::mesh` applies to its vertices, pulled out and applied to the
+offset. The gun stays on the same hip at every heading; a test pins the
+centroid's ride at yaw 0 and yaw π/2. Change the orientation and the composite
+hangs the gun backwards, so `the_revolver_glb_parses_in_holstered_orientation`
+pins the contract: the barrel runs down, the grip runs up, and the whole prop
+is under a hand's breadth across.
+
+**The right hip is a derivation, not a guess.** The spec's bones are named
+`.L` on the `+x` side — a mirage the D128 author left, harmless because the
+gait is symmetric — so "which hip" was settled with the right-hand rule
+instead of the bone names: the figure faces `+y` and stands `+z`-up, and
+forward × up = ŷ × ẑ = `+x`, the right-hand side. A gun belt worn on the
+draw hand is the western convention, and the pipeline render confirms it:
+the holster sits on the figure's right, the viewer's left when he faces the
+camera. The holster hangs from the belt's outer edge a hand's breadth behind
+the hip's centreline so it rests against the thigh instead of sinking into
+it; the in-game hip shot reads "seated in a holster pressed against the
+hip/thigh, with minor intersection normal for a holstered weapon" — the
+gun is **empty-looking on purpose**: the revolver itself is the standalone
+GLB, not a part baked into the figure, so what a player sees at the hip is
+the pipeline's prop.
+
+**The silhouette had to earn the read, and the vision said so twice.** The
+first revolver render read as "a tilted post with a thin thing sticking
+sideways" — the drum merged into the frame, the grip was a post, and at
+lens 80 and 0.48 m back the 16:9 frame (whose **vertical** field is the
+narrow one) cropped the grip off the top. The fix is the stepped-width
+vertical stack the eye reads a revolver by: thin flared grip with a rounded
+butt < narrower frame < the wide fluted drum stepping out past both < the
+thin barrel running down and forward of it, with a dark muzzle disc, a front
+sight, the hammer at the frame's top rear and the guard and trigger under
+it. Six near-black flutes are embedded flush in the drum's surface so the
+drum reads as a cylinder and not a block. The render cameras moved out to
+lens 40 at 0.84 m, which covers 0.42 m vertically and frames the 0.30 m gun
+with margin; the lesson is written into the spec's `_render_comment` so it
+is not re-learned. Three review passes went into the prop's read — the
+contract warns three is a failure of planning — and the third pass stopped
+at "the side view reads as a stylized revolver" rather than chasing the
+last pixel: the in-game composite, not the pipeline render, is the judge.
+
+**The rig is minimal and real, and proven on the part F4 will move.** Two
+bones: `root` up the gun's axis, and `cylinder` down the drum's own spin
+axis. The client's swing table does not know `cylinder`, so the gait never
+touches it — it exists so the drum can be spun, and the pipeline's pose test
+spins it 50° and measures 2.8 cm of travel on the drum's surface, over the
+2 cm floor: the rig is proven on the exact motion F4's firing animation will
+need. The materials are the three atlas tiles the prop is drawn with —
+`dark_stone` for the barrel, drum and frame (the grey that reads as gunmetal
+against dark cloth), `horse_dark` for the hammer, trigger, flutes, sights and
+muzzle, `leather` for the grip — plus `lamp_amber` for the buckle; all four
+are existing atlas tiles, so the base atlas stays byte-reproducible and the
+revolver lands on tiles that already exist (the townsman's spec grows a
+seventh material entry for the buckle; nothing is painted).
+
+**The proof is the picture, and the number is the delta.**
+`tools/proofs/d140-armed-townsman.{py,sh}` runs the same daylight showcase as
+D128's proof (`--hour 11 --day-length 86400`, D125's trap) at the same spawn:
+the **before** run is `origin/main`'s client against `origin/main`'s assets —
+the new server binary runs with `--root` pointing at a throwaway worktree, so
+it serves the old GLB and the old wasm with no old server build — and the
+**after** run is this tree. The observer's `entity_triangles` moves
+**27,952 → 28,504**: the townsman's GLB re-based 2208 → 2340 with the gun
+belt (132) plus the revolver's 420, exactly the 552 the delta shows — the
+client drew what the server served. The routes say the same: the townsman
+GLB 200 at 292,280 → 314,424 bytes; the revolver GLB **404 before, 200 after**
+at 62,704 bytes — the unarmed country 404s exactly as the unarmed client
+expects. The pictures: `docs/proofs/d140-armed-townsman-{before,after}-
+{street,closeup,hip}.png`. The before-hip shot carries no gun belt; the
+after-closeup reads "a holster or revolver at the figure's right hip" with the
+belt's gold buckle; the after-hip reads the revolver seated in its holster,
+grip out, barrel sheathed. Two tests join the suite — the hip composite's
+centroid ride at two yaws, and the holstered-orientation parse pin — and the
+townsman's tri-count pin re-based; the client's lib suite stands at **188**.
+
+**The number.** D140: `origin/main` ends at D138 (PR #71, merged), and the
+features worktree's `feat/f2-jobs-that-pay` **claims D139 for F2** in its
+committed HANDOFF entry ("D139 is the number — checked at claim time"),
+though it is unmerged. This branch was cut believing D139 was free and was
+renumbered when the claim was found: the earlier documented claim stands, and
+the open branch renumbers — this one. If the features track's next unit needs
+D140 before this branch merges, this branch renumbers again.
+
 **D138 — 2026-12-10 — The bounty wears a wanted poster and the board wears
 the town's star: roadmap F3's art half. The wanted poster — the single most
 western image in this game — is generated (`assets/overlays/wanted-poster.png`,

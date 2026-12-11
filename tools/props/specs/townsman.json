@@ -31,9 +31,14 @@
    0.169,
    0.114,
    0.086
+  ],
+  "lamp_amber": [
+   0.878,
+   0.627,
+   0.251
   ]
  },
- "_materials_comment": "The six materials the box townsman is drawn with, at the atlas palette's own hexes (materials.rs: skin #c68a63, cloth_light #9a8f7c, cloth_dark #3d352e, leather #5a3b26, horse_coat #7a4a2e for the neckerchief, horse_dark #2b1d16 for the hat). They pass through the client's atlas_material() unchanged, so the GLB townsman lands on the same atlas tiles the box townsman does.",
+ "_materials_comment": "The seven materials the box townsman is drawn with, at the atlas palette's own hexes (materials.rs: skin #c68a63, cloth_light #9a8f7c, cloth_dark #3d352e, leather #5a3b26, horse_coat #7a4a2e for the neckerchief, horse_dark #2b1d16 for the hat, and — D140 — lamp_amber #e0a040 for the gun belt's brass buckle). They pass through the client's atlas_material() unchanged, so the GLB townsman lands on the same atlas tiles the box townsman does.",
  "bones": [
   {
    "name": "root",
@@ -314,6 +319,150 @@
     1.06
    ],
    "mat": "leather",
+   "bone": "root"
+  },
+  {
+   "name": "gun_belt",
+   "prim": "cube",
+   "size": [
+    0.3,
+    0.23,
+    0.075
+   ],
+   "loc": [
+    0,
+    0.005,
+    1.06
+   ],
+   "mat": "leather",
+   "bone": "root"
+  },
+  {
+   "name": "buckle",
+   "prim": "cube",
+   "size": [
+    0.035,
+    0.012,
+    0.035
+   ],
+   "loc": [
+    0,
+    0.121,
+    1.06
+   ],
+   "mat": "lamp_amber",
+   "bone": "root"
+  },
+  {
+   "name": "loop.1",
+   "prim": "cube",
+   "size": [
+    0.016,
+    0.022,
+    0.055
+   ],
+   "loc": [
+    0.04,
+    -0.115,
+    1.07
+   ],
+   "mat": "leather",
+   "bone": "root"
+  },
+  {
+   "name": "loop.2",
+   "prim": "cube",
+   "size": [
+    0.016,
+    0.022,
+    0.055
+   ],
+   "loc": [
+    0.08,
+    -0.115,
+    1.07
+   ],
+   "mat": "leather",
+   "bone": "root"
+  },
+  {
+   "name": "loop.3",
+   "prim": "cube",
+   "size": [
+    0.016,
+    0.022,
+    0.055
+   ],
+   "loc": [
+    0.12,
+    -0.115,
+    1.07
+   ],
+   "mat": "leather",
+   "bone": "root"
+  },
+  {
+   "name": "tip.1",
+   "prim": "cube",
+   "size": [
+    0.01,
+    0.01,
+    0.014
+   ],
+   "loc": [
+    0.04,
+    -0.115,
+    1.1
+   ],
+   "mat": "horse_dark",
+   "bone": "root"
+  },
+  {
+   "name": "tip.2",
+   "prim": "cube",
+   "size": [
+    0.01,
+    0.01,
+    0.014
+   ],
+   "loc": [
+    0.08,
+    -0.115,
+    1.1
+   ],
+   "mat": "horse_dark",
+   "bone": "root"
+  },
+  {
+   "name": "tip.3",
+   "prim": "cube",
+   "size": [
+    0.01,
+    0.01,
+    0.014
+   ],
+   "loc": [
+    0.12,
+    -0.115,
+    1.1
+   ],
+   "mat": "horse_dark",
+   "bone": "root"
+  },
+  {
+   "name": "holster",
+   "prim": "cone",
+   "r1": 0.028,
+   "r2": 0.044,
+   "depth": 0.155,
+   "loc": [
+    0.172,
+    -0.06,
+    0.95
+   ],
+   "segments": 10,
+   "mat": "leather",
+   "smooth": false,
    "bone": "root"
   },
   {
@@ -1011,6 +1160,7 @@
   ],
   "lens": 40
  },
+ "_d140_comment": "D140: the gun belt. A wider leather belt over the old one (the old belt sits strictly inside it — no coplanar faces, no z-fight), a brass buckle at the front, three cartridge loops with dark tips at the right rear, and a holster on the RIGHT hip — spec +x, which is the figure's right: he faces +y and stands +z-up, and forward x up = y x z = +x, the right-hand rule. The holster hangs from the belt's outer edge, a hand's breadth behind the hip's centreline so it rests against the thigh instead of sinking into it, and it is EMPTY on purpose: the revolver itself is the standalone GLB (tools/props/specs/revolver.json) that the client composites onto this hip at the same yaw, so the gun a player sees is the pipeline's prop, not a part baked into the figure. All of it pins to 'root' — the gait swings the legs and arms by name, and nothing named here is in the client's swing table, so the belt rides with the body untouched.",
  "_faces_comment": "D131: the face grammar every human cast figure wears \u2014 two eyes, two brows, a nose, a moustache, two ears, all pinned to the head bone and all in materials the figure already carries (horse_dark for the features, skin for the nose and ears), so the atlas is untouched. The head is a sphere of radii [0.115, 0.125, 0.135] at [0, 0.04, 1.72]; the feature parts sit just proud of its surface, computed from the sphere, not eyeballed. The hands are no longer blobs: a palm cube, a finger cube below it and a thumb, on the same fore_arm bone.",
  "render_face": {
   "cam_loc": [

@@ -1143,7 +1143,49 @@ mod tests {
                 assert!((sum - 1.0).abs() < 0.01, "weights sum to {sum}");
             }
         }
-        assert_eq!(tris, 2208, "the townsman lost or gained tris in the export");
+        // D140 re-based the pin: 2208 -> 2340 with the gun belt, buckle,
+        // three cartridge loops, three tips and the holster (eleven new
+        // parts, all pinned to 'root').
+        assert_eq!(tris, 2340, "the townsman lost or gained tris in the export");
+    }
+
+    #[test]
+    fn the_revolver_glb_parses_in_holstered_orientation() {
+        // D140: the revolver is built in the orientation the game draws it —
+        // muzzle down, grip up — because the client's pose carries yaw only
+        // and the hip composite cannot tilt it. This test pins that contract:
+        // the model's origin is the frame, the barrel runs down (-y in the
+        // export), the grip runs up, and the whole prop is under a hand's
+        // breadth across. Change the orientation and the hip composite hangs
+        // the gun backwards, so the change has to be deliberate.
+        let m = GltfModel::parse(include_bytes!(
+            "../../../assets/models/revolver/revolver-rigged.glb"
+        ))
+        .expect("the committed revolver GLB parses");
+        assert!(!m.primitives.is_empty(), "no primitives parsed");
+        assert_eq!(m.bones.len(), 2, "the revolver rig is root and cylinder");
+        let mut lo = f32::MAX;
+        let mut hi = f32::MIN;
+        let mut across = 0.0f32;
+        for prim in &m.primitives {
+            for p in &prim.positions {
+                lo = lo.min(p[1]);
+                hi = hi.max(p[1]);
+                across = across.max(p[0].abs().max(p[2].abs()));
+            }
+        }
+        assert!(
+            lo < -0.18 && lo > -0.24,
+            "the barrel does not run down from the frame: lowest y is {lo}"
+        );
+        assert!(
+            hi > 0.06 && hi < 0.13,
+            "the grip does not run up from the frame: highest y is {hi}"
+        );
+        assert!(
+            across < 0.08,
+            "the prop is wider than a hand: {across} m from its axis"
+        );
     }
 
     #[test]
