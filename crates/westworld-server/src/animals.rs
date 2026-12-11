@@ -89,7 +89,9 @@ impl Herd {
     /// Place the herd around the country's spawn point. The positions come
     /// from the world's own seed, so the herd is the same herd on every
     /// server of the same country — and a proof can say where an animal
-    /// stands without being told twice.
+    /// stands without being told twice. Every animal wears a brand drawn
+    /// from its own world-seed stream (D143): the same draw on every server
+    /// of the same country, and branding the herd does not move it.
     pub fn spawn(world: &mut World, enabled: bool) -> Self {
         let mut herd = Self {
             animals: Vec::new(),
@@ -100,6 +102,16 @@ impl Herd {
         let spawn = world.spawn();
         let spawn: [f32; 3] = [spawn[0] as f32, spawn[1] as f32, spawn[2] as f32];
         let mut rng = SplitMix64::new(DEFAULT_SEED ^ 0x4E0B);
+        // The brands are drawn from their **own** stream (D143), not the
+        // herd's: the herd's positions are established world state — the
+        // hunt proof walks to them, and D130's herd is where the proofs say
+        // it is — and a brand must not move the herd. Appending a draw to
+        // the herd's stream kept animal 0's placement byte-identical and
+        // shifted every animal after it (measured: CI's hunt proof failed on
+        // exactly that, the herd landing where no proof could reach it). A
+        // separate stream brands the herd without touching a single step of
+        // where it stands.
+        let mut brands = SplitMix64::new(DEFAULT_SEED ^ 0x4E0B ^ 0x0D143);
         for id in 0..HERD as u32 {
             // A point in the ring around the spawn: the radius is drawn from
             // the seed, the angle too, and the ground under it is the
@@ -119,12 +131,13 @@ impl Herd {
             let mut animal = Animal {
                 id,
                 session,
-                // The brand, drawn from the world's own seed: the same
-                // brand on every server of the same country, the same rule
-                // the herd's own positions are placed by.
-                brand: (rng.next_f64() * BRAND_COUNT as f64) as u32,
                 yaw: (rng.next_f64() * (std::f32::consts::TAU as f64)) as f32,
                 phase: (rng.next_f64() * WALK_TICKS as f64) as usize,
+                // The brand, drawn from the world's own seed: the same brand
+                // on every server of the same country, the same rule the
+                // herd's own positions are placed by — from its own stream,
+                // so branding the herd does not move it (see above).
+                brand: (brands.next_f64() * BRAND_COUNT as f64) as u32,
                 walking: true,
                 distance: 0.0,
                 last: position,
