@@ -1184,6 +1184,32 @@
           "h": 32
         }
       ]
+    },
+    {
+      "name": "poster_bounty",
+      "allows_green": false,
+      "tiles": [
+        {
+          "index": 131,
+          "x": 182,
+          "y": 326,
+          "w": 32,
+          "h": 32
+        }
+      ]
+    },
+    {
+      "name": "badge_sheriff",
+      "allows_green": false,
+      "tiles": [
+        {
+          "index": 132,
+          "x": 218,
+          "y": 326,
+          "w": 32,
+          "h": 32
+        }
+      ]
     }
   ]
 }

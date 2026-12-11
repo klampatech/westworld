@@ -191,7 +191,7 @@ mod tests {
             atlas.tile_count(),
             MATERIALS.len() * VARIANTS as usize + sign::SLICES + icons::COUNT
         );
-        assert_eq!(atlas.tile_count(), 131);
+        assert_eq!(atlas.tile_count(), 133);
     }
 
     #[test]

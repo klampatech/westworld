@@ -1788,13 +1788,16 @@ pub fn accept_posting(id: u32) {
 /// The board's data: the last answer the server gave for `GET /board`. The
 /// client keeps no board of its own (D30): between reads the last answer
 /// holds, and the page draws what the server said — every field the server
-/// owns, and no field the client decides. The one thing the page is handed
-/// that the server did not say is each posting's **seal tile** (D137,
-/// roadmap F2): a posting's kind names a material in the atlas the server
-/// shipped (`seal_<kind>`), and the tile is resolved through that manifest
-/// exactly like a block item's icon through the block table (D18). The
-/// client decides no word of the posting; it only knows which stamp the
-/// town's board wears for a kind.
+/// owns, and no field the client decides. The things the page is handed
+/// that the server did not say are the tiles: each posting's **seal**
+/// (D137, roadmap F2) — a posting's kind names a material in the atlas the
+/// server shipped (`seal_<kind>`) — its **wanted poster** when its kind has
+/// one (D138, roadmap F3, `poster_<kind>`), and the board's own **badge**
+/// (D138, `badge_sheriff`): the town's official notice wears the town's
+/// star. Every tile is resolved through that manifest exactly like a block
+/// item's icon through the block table (D18). The client decides no word of
+/// the posting; it only knows which stamp the town's board wears for a
+/// kind.
 #[wasm_bindgen]
 pub fn board_view() -> String {
     let Some(app) = APP.with(|slot| slot.borrow().clone()) else {
@@ -1805,6 +1808,13 @@ pub fn board_view() -> String {
         .board_answer
         .clone()
         .unwrap_or_else(|| serde_json::json!({ "postings": [] }));
+    // The town's badge (D138, roadmap F3): the board is the town's official
+    // notice, and it wears the sheriff's star — resolved through the
+    // manifest like every other tile, and absent when the manifest does not
+    // know it. The page draws no badge the server's country did not name.
+    if let Some(badge) = icon_tile(&app, "badge_sheriff") {
+        view["badge"] = badge;
+    }
     if let Some(postings) = view.get_mut("postings").and_then(|p| p.as_array_mut()) {
         for posting in postings.iter_mut() {
             let kind = posting
@@ -1814,6 +1824,14 @@ pub fn board_view() -> String {
                 .to_string();
             if let Some(seal) = icon_tile(&app, &format!("seal_{kind}")) {
                 posting["seal"] = seal;
+            }
+            // The wanted poster (D138, roadmap F3): a posting's kind names
+            // its poster the same way it names its seal — `poster_<kind>` —
+            // and the manifest resolves it. Today only the bounty wears one;
+            // a kind with no poster material simply wears no picture, and
+            // the page draws none it was not given.
+            if let Some(poster) = icon_tile(&app, &format!("poster_{kind}")) {
+                posting["poster"] = poster;
             }
             // The objective icon (D137): F2's server will carry an objective
             // on a taken posting; when it does, its kind names the icon the
