@@ -3,6 +3,82 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+## 2026-12-11 — The town moves like a town: roadmap F28, the slideshow dies client-side
+
+→ **D149**: every published body — the townsman, the herd, the horses, the
+→ dogs, and the saloon doors' **swing angle** — is now eased between the
+→ server's four-times-a-second publications by the rule the remote players
+→ already rode (`game.rs::advance_bodies`: drawn chases
+→ `position + velocity × age`, `age` capped at one second, gain
+→ `k = 1 − e^(−20·dt)`, carried **by id** across publications), and the door
+→ leaf's drawn angle is **clamped to ±1.9 rad** — the server's own jamb stop
+→ (`doors.rs` `MAX_SWING`, mirrored in `game.rs`). An unclamped ease reached
+→ **2.31 rad** against the 1.9 stop at a slow frame rate (measured live in
+→ run 3): the picture must not draw the leaf through a jamb the world never
+→ lets it into. `?ease=0` is the negative control — every body drawn **at**
+→ its publication, the old slideshow, kept in the build as the proof's other
+→ half. The stakes and the surveyor's station are static bodies (position +
+→ yaw, no velocity — D145/D146) and need no ease; F28's done-when names
+→ them, and they satisfy it trivially. **D149 is the number**: `origin/main`
+→ ends at D146 (`5fec804`) and the art track's in-flight branch
+→ `feat/d147-telegraph-and-rumours` claims D147–D148 (every head on `origin`
+→ checked) — D149 collides with no open branch in either merge order.
+
+→ **Verified** (all run 2026-12-11, worktree `westworld-features`):
+→ `cargo fmt --all` clean; `cargo test --workspace` **653 passed, 0 failed**
+→ (asset-gen 97, client lib **206** — including the **10 native F28 tests**,
+→ server 130, world 91, core 78, sim 47, 4 integration; 2 probe tests
+→ ignored as before); `cargo clippy --workspace --all-targets -- -D warnings`
+→ clean and `cargo clippy -p westworld-client --target wasm32-unknown-unknown
+→ -- -D warnings` clean; both release builds + `tools/build-wasm.sh` green
+→ (`target/wasm-release/client.js` fresh); `cargo run -p asset-gen -- check`
+→ **326 checks, 0 failures**.
+
+→ **Proved in a browser** (`tools/proofs/town-moves.py`, new — two fresh
+→ servers on 8480/8481, `--spawn 27,24 --hour 11 --day-length 86400`,
+→ `?edit=0&reconcile=0`, 9 s rAF sampler, walk through the saloon door;
+→ run 4, all checks passed): **ease-on** — walked inside, door
+→ `moving_frac 1.0`, `drawn_span 1.698` vs `published_span 0.921`,
+→ `max_drawn_angle 1.405` (under the 1.9 jamb); animals **3.8–4.4 distinct
+→ positions/s** (`still_frac 0.07–0.22`, `max_step ≤ 1.166`), dogs 4.0–4.4;
+→ **ease-off** — door `published_span 0.808 = drawn_span 0.808` (**exact
+→ snap**, `moving_frac 0.33`), animals 2.0–2.4 distinct/s. **Every paired
+→ mover (10) measured ON ≈ 1.8–2.0× OFF**; resting NPC + 4 horses at the
+→ rails: `max_lag 0.0` both states; edits **0→0** both states; console
+→ clean both states. fps 4.7 (ON) / 5.7 (OFF) — run 3 measured the
+→ inverse (5.9/5.0), so frame rate is environment-bound (swiftshader), not
+→ an ease regression. **Four pictures** under `docs/proofs/`
+→ (`town-moves-0-town-*`, `town-moves-1-door-flap-*`), each read with the
+→ vision tool: the town pair is the same scene (saloon front, double doors)
+→ from the spawn (27.5, 24.5); the flap pair shows the leaves **mid-swing**
+→ with the player inside (x 20.7 / 20.4). The herd and the horses stood
+→ 6–21 blocks from the camera — too small to pick out in a still frame, so
+→ their smoothness is the sampler's numbers above, not the pixels.
+
+→ **NOT verified**: a **ridden horse** (all four stayed at the rails through
+→ the proof window — the ease's carry rule for the mount is native-test
+→ coverage only); a **walking NPC** live (the townsman stands at the bank
+→ doorstep until 12:00 — its smoothness rides the same measured rule as the
+→ herd, but no live walk was filmed); the jamb clamp never engaged during
+→ the proof (max drawn 1.405 < 1.9 — the clamp is proved by the native test
+→ `the_eased_door_never_draws_past_the_jamb` and run 3's pre-clamp 2.306 rad
+→ measurement); and **no human playtest** — whether it *feels* smooth is
+→ Kyle's call, and the pictures are the closest thing on offer.
+
+→ **F28 has no art half** (roadmap: "F28, F30, F31 and F33 have no art
+→ half — they are the features track's alone"). This unit is the whole
+→ feature. **ROADMAP F28 COMPLETE**
+
+- **The ONE next task: F29 — Walk up and use it.** Open the board, the
+  store, the saloon, the bench and every other place-bound panel by walking
+  to it and pressing **E** (the mount key); the HUD names what is in reach;
+  those panels' hotkeys go (inventory stays `i`). The **server owns what is
+  in reach** (`SHOP_REACH`/`BOARD_REACH` = 5.0 — publish the usable things
+  and their radius; the prompt must not appear from across town). F3 (law)
+  and F4 (guns) both need the player to *find* the sheriff and the duel.
+  Art half: the prompt's face (sign painter, D80) + a mark over the thing
+  in reach — that half is the art track's; the machinery is this track's.
+
 ## 2026-12-11 — The merge queue no longer waits for a human: a conflicted PR is the agent's to fix
 
 → **Kyle's authorization (2026-12-11)**: both tracks' agents are empowered to
