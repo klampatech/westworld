@@ -21,6 +21,15 @@
 //!   tied bundle (deliver), flag on a post (reach). These are the objective
 //!   kinds F2's server will name; the icons wait in the manifest until the
 //!   server carries an objective to point one at.
+//! - `wanted-poster.png` (D138, roadmap F3) — one whole-frame generation:
+//!   an aged wanted poster nailed to a plank wall, WANTED over a charcoal
+//!   outlaw's face over REWARD 500. The bounty's poster: the kind names
+//!   the material (`poster_bounty`) and the manifest resolves it, the same
+//!   contract the seals wear.
+//! - `sheriff-badge.png` (D138, roadmap F3) — one whole-frame generation:
+//!   the sheriff's star against the plank wall. The board wears it — the
+//!   town's official notice bears the town's star — and F3's law standing
+//!   will reuse the same tile.
 //!
 //! # The slice, not guessed
 //!
@@ -41,12 +50,14 @@ pub const NOTICE_SEAL: &str = "assets/overlays/notice-seal.png";
 pub const PRICE_SEAL: &str = "assets/overlays/price-seal.png";
 pub const RUMOUR_SEAL: &str = "assets/overlays/rumour-seal.png";
 pub const OBJECTIVE_SHEET: &str = "assets/overlays/objective-icons.png";
+pub const WANTED_POSTER: &str = "assets/overlays/wanted-poster.png";
+pub const SHERIFF_BADGE: &str = "assets/overlays/sheriff-badge.png";
 
 /// Every icon material, in atlas order. The name is the contract: the
 /// client resolves a posting's seal through `seal_<kind>` and an objective's
 /// icon through `obj_<kind>`, the same way it resolves a block item's icon
 /// through the block table (D18).
-pub const ICON_NAMES: [&str; 9] = [
+pub const ICON_NAMES: [&str; 11] = [
     "seal_job",
     "seal_bounty",
     "seal_lost_herd",
@@ -56,6 +67,8 @@ pub const ICON_NAMES: [&str; 9] = [
     "obj_kill",
     "obj_deliver",
     "obj_reach",
+    "poster_bounty",
+    "badge_sheriff",
 ];
 
 /// How many icon tiles the atlas carries.
@@ -122,6 +135,8 @@ pub fn icon_tiles() -> Vec<Vec<u8>> {
     let price = decode(PRICE_SEAL);
     let rumour = decode(RUMOUR_SEAL);
     let objectives = decode(OBJECTIVE_SHEET);
+    let poster = decode(WANTED_POSTER);
+    let badge = decode(SHERIFF_BADGE);
 
     // The seal sheet: 3 columns × 2 rows, and only its top row is used —
     // job (top-left), bounty (top-centre), lost herd (top-right). The
@@ -141,7 +156,120 @@ pub fn icon_tiles() -> Vec<Vec<u8>> {
     for cx in 0..3 {
         tiles.push(seal_tile(&objectives, cx * ow, 0, ow, objectives.h));
     }
+    // D138, roadmap F3: the wanted poster and the sheriff's badge, each a
+    // whole-frame generation. The poster is portrait on a plank wall, and
+    // squaring it (the seal's operation) would either crop the WANTED line
+    // off the top or drag in the whole wall — the first contact sheet did
+    // both, and the picture caught it. So the poster is letterboxed
+    // instead: fit to its own height, the plank wall's tone filling the
+    // sides. The badge is the star against the wall, and the seal's square
+    // crop serves it exactly.
+    tiles.push(poster_tile(&poster));
+    tiles.push(seal_tile(&badge, 0, 0, badge.w, badge.h));
     tiles
+}
+
+/// The poster's tile: the poster's own content box, padded a little, fit
+/// to the tile's height and centred — the plank wall's measured tone
+/// letterboxing the sides. A portrait document squared is a document with
+/// its headline cropped; a portrait document letterboxed is the document.
+fn poster_tile(img: &Img) -> Vec<u8> {
+    let lum = |p: &[u8; 3]| 0.2126 * p[0] as f64 + 0.7152 * p[1] as f64 + 0.0722 * p[2] as f64;
+
+    // The wall's tone, from the frame's border ring: the average colour,
+    // not just the luminance, because the letterbox must be the wall's
+    // own brown and not a grey of its average.
+    let (mut rs, mut gs, mut bs, mut n) = (0.0f64, 0.0f64, 0.0f64, 0usize);
+    for y in 0..img.h {
+        for x in 0..img.w {
+            let edge = x < 4 || y < 4 || x >= img.w - 4 || y >= img.h - 4;
+            if edge {
+                let p = &img.px[y * img.w + x];
+                rs += p[0] as f64;
+                gs += p[1] as f64;
+                bs += p[2] as f64;
+                n += 1;
+            }
+        }
+    }
+    let bg = [
+        rs / n.max(1) as f64,
+        gs / n.max(1) as f64,
+        bs / n.max(1) as f64,
+    ];
+
+    // The poster's content box, the seal's own measurement.
+    let bg_lum = 0.2126 * bg[0] + 0.7152 * bg[1] + 0.0722 * bg[2];
+    let mut min_x = img.w;
+    let mut min_y = img.h;
+    let mut max_x = 0usize;
+    let mut max_y = 0usize;
+    for y in 0..img.h {
+        for x in 0..img.w {
+            if (lum(&img.px[y * img.w + x]) - bg_lum).abs() > CONTENT_DELTA {
+                min_x = min_x.min(x);
+                min_y = min_y.min(y);
+                max_x = max_x.max(x);
+                max_y = max_y.max(y);
+            }
+        }
+    }
+    assert!(
+        max_x >= min_x && max_y >= min_y,
+        "the poster overlay holds no content — the generation is wrong"
+    );
+
+    // Pad the torn edges a hair (3% — they are the poster, but the wall
+    // shows around them, and a hard edge reads as a sticker), then fit the
+    // box to the tile's height and centre it; the wall's tone letterboxes
+    // the sides. The box-average is the straddle rule sign.rs established.
+    let bw = max_x - min_x + 1;
+    let bh = max_y - min_y + 1;
+    let pad = ((bw.max(bh) as f64) * 0.03).round() as usize;
+    let sx0 = min_x.saturating_sub(pad);
+    let sy0 = min_y.saturating_sub(pad);
+    let sx1 = (max_x + pad + 1).min(img.w);
+    let sy1 = (max_y + pad + 1).min(img.h);
+    let src_w = sx1 - sx0;
+    let src_h = sy1 - sy0;
+
+    let mut out = vec![0u8; TILE * TILE * 4];
+    for px in out.chunks_mut(4) {
+        px.copy_from_slice(&[bg[0] as u8, bg[1] as u8, bg[2] as u8, 255]);
+    }
+    let dest_h = TILE;
+    let dest_w = ((TILE as f64) * src_w as f64 / src_h as f64).round() as usize;
+    let dest_w = dest_w.min(TILE);
+    let dx0 = (TILE - dest_w) / 2;
+    for dy in 0..dest_h {
+        for dx in 0..dest_w {
+            let fx0 = dx as f64 * src_w as f64 / dest_w as f64;
+            let fx1 = (dx + 1) as f64 * src_w as f64 / dest_w as f64;
+            let fy0 = dy as f64 * src_h as f64 / dest_h as f64;
+            let fy1 = (dy + 1) as f64 * src_h as f64 / dest_h as f64;
+            let ix0 = fx0.floor() as usize;
+            let ix1 = (fx1.ceil() as usize).min(src_w);
+            let iy0 = fy0.floor() as usize;
+            let iy1 = (fy1.ceil() as usize).min(src_h);
+            let mut acc = [0.0f64; 3];
+            let mut n = 0usize;
+            for sy2 in iy0..iy1 {
+                for sx2 in ix0..ix1 {
+                    let p = &img.px[(sy0 + sy2) * img.w + (sx0 + sx2)];
+                    for k in 0..3 {
+                        acc[k] += p[k] as f64;
+                    }
+                    n += 1;
+                }
+            }
+            let i = (dy * TILE + dx0 + dx) * 4;
+            for k in 0..3 {
+                out[i + k] = (acc[k] / n.max(1) as f64).clamp(0.0, 255.0) as u8;
+            }
+            out[i + 3] = 255;
+        }
+    }
+    out
 }
 
 /// One cell's icon tile: crop to the wax or the ink, pad, square, and
@@ -236,7 +364,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_icons_are_nine_tiles_of_the_right_size() {
+    fn the_icons_are_eleven_tiles_of_the_right_size() {
         let tiles = icon_tiles();
         assert_eq!(tiles.len(), COUNT);
         assert_eq!(ICON_NAMES.len(), COUNT);

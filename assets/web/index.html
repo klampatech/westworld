@@ -311,7 +311,13 @@
     gap: calc(var(--card-gap) * var(--s)); min-height: 0; }
   #board.visible { display: flex; }
   #board-place { color: #c9a27a;
-    font-size: calc(var(--body-px) * var(--s) * .85); }
+    font-size: calc(var(--body-px) * var(--s) * .85);
+    /* D138: the town's badge rides beside the board's own title — the
+       official notice wears the town's star. The 20px is the page's own
+       number, named as such: ui_spec() carries no badge. */
+    display: flex; align-items: center; gap: calc(8px * var(--s)); }
+  .pbadge { width: calc(20px * var(--s)); height: calc(20px * var(--s));
+    background-repeat: no-repeat; flex: none; }
   #board-list { display: flex; flex-direction: column;
     gap: calc(var(--card-gap) * var(--s)); overflow-y: auto; min-height: 0; }
   .pcard { position: relative; width: calc(var(--card-w) * var(--s));
@@ -367,6 +373,21 @@
     border-radius: 50%; overflow: hidden; }
   .pobjicon { width: calc(18px * var(--s)); height: calc(18px * var(--s));
     background-repeat: no-repeat; flex: none; align-self: center; }
+  /* The wanted poster (D138, roadmap F3): the bounty's own picture, nailed
+     into the card beside its words — the kind names the poster material and
+     the client resolved it through the server's manifest, so the page draws
+     no picture it was not given. The 64px is the page's own number: the
+     poster is the card's hero — the most western image in the game — so it
+     gets the room its read needs, and the bounty card grows to hold it
+     (the list scrolls, UI-DESIGN § 2). It renders smoothed, not pixelated:
+     the poster is a 32px tile of a detailed charcoal source, and pixelating
+     that noise reads as broken, while a smooth upscale blurs it into the
+     soft sepia thumbnail a nailed-up poster is at a distance. The WANTED
+     heading reads as a title block and the face as a silhouette at this
+     size — the card's own text carries the detail. */
+  .pbody.hasposter { display: flex; align-items: center; gap: calc(10px * var(--s)); }
+  .pposter { width: calc(56px * var(--s)); height: calc(56px * var(--s));
+    background-repeat: no-repeat; flex: none; }
   .bempty { color: #c9a27a; font-size: calc(var(--body-px) * var(--s)); }
   /* The store (Phase 2, F1): the price list the server owns, read at the
      general store's door. The same rule as the board's — every number is
@@ -1065,6 +1086,18 @@ function paintBoard(view, client) {
   if (key === boardKey) return;
   boardKey = key;
   boardPlaceEl.textContent = "the town board — day " + (view.day ?? "?");
+  // The town's badge (D138): the board wears the sheriff's star when the
+  // client resolved it through the manifest. No badge, no star — the page
+  // invents none.
+  if (view.badge && atlasImg.complete && atlasImg.naturalWidth > 0) {
+    const badge = document.createElement("span");
+    badge.className = "pbadge";
+    const bk = 20 * scaleVal / view.badge.w;
+    badge.style.backgroundImage = "url(/atlas.png)";
+    badge.style.backgroundSize = (atlasImg.naturalWidth * bk) + "px auto";
+    badge.style.backgroundPosition = (-view.badge.x * bk) + "px " + (-view.badge.y * bk) + "px";
+    boardPlaceEl.appendChild(badge);
+  }
   boardListEl.innerHTML = "";
   const postings = view.postings || [];
   if (!postings.length) {
@@ -1116,7 +1149,27 @@ function paintBoard(view, client) {
     }
     const body = document.createElement("div");
     body.className = "pbody";
-    body.textContent = p.body;
+    // The wanted poster (D138): the bounty's picture beside its words. The
+    // client attached it only because the server's manifest names a poster
+    // for the kind; every other card keeps the plain one-line body.
+    if (p.poster && atlasImg.complete && atlasImg.naturalWidth > 0) {
+      body.classList.add("hasposter");
+      const poster = document.createElement("span");
+      poster.className = "pposter";
+      const pk = 56 * scaleVal / p.poster.w;
+      poster.style.backgroundImage = "url(/atlas.png)";
+      poster.style.backgroundSize = (atlasImg.naturalWidth * pk) + "px auto";
+      poster.style.backgroundPosition = (-p.poster.x * pk) + "px " + (-p.poster.y * pk) + "px";
+      body.appendChild(poster);
+      const words = document.createElement("span");
+      words.textContent = p.body;
+      words.style.overflow = "hidden";
+      words.style.textOverflow = "ellipsis";
+      words.style.whiteSpace = "nowrap";
+      body.appendChild(words);
+    } else {
+      body.textContent = p.body;
+    }
     el.appendChild(body);
     const meta = document.createElement("div");
     meta.className = "pmeta";

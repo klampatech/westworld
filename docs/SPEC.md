@@ -1418,6 +1418,96 @@ This spec is ready to be built when:
 
 Each decision is atomic: when, what, why, and what was rejected.
 
+**D138 — 2026-12-10 — The bounty wears a wanted poster and the board wears
+the town's star: roadmap F3's art half. The wanted poster — the single most
+western image in this game — is generated (`assets/overlays/wanted-poster.png`,
+committed, never regenerated), sliced content-aware by asset-gen into the
+`poster_bounty` tile, and nailed into the bounty's card on the running board;
+the sheriff's star (`assets/overlays/sheriff-badge.png`) is sliced into the
+`badge_sheriff` tile and worn beside the board's own title. Both ride D137's
+hero-overlay pipeline exactly: the base atlas stays byte-reproducible from
+`materials.rs` (116 painted tiles, unchanged), the overlays are reviewable
+committed art, `icons.rs` slices them, and the rule checks run on the
+composite (231 checks, 0 failures, up from 221 with the two new tiles).
+
+**The poster is letterboxed, not squared — and the picture is why.** The seal's
+operation (D137) crops a cell to its content, pads 12%, squares about the
+centre, and box-averages to 32×32. That works for a wax seal, which is round,
+and for the badge, which is a star. The wanted poster is a portrait document on
+a plank wall: squaring it either cropped the WANTED line off the top or dragged
+in the whole wall — the first contact sheet did both, and the picture caught it
+(the reviewer read "a cow/bull skull", not an outlaw, and called the edges "soft
+or faded"). So the poster gets its own slice, `poster_tile()`: the poster's
+content box is measured against the wall's own border-ring tone, padded a hair
+(3% — the torn edges are the poster), fit to the tile's **height** and centred,
+and the wall's measured brown letterboxes the sides. A portrait document squared
+is a document with its headline cropped; a portrait document letterboxed is the
+document. The re-sliced tile reads cleanly: WANTED across the top, the outlaw's
+face centred, the reward line below, nothing cropped.
+
+**The 32px tile is a ceiling, and this entry says so rather than hiding it.**
+The poster is a detailed charcoal source downscaled to 32×32; at in-game size it
+reads as a sepia wanted-poster **thumbnail** — the WANTED heading as a title
+block, the face as a hat-and-beard silhouette, the reward as a dark word-block.
+The card's own text (the server's title, body and reward) carries the detail.
+Two renderings were tried and rejected by eye: a pixelated 2× render of the
+noisy charcoal tile read as "broken, not intentionally stylised", and a smooth
+larger render softened the noise but stayed a thumbnail. The atlas tile is the
+contract's resolution (every tile is 32×32; the mesher, the gutter logic and
+every check assume it), so the poster ships at the resolution the atlas gives it.
+A higher-resolution poster is a 2×2-stitch change to the atlas packer, the
+client's icon contract and the page — not worth bending the country's texture
+contract for one card, and named here so the next agent does not re-litigate it
+by accident.
+
+**The wiring is manifest-driven, the seal's contract extended.** `board_view()`
+attaches each posting a `poster` tile when its kind names a poster material
+(`poster_<kind>` — today only `poster_bounty`, so only the bounty wears a
+picture, and a kind with no poster material wears none), and attaches the board's
+`badge` from `badge_sheriff`: the town's official notice wears the town's star.
+Every tile is resolved through the atlas manifest the server shipped, exactly
+like a block item's icon through the block table (D18); the client decides no
+word of the posting and draws no picture the server's country did not name. The
+page (`assets/web/index.html`) crops `/atlas.png` with those numbers — the
+poster at 56px in the card body (the bounty card grows to hold it; the list
+scrolls, UI-DESIGN § 2), the badge at 20px beside the board's title. The numbers
+are the page's own and named as such, as D137's seal size was: `ui_spec()`
+carries no poster or badge, and the spec module is the features track's column.
+
+**What was rejected.** A painted tile for the poster in `materials.rs`: the
+poster is iconography and the roadmap names it the hero overlay — the generated
+image is the deliverable, and a procedural painter would be a second, cruder art
+system beside the overlay path (D136/D137's rule). Squaring the poster with the
+seal's crop: it cropped the headline or dragged in the wall (above). A pixelated
+render: the charcoal source's noise read as broken. Serving the poster overlay as
+a second high-res image straight to the client: the runbook § 3 forbids a
+generated image reaching the client except through the atlas, and D137 rejected a
+second copy for the same reason. A client-side kind→tile table: the manifest the
+server ships is the single source (D137's rule). The jail door and the alarm bell
+on F3's art list: they are world objects that need F3's server state (a jail the
+server owns, a bell that rings when the law acts), so like D137's objective icons
+they wait — the poster and the badge are what can exist before F3's code.
+
+**The proof is the picture.** `tools/proofs/d138-wanted-poster.py` starts a
+daylight server (`--hour 11 --day-length 86400`) on its own port, dismisses the
+title through Play, opens the board, and asserts: exactly one card wears a
+poster — the bounty's — and its background position is the manifest's
+`poster_bounty` tile at the rendered scale (sub-pixel tolerance); every non-bounty
+card wears no poster; the board wears a `.pbadge` cropped from `badge_sheriff`;
+the edit log is the same before and after; the console stayed clean. It prints
+**D138 PROOF PASSED: the bounty wears the manifest's wanted poster, the board the
+town's star**. The pictures: `docs/proofs/d138-wanted-poster-board.png` / `-board-
+lower.png` and the stacked pair `d138-wanted-poster-before-after.png` against
+D137's pre-poster board. The standing board proof (`tools/proofs/board.py`) was
+re-shot on the current tree — **OK, failures []** — and the town render is
+unchanged (the new tiles sit at the atlas's end; no existing tile moved, and the
+re-shot world frame differs from the committed one by a mean 0.27/channel —
+render noise, not a change).
+
+**The number.** D138: `origin/main`'s log ends at D137 (merged), and no open
+branch claims D138 or above (the features worktree's `feat/phase-1c-wire` latest
+is D134, spoken for and unmerged).
+
 **D137 — 2026-12-10 — The board's cards wear the town's seal: roadmap F2's
 art half. Six wax seals — one per posting kind (`seal_job`, `seal_bounty`,
 `seal_lost_herd`, `seal_price`, `seal_notice`, `seal_rumour`) — and three
