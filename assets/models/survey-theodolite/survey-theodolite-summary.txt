@@ -1,0 +1,6 @@
+[survey-theodolite] height 1.460 m, 464 tris, 17 parts, rigged: True
+  wrote /tmp/survey-out/survey-theodolite.png
+  [rig] 'scope' travels 0.174 m, whole model 0.180 m
+  the rig moves the mesh
+  wrote /tmp/survey-out/survey-theodolite-rigged.glb (skinned, with the armature)
+  remeshed to blocks      12256 verts, 6128 tris, voxel 0.02 m

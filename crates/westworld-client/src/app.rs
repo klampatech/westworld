@@ -23,7 +23,7 @@ use westworld_sim::{PlayerInput, TICK};
 use crate::audio::Audio;
 use crate::game::{
     AnimalEntity, DogEntity, DoorEntity, Game, HorseEntity, NpcEntity, RemotePlayer, StakeEntity,
-    WorldClock,
+    StationEntity, WorldClock,
 };
 use crate::input::{attach, Input};
 use crate::net::{fetch_bytes, fetch_text, get_json, post_json};
@@ -421,6 +421,22 @@ async fn boot(canvas: HtmlCanvasElement, _canvas_id: &str) -> Result<(), JsValue
     // the same way the cast's are — a server without it leaves the plat
     // unstaked — and a client that cannot parse it says so instead of drawing
     // nothing.
+    // The rigged GLB surveyor's theodolite (D146, roadmap F9): the instrument
+    // on its tripod the 3D pipeline built, drawn at the station the server
+    // published. Optional the same way the cast's are.
+    let gltf_station =
+        match fetch_bytes("/models/survey-theodolite/survey-theodolite-rigged.glb").await {
+            Ok(bytes) => match crate::gltf::GltfModel::parse(&bytes) {
+                Ok(model) => Some(model),
+                Err(why) => {
+                    return Err(JsValue::from_str(&format!(
+                        "the surveyor's theodolite is not a GLB this client reads: {why}"
+                    )))
+                }
+            },
+            Err(_) => None,
+        };
+
     let gltf_stake = match fetch_bytes("/models/claim-stake/claim-stake-rigged.glb").await {
         Ok(bytes) => match crate::gltf::GltfModel::parse(&bytes) {
             Ok(model) => Some(model),
@@ -528,6 +544,9 @@ async fn boot(canvas: HtmlCanvasElement, _canvas_id: &str) -> Result<(), JsValue
     }
     if let Some(glb) = gltf_stake {
         game.set_gltf_stake(glb);
+    }
+    if let Some(glb) = gltf_station {
+        game.set_gltf_station(glb);
     }
     game.client = client.clone();
     game.teleport(spawn);
@@ -1288,6 +1307,22 @@ fn frame(app: &Rc<RefCell<App>>, now: f64) {
                     })
                 })
                 .collect();
+            // The surveyor's station (D146, roadmap F9): a static body the
+            // server set up beside the stakes. No town, no surveyor.
+            let station_list = answer
+                .get("stations")
+                .and_then(|s| s.as_array())
+                .cloned()
+                .unwrap_or_default();
+            let stations: Vec<StationEntity> = station_list
+                .iter()
+                .filter_map(|s| {
+                    Some(StationEntity {
+                        position: vec3(s.get("position"))?,
+                        yaw: s.get("yaw").and_then(|y| y.as_f64()).unwrap_or(0.0) as f32,
+                    })
+                })
+                .collect();
             let door_list = answer
                 .get("doors")
                 .and_then(|d| d.as_array())
@@ -1314,6 +1349,7 @@ fn frame(app: &Rc<RefCell<App>>, now: f64) {
             app.game.set_animals(animals);
             app.game.set_dogs(dogs);
             app.game.set_stakes(stakes);
+            app.game.set_stations(stations);
             app.game.set_doors(doors);
         });
     }
