@@ -171,6 +171,16 @@ pub fn block_table() -> Vec<BlockDef> {
         block!(40, "backbar_5", "backbar_5", true, true, Sound::Wood),
         block!(41, "backbar_6", "backbar_6", true, true, Sound::Wood),
         block!(42, "backbar_7", "backbar_7", true, true, Sound::Wood),
+        // The herd's brands (D143, roadmap F7): four ranch brands, sliced
+        // from the committed generations and composited over the horse coat's
+        // own tile. Their home is the decal the client composites onto the
+        // herd ox's flank at the server's published brand; the blocks are how
+        // a ranch would wear them in the world, the same grammar the standing
+        // badges (D141) and the back bar (D142) landed with.
+        block!(43, "brand_ring", "brand_ring", true, true, Sound::Wood),
+        block!(44, "brand_bar", "brand_bar", true, true, Sound::Wood),
+        block!(45, "brand_star", "brand_star", true, true, Sound::Wood),
+        block!(46, "brand_cross", "brand_cross", true, true, Sound::Wood),
     ]
 }
 

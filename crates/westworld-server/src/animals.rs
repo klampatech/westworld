@@ -24,6 +24,13 @@ use crate::session::{InputMessage, Session};
 
 /// How many animals the herd holds.
 pub const HERD: usize = 8;
+/// How many brands the herd is branded with (D143, roadmap F7). The count
+/// is the atlas's own: four brand tiles (`brand_ring`, `brand_bar`,
+/// `brand_star`, `brand_cross`, blocks 43–46), four decal GLBs, and the
+/// test below holds the two ends together — a brand the client has no tile
+/// for would draw nothing, and a tile no animal wears would be art for the
+/// museum.
+pub const BRAND_COUNT: u32 = 4;
 /// How far the herd ranges from the country's spawn point, in blocks.
 pub const RANGE: i32 = 24;
 /// How fast an animal wanders, as a fraction of a person's walk.
@@ -46,6 +53,14 @@ pub struct PublishedAnimal {
     /// distance over stride (D47) and a paused animal is not marching on the
     /// spot.
     pub distance: f32,
+    /// Which brand this animal carries (D143, roadmap F7): an index into the
+    /// herd's four brands. The server owns it — the client draws the brand it
+    /// is told and never invents one — and it is drawn from the world's own
+    /// seed at spawn, so the herd is the same herd, branded the same,
+    /// wherever the server runs. F7's server half (buying, selling, re-
+    /// branding) will one day replace the seeded draw with a persisted
+    /// registry; the field and the drawing are the half that exists now.
+    pub brand: u32,
 }
 
 struct Animal {
@@ -54,6 +69,10 @@ struct Animal {
     /// ground under it (D49's pattern): an animal with no chunks falls
     /// through the world.
     session: Session,
+    /// The animal's brand (D143): drawn from the world's seed at spawn and
+    /// published with the body, the way F7's server half will one day
+    /// persist it.
+    brand: u32,
     yaw: f32,
     /// Ticks left in the current phase of the wander.
     phase: usize,
@@ -70,7 +89,9 @@ impl Herd {
     /// Place the herd around the country's spawn point. The positions come
     /// from the world's own seed, so the herd is the same herd on every
     /// server of the same country — and a proof can say where an animal
-    /// stands without being told twice.
+    /// stands without being told twice. Every animal wears a brand drawn
+    /// from its own world-seed stream (D143): the same draw on every server
+    /// of the same country, and branding the herd does not move it.
     pub fn spawn(world: &mut World, enabled: bool) -> Self {
         let mut herd = Self {
             animals: Vec::new(),
@@ -81,6 +102,16 @@ impl Herd {
         let spawn = world.spawn();
         let spawn: [f32; 3] = [spawn[0] as f32, spawn[1] as f32, spawn[2] as f32];
         let mut rng = SplitMix64::new(DEFAULT_SEED ^ 0x4E0B);
+        // The brands are drawn from their **own** stream (D143), not the
+        // herd's: the herd's positions are established world state — the
+        // hunt proof walks to them, and D130's herd is where the proofs say
+        // it is — and a brand must not move the herd. Appending a draw to
+        // the herd's stream kept animal 0's placement byte-identical and
+        // shifted every animal after it (measured: CI's hunt proof failed on
+        // exactly that, the herd landing where no proof could reach it). A
+        // separate stream brands the herd without touching a single step of
+        // where it stands.
+        let mut brands = SplitMix64::new(DEFAULT_SEED ^ 0x4E0B ^ 0x0D143);
         for id in 0..HERD as u32 {
             // A point in the ring around the spawn: the radius is drawn from
             // the seed, the angle too, and the ground under it is the
@@ -102,6 +133,11 @@ impl Herd {
                 session,
                 yaw: (rng.next_f64() * (std::f32::consts::TAU as f64)) as f32,
                 phase: (rng.next_f64() * WALK_TICKS as f64) as usize,
+                // The brand, drawn from the world's own seed: the same brand
+                // on every server of the same country, the same rule the
+                // herd's own positions are placed by — from its own stream,
+                // so branding the herd does not move it (see above).
+                brand: (brands.next_f64() * BRAND_COUNT as f64) as u32,
                 walking: true,
                 distance: 0.0,
                 last: position,
@@ -130,6 +166,7 @@ impl Herd {
                     yaw: a.yaw,
                     velocity: state.velocity,
                     distance: a.distance,
+                    brand: a.brand,
                 }
             })
             .collect()
@@ -320,5 +357,43 @@ mod tests {
         );
         // And an id the herd does not have is refused, not invented.
         assert_eq!(h.kill(&mut World::new(DEFAULT_SEED), 9999), None);
+    }
+
+    #[test]
+    fn every_animal_wears_a_brand_the_atlas_has() {
+        // D143: the brand count is the atlas's own — four tiles, four decal
+        // GLBs, four blocks. A brand the client has no tile for would draw
+        // nothing, so the herd's brands and the block table are held together
+        // here, at the one place both ends meet.
+        let branded = westworld_core::blocks()
+            .iter()
+            .filter(|b| b.name.starts_with("brand_"))
+            .count();
+        assert_eq!(
+            branded as u32, BRAND_COUNT,
+            "the block table carries {branded} brand blocks, the herd brands with {BRAND_COUNT}"
+        );
+        for a in herd(true).published() {
+            assert!(
+                a.brand < BRAND_COUNT,
+                "animal {} wears brand {}, which the atlas does not have",
+                a.id,
+                a.brand
+            );
+        }
+    }
+
+    #[test]
+    fn the_brands_are_drawn_from_the_worlds_seed() {
+        // The same country brands the herd the same way wherever the server
+        // runs — the same rule the herd's positions are placed by — and the
+        // herd is not one brand worn eight ways by accident of a constant.
+        let a: Vec<u32> = herd(true).published().iter().map(|x| x.brand).collect();
+        let b: Vec<u32> = herd(true).published().iter().map(|x| x.brand).collect();
+        assert_eq!(a, b, "the same seed branded the herd two ways");
+        assert!(
+            a.iter().any(|&x| x != a[0]),
+            "the whole herd wears one brand: {a:?}"
+        );
     }
 }

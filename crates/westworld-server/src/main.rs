@@ -44,6 +44,9 @@
 //! GET  /models/townsman/townsman-rigged.glb   the rigged townsman (D128)
 //! GET  /models/animal/animal-rigged.glb       the rigged herd ox (D130)
 //! GET  /models/revolver/revolver-rigged.glb   the single-action revolver (D140)
+//! GET  /models/branding-iron/branding-iron-rigged.glb   the ranch hand's iron (D143)
+//! GET  /models/cattleman-hat/cattleman-hat-rigged.glb   the cattleman's hat (D143)
+//! GET  /models/brand-<symbol>/brand-<symbol>-rigged.glb   the herd's four brands (D143)
 //! GET  /models/player.json    the generated standing player model
 //! GET  /models/animal.json    the generated animal model
 //! GET  /sounds.json           the sound manifest
@@ -585,6 +588,30 @@ async fn main() {
         .route(
             "/models/saloon-door/saloon-door-rigged.glb",
             get(model_saloon_door_glb),
+        )
+        .route(
+            "/models/branding-iron/branding-iron-rigged.glb",
+            get(model_branding_iron_glb),
+        )
+        .route(
+            "/models/cattleman-hat/cattleman-hat-rigged.glb",
+            get(model_cattleman_hat_glb),
+        )
+        .route(
+            "/models/brand-ring/brand-ring-rigged.glb",
+            get(model_brand_ring_glb),
+        )
+        .route(
+            "/models/brand-bar/brand-bar-rigged.glb",
+            get(model_brand_bar_glb),
+        )
+        .route(
+            "/models/brand-star/brand-star-rigged.glb",
+            get(model_brand_star_glb),
+        )
+        .route(
+            "/models/brand-cross/brand-cross-rigged.glb",
+            get(model_brand_cross_glb),
         )
         .route("/sounds.json", get(sounds_json))
         .route("/sounds/{name}", get(sound_file))
@@ -1209,6 +1236,7 @@ async fn entities(State(state): State<Arc<AppState>>) -> Response {
                 "yaw": a.yaw,
                 "velocity": a.velocity,
                 "distance": a.distance,
+                "brand": a.brand,
             })
         })
         .collect();
@@ -1501,6 +1529,7 @@ async fn animals(State(state): State<Arc<AppState>>) -> Response {
                 "yaw": a.yaw,
                 "velocity": a.velocity,
                 "distance": a.distance,
+                "brand": a.brand,
             })
         })
         .collect();
@@ -1669,6 +1698,62 @@ async fn model_revolver_glb(State(state): State<Arc<AppState>>) -> Response {
 async fn model_saloon_door_glb(State(state): State<Arc<AppState>>) -> Response {
     file(
         &state.models.join("saloon-door/saloon-door-rigged.glb"),
+        "model/gltf-binary",
+    )
+    .await
+}
+
+/// The branding iron (D143, roadmap F7): the ranch hand's iron, served the
+/// way every GLB is served. A server without the file 404s and the client
+/// draws its figures without one.
+async fn model_branding_iron_glb(State(state): State<Arc<AppState>>) -> Response {
+    file(
+        &state.models.join("branding-iron/branding-iron-rigged.glb"),
+        "model/gltf-binary",
+    )
+    .await
+}
+
+/// The cattleman's hat (D143, roadmap F7): the town's working man's hat,
+/// composited onto the townsman's head. Optional the same way the cast's are.
+async fn model_cattleman_hat_glb(State(state): State<Arc<AppState>>) -> Response {
+    file(
+        &state.models.join("cattleman-hat/cattleman-hat-rigged.glb"),
+        "model/gltf-binary",
+    )
+    .await
+}
+
+/// The herd's four brand decals (D143, roadmap F7): one per brand, composited
+/// onto the ox's flanks at the server's published brand. Optional the same
+/// way the cast's are — a server without them leaves its herd unbranded.
+async fn model_brand_ring_glb(State(state): State<Arc<AppState>>) -> Response {
+    file(
+        &state.models.join("brand-ring/brand-ring-rigged.glb"),
+        "model/gltf-binary",
+    )
+    .await
+}
+
+async fn model_brand_bar_glb(State(state): State<Arc<AppState>>) -> Response {
+    file(
+        &state.models.join("brand-bar/brand-bar-rigged.glb"),
+        "model/gltf-binary",
+    )
+    .await
+}
+
+async fn model_brand_star_glb(State(state): State<Arc<AppState>>) -> Response {
+    file(
+        &state.models.join("brand-star/brand-star-rigged.glb"),
+        "model/gltf-binary",
+    )
+    .await
+}
+
+async fn model_brand_cross_glb(State(state): State<Arc<AppState>>) -> Response {
+    file(
+        &state.models.join("brand-cross/brand-cross-rigged.glb"),
         "model/gltf-binary",
     )
     .await

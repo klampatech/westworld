@@ -1,0 +1,107 @@
+{
+  "name": "brand-bar",
+  "_comment": "The The Bar brand (D143, roadmap F7): one of the herd's four brands, built through the general pipeline as a pair of flank slabs \u2014 the decal the client composites onto the herd ox at the server's published brand. The slab is not a patch stuck on the coat: its tile is the brand composited over the horse coat's own pixels by asset-gen, so the slab reads as the coat with a brand burned into it. Two slabs, one per flank, because a brand is read from either side of the herd and the server publishes one brand per animal.",
+  "materials": {
+    "brand_bar": [
+      0.478,
+      0.29,
+      0.18
+    ]
+  },
+  "_materials_comment": "One atlas tile \u2014 the brand itself, composited over the horse coat's own tile by asset-gen (brands.rs, D143) \u2014 at the atlas palette's own hex for the coat (#7a4a2e). The material's name IS the tile's name, so the client's atlas_material() passes it through unchanged and the decal lands on the brand tile the herd wears. The base atlas stays byte-reproducible; the overlay is the reviewable art.",
+  "bones": [
+    {
+      "name": "root",
+      "head": [
+        0,
+        0,
+        0
+      ],
+      "tail": [
+        0,
+        0,
+        0.3
+      ]
+    }
+  ],
+  "_bones_comment": "One bone up from the origin. Every part pins to it. The client's SWING table does not know this name, so the gait never touches it; the decal is composited at the animal's published position and yaw, and a rig that does not move the mesh fails the build.",
+  "parts": [
+    {
+      "name": "flank_p",
+      "prim": "cube",
+      "size": [
+        0.014,
+        0.17,
+        0.17
+      ],
+      "loc": [
+        0.221,
+        -0.18,
+        0.78
+      ],
+      "uv": "full",
+      "mat": "brand_bar",
+      "bone": "root"
+    },
+    {
+      "name": "flank_n",
+      "prim": "cube",
+      "size": [
+        0.014,
+        0.17,
+        0.17
+      ],
+      "loc": [
+        -0.221,
+        -0.18,
+        0.78
+      ],
+      "uv": "full",
+      "mat": "brand_bar",
+      "bone": "root"
+    }
+  ],
+  "_parts_comment": "Two slabs, one per flank, at the ox's own hip: 17 cm square, 1.4 cm thick, sunk into the barrel's curve so no edge floats and standing a hand's breadth proud where the coat falls away. Every face wears the whole tile (the spec's uv: full \u2014 build.py's geometric remap, D143), so the outward face reads the brand whole from either side of the herd. The slabs sit at the barrel's widest, behind the shoulder hump and clear of the rump's swell, where a rib brand is read.",
+  "pose_test": {
+    "bones": [
+      {
+        "bone": "root",
+        "axis": [
+          0,
+          0,
+          1
+        ],
+        "degrees": 40
+      }
+    ],
+    "measure": "flank_p"
+  },
+  "_pose_test_comment": "Swing the origin about the world's vertical: the flank slabs are 0.28 m from the pivot and must travel past 2 cm \u2014 a rig that does not move the mesh fails the build.",
+  "render": {
+    "cam_loc": [
+      0.9,
+      -0.65,
+      1.15
+    ],
+    "cam_target": [
+      0,
+      -0.18,
+      0.78
+    ],
+    "lens": 45
+  },
+  "render_alt": {
+    "cam_loc": [
+      -0.9,
+      -0.65,
+      1.15
+    ],
+    "cam_target": [
+      0,
+      -0.18,
+      0.78
+    ],
+    "lens": 45
+  },
+  "voxel": 0.02
+}

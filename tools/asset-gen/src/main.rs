@@ -11,6 +11,7 @@
 
 mod atlas;
 mod backbar;
+mod brands;
 mod check;
 mod icons;
 mod materials;

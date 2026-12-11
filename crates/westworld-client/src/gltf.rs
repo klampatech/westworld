@@ -31,7 +31,7 @@ use crate::world::ChunkStore;
 /// A 4x4 matrix, **column-major** as glTF stores it: `m[col][row]`.
 pub type Mat4 = [[f32; 4]; 4];
 
-fn mat_identity() -> Mat4 {
+pub(crate) fn mat_identity() -> Mat4 {
     [
         [1.0, 0.0, 0.0, 0.0],
         [0.0, 1.0, 0.0, 0.0],
@@ -40,8 +40,9 @@ fn mat_identity() -> Mat4 {
     ]
 }
 
-/// `a * b` in glTF's convention: `b` is applied first.
-fn mat_mul(a: &Mat4, b: &Mat4) -> Mat4 {
+/// `a * b` in glTF's convention: `b` is applied first. `pub(crate)` for the
+/// composites in `game.rs` that place a prop through a bone frame (D143).
+pub(crate) fn mat_mul(a: &Mat4, b: &Mat4) -> Mat4 {
     let mut out = mat_identity();
     for col in 0..4 {
         for row in 0..4 {
@@ -69,6 +70,12 @@ fn mat_dir(m: &Mat4, d: [f32; 3]) -> [f32; 3] {
         m[0][1] * d[0] + m[1][1] * d[1] + m[2][1] * d[2],
         m[0][2] * d[0] + m[1][2] * d[1] + m[2][2] * d[2],
     ]
+}
+
+/// A pure translation (D143): the grip offset a prop is attached by, so an
+/// attach frame composes with it as `frame * translation(grip)`.
+pub(crate) fn translation(t: [f32; 3]) -> Mat4 {
+    from_parts([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], t)
 }
 
 /// A quaternion (x, y, z, w) as a 3x3 rotation, row-major.
@@ -107,7 +114,7 @@ fn rotation_axis(axis: [f32; 3], angle: f32) -> [[f32; 3]; 3] {
 
 /// Embed a row-major 3x3 (with a translation column) into a column-major
 /// Mat4.
-fn from_parts(r: [[f32; 3]; 3], t: [f32; 3]) -> Mat4 {
+pub(crate) fn from_parts(r: [[f32; 3]; 3], t: [f32; 3]) -> Mat4 {
     [
         [r[0][0], r[1][0], r[2][0], 0.0],
         [r[0][1], r[1][1], r[2][1], 0.0],
@@ -274,6 +281,10 @@ pub struct GltfModel {
     node_local: Vec<Mat4>,
     /// The bone index of a node that is a bone, else `None`.
     bone_of: Vec<Option<usize>>,
+    /// The node's name, by node index (D143): the attach frames find a bone
+    /// by the name the pipeline gave it, the way the client's swing table
+    /// finds a limb by name.
+    node_names: Vec<Option<String>>,
 }
 
 /// The walk, in radians: how far each limb swings at full stride, and when.
@@ -518,6 +529,8 @@ impl GltfModel {
             }
         }
 
+        let node_names: Vec<Option<String>> = doc.nodes.iter().map(|n| n.name.clone()).collect();
+
         Ok(Self {
             bones,
             joint_nodes,
@@ -527,7 +540,29 @@ impl GltfModel {
             children,
             node_local,
             bone_of,
+            node_names,
         })
+    }
+
+    /// The skin-joint index of the named bone node (D143). `None` when the
+    /// model does not carry the bone — a prop is attached to a bone that
+    /// exists, or not attached at all.
+    pub fn joint_of(&self, name: &str) -> Option<usize> {
+        self.joint_nodes
+            .iter()
+            .position(|n| self.node_names.get(*n as usize).and_then(|o| o.as_deref()) == Some(name))
+    }
+
+    /// The posed joint matrix of a named bone (D143): the frame a vertex
+    /// pinned to that bone is skinned by, gait and stride included. A prop
+    /// rigidly attached to the bone is drawn by `mesh_at` with this frame
+    /// times its own grip offset — the branding iron rides the townsman's
+    /// hand through it — and at rest the frame is the identity's own, the
+    /// glTF bind pose cancelling out, so the prop hangs where the spec built
+    /// it to hang.
+    pub fn attach_frame(&self, bone: &str, gait: f32, stride: f32) -> Option<Mat4> {
+        let j = self.joint_of(bone)?;
+        Some(self.posed_bones(gait, stride)[j])
     }
 
     /// The bone world matrices for one pose: the rest hierarchy, with the
@@ -580,18 +615,48 @@ impl GltfModel {
     /// Build one frame's geometry: the skinned, posed model placed by the
     /// `Pose`, lit by the same sun the terrain is lit by (D124).
     pub fn mesh(&self, pose: &Pose, atlas: &AtlasManifest, store: &ChunkStore, sun: &Sun) -> Mesh {
+        // The placement as a matrix: the model's root at the pose's position,
+        // turned by the pose's yaw about the vertical. `mesh_at` takes the
+        // same transform whole, so a cast figure and a prop riding its hand
+        // are placed by one rule and the two can never drift (D143).
+        let (s, c) = (pose.yaw.sin(), pose.yaw.cos());
+        let place = from_parts([[c, 0.0, s], [0.0, 1.0, 0.0], [-s, 0.0, c]], pose.position);
+        self.mesh_at(&place, pose.gait, pose.stride, atlas, store, sun)
+    }
+
+    /// One frame's geometry, placed by a whole 4×4 (D143): the skinned model
+    /// turned, moved and lit exactly as `mesh` places it by a `Pose`, except
+    /// that the placement carries any rotation a bone's attach frame brings
+    /// with it. The branding iron and the herd's brand decals ride through
+    /// this; everything the gait swings still rides through `mesh`.
+    pub fn mesh_at(
+        &self,
+        place: &Mat4,
+        gait: f32,
+        stride: f32,
+        atlas: &AtlasManifest,
+        store: &ChunkStore,
+        sun: &Sun,
+    ) -> Mesh {
         let mut mesh = Mesh::default();
-        let joint_matrices = self.posed_bones(pose.gait, pose.stride);
+        let joint_matrices = self.posed_bones(gait, stride);
         // The joint order the primitives index by: joint j is the j-th entry
         // of the skin, and `posed_bones` returns one matrix per bone node in
         // node order — the same order the skin lists them, because
         // `node_bones` was built in skin order.
-        let cell = [
-            pose.position[0].floor() as i32,
-            pose.position[1].floor() as i32,
-            pose.position[2].floor() as i32,
-        ];
-        let yaw = (pose.yaw.sin(), pose.yaw.cos());
+        //
+        // A prop composited through an attach frame passes a zeroed gait: it
+        // has already been posed by the frame it rides, and a second swing on
+        // the prop's own bones would double the motion. The cast's figures
+        // swing through `mesh`, which passes the pose's own gait.
+        let cell = {
+            let o = mat_point(place, [0.0; 3]);
+            [
+                o[0].floor() as i32,
+                o[1].floor() as i32,
+                o[2].floor() as i32,
+            ]
+        };
         for prim in &self.primitives {
             let Some(tile) = atlas.tile_at(&prim.material, cell[0], cell[1], cell[2]) else {
                 continue;
@@ -618,17 +683,10 @@ impl GltfModel {
                     sn[1] += w * tn[1];
                     sn[2] += w * tn[2];
                 }
-                // Place: the model's root, turned by the yaw.
-                let world_p = [
-                    pose.position[0] + yaw.1 * sp[0] + yaw.0 * sp[2],
-                    pose.position[1] + sp[1],
-                    pose.position[2] - yaw.0 * sp[0] + yaw.1 * sp[2],
-                ];
-                let world_n = [
-                    yaw.1 * sn[0] + yaw.0 * sn[2],
-                    sn[1],
-                    -yaw.0 * sn[0] + yaw.1 * sn[2],
-                ];
+                // Place: the whole frame — position, yaw, and any rotation
+                // the attach frame brought with it (D143).
+                let world_p = mat_point(place, sp);
+                let world_n = mat_dir(place, sn);
                 let len =
                     (world_n[0] * world_n[0] + world_n[1] * world_n[1] + world_n[2] * world_n[2])
                         .sqrt();
@@ -1146,7 +1204,10 @@ mod tests {
         // D140 re-based the pin: 2208 -> 2340 with the gun belt, buckle,
         // three cartridge loops, three tips and the holster (eleven new
         // parts, all pinned to 'root').
-        assert_eq!(tris, 2340, "the townsman lost or gained tris in the export");
+        // D143 took the box hat off the spec: 2340 -> 2284, the brim and
+        // crown gone because the cattleman's hat is the pipeline's prop now,
+        // composited onto the head the way the revolver rides the hip.
+        assert_eq!(tris, 2284, "the townsman lost or gained tris in the export");
     }
 
     #[test]
