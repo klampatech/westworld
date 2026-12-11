@@ -1,0 +1,222 @@
+{
+ "name": "revolver",
+ "_comment": "The single-action revolver (D140): F4's art half, built through the general pipeline before F4's server code exists, the way the cast was. Built in HOLSTERED orientation, because that is how the game draws it: the client composites this GLB onto the townsman's (and the rider's) hip at the same yaw he stands at, and the client's pose carries yaw only — no pitch — so the orientation the gun hangs in has to be baked into the model. Blender space: origin at the TOP of the grip (the hand's place), the barrel points DOWN (-z), the grip points up (+z) and leans 16 degrees FORWARD (+y), the drum's axis is vertical, and +y is the same 'forward' the townsman faces, so the barrel offsets toward his front when it hangs at his side. The silhouette is the read: a vertical stack of stepped widths — thin flared grip, narrower frame, the wide fluted drum stepping out past both, then the thin barrel running down and forward of it — because the first render read as 'a tilted post with a thing sticking sideways' until the drum was made to step out and the grip was given a butt. The rig is minimal and real: root along the gun's axis, and a 'cylinder' bone down the drum's own axis — the pose test spins the drum, which is exactly the motion F4's firing animation will need, and a rig that does not move the mesh fails the build.",
+ "materials": {
+  "dark_stone": [0.353, 0.29, 0.267],
+  "horse_dark": [0.169, 0.114, 0.086],
+  "leather": [0.353, 0.231, 0.149]
+ },
+ "_materials_comment": "The three atlas tiles the revolver is drawn with, at the atlas palette's own hexes (materials.rs: dark_stone #5a4a44 for the barrel, drum and frame — the grey that reads as gunmetal against the townsman's dark cloth; horse_dark #2b1d16 for the hammer, trigger, flutes, sights and muzzle — near-black iron; leather #5a3b26 for the grip). They pass through the client's atlas_material() unchanged, so the GLB revolver lands on atlas tiles that already exist and the base atlas is untouched.",
+ "bones": [
+  {
+   "name": "root",
+   "head": [0, 0, -0.2],
+   "tail": [0, 0, 0.1]
+  },
+  {
+   "name": "cylinder",
+   "head": [0, 0, -0.017],
+   "tail": [0, 0, -0.071],
+   "parent": "root"
+  }
+ ],
+ "_bones_comment": "Two bones. 'root' runs up the gun's own axis from the muzzle end to the grip top; every part except the drum pins to it and rides rigid. 'cylinder' runs down the drum's axis (the drum's own spin axis, vertical in the holster) — the client's SWING table does not know this name, so the gait never touches it; it exists so the drum can be spun, and the pose test proves it moves the mesh.",
+ "parts": [
+  {
+   "name": "grip",
+   "prim": "cone",
+   "r1": 0.014,
+   "r2": 0.024,
+   "depth": 0.075,
+   "loc": [0, 0.01, 0.048],
+   "rot": [-16, 0, 0],
+   "segments": 10,
+   "mat": "leather",
+   "smooth": false,
+   "bone": "root"
+  },
+  {
+   "name": "grip_butt",
+   "prim": "sphere",
+   "scale": [0.022, 0.017, 0.013],
+   "loc": [0, 0.02, 0.085],
+   "segments": 10,
+   "rings": 6,
+   "mat": "leather",
+   "bone": "root"
+  },
+  {
+   "name": "frame",
+   "prim": "cube",
+   "size": [0.03, 0.054, 0.03],
+   "loc": [0, 0.003, -0.002],
+   "mat": "dark_stone",
+   "bone": "root"
+  },
+  {
+   "name": "hammer",
+   "prim": "cube",
+   "size": [0.012, 0.016, 0.028],
+   "loc": [0, -0.026, 0.018],
+   "rot": [22, 0, 0],
+   "mat": "horse_dark",
+   "bone": "root"
+  },
+  {
+   "name": "drum",
+   "prim": "cone",
+   "r1": 0.033,
+   "r2": 0.033,
+   "depth": 0.052,
+   "loc": [0, 0, -0.045],
+   "segments": 12,
+   "mat": "dark_stone",
+   "smooth": false,
+   "bone": "cylinder"
+  },
+  {
+   "name": "flute.1",
+   "prim": "cube",
+   "size": [0.01, 0.01, 0.042],
+   "loc": [0.028, 0, -0.045],
+   "rot": [0, 0, 0],
+   "mat": "horse_dark",
+   "bone": "cylinder"
+  },
+  {
+   "name": "flute.2",
+   "prim": "cube",
+   "size": [0.01, 0.01, 0.042],
+   "loc": [0.014, 0.0242, -0.045],
+   "rot": [0, 0, 60],
+   "mat": "horse_dark",
+   "bone": "cylinder"
+  },
+  {
+   "name": "flute.3",
+   "prim": "cube",
+   "size": [0.01, 0.01, 0.042],
+   "loc": [-0.014, 0.0242, -0.045],
+   "rot": [0, 0, 120],
+   "mat": "horse_dark",
+   "bone": "cylinder"
+  },
+  {
+   "name": "flute.4",
+   "prim": "cube",
+   "size": [0.01, 0.01, 0.042],
+   "loc": [-0.028, 0, -0.045],
+   "rot": [0, 0, 180],
+   "mat": "horse_dark",
+   "bone": "cylinder"
+  },
+  {
+   "name": "flute.5",
+   "prim": "cube",
+   "size": [0.01, 0.01, 0.042],
+   "loc": [-0.014, -0.0242, -0.045],
+   "rot": [0, 0, 240],
+   "mat": "horse_dark",
+   "bone": "cylinder"
+  },
+  {
+   "name": "flute.6",
+   "prim": "cube",
+   "size": [0.01, 0.01, 0.042],
+   "loc": [0.014, -0.0242, -0.045],
+   "rot": [0, 0, 300],
+   "mat": "horse_dark",
+   "bone": "cylinder"
+  },
+  {
+   "name": "drum_pin",
+   "prim": "cone",
+   "r1": 0.005,
+   "r2": 0.005,
+   "depth": 0.062,
+   "loc": [0, 0, -0.045],
+   "segments": 8,
+   "mat": "horse_dark",
+   "bone": "cylinder"
+  },
+  {
+   "name": "barrel",
+   "prim": "cone",
+   "r1": 0.0145,
+   "r2": 0.0145,
+   "depth": 0.15,
+   "loc": [0, 0.027, -0.128],
+   "segments": 12,
+   "mat": "dark_stone",
+   "smooth": false,
+   "bone": "root"
+  },
+  {
+   "name": "muzzle",
+   "prim": "cone",
+   "r1": 0.009,
+   "r2": 0.009,
+   "depth": 0.004,
+   "loc": [0, 0.027, -0.204],
+   "segments": 10,
+   "mat": "horse_dark",
+   "bone": "root"
+  },
+  {
+   "name": "front_sight",
+   "prim": "cube",
+   "size": [0.0045, 0.006, 0.01],
+   "loc": [0, 0.044, -0.19],
+   "mat": "horse_dark",
+   "bone": "root"
+  },
+  {
+   "name": "guard",
+   "prim": "cube",
+   "size": [0.007, 0.014, 0.024],
+   "loc": [0, -0.023, -0.021],
+   "rot": [8, 0, 0],
+   "mat": "dark_stone",
+   "bone": "root"
+  },
+  {
+   "name": "trigger",
+   "prim": "cube",
+   "size": [0.005, 0.006, 0.014],
+   "loc": [0, -0.019, -0.024],
+   "rot": [12, 0, 0],
+   "mat": "horse_dark",
+   "bone": "root"
+  }
+ ],
+ "_parts_comment": "Seventeen parts, all from the pipeline's three primitives, in holstered orientation, stacked vertically with stepped widths so the silhouette reads: the grip is a leather cone flaring toward a rounded butt (r1 at the bottom is the SMALL one — the cone trap in the runbook), leaning 16 degrees forward; the frame is a block over the drum's top; the drum is the widest thing on the gun, stepping out past frame and barrel, with six near-black flutes embedded flush in its surface and a pin proud of both ends; the barrel runs down, offset forward (+y) of the drum, with a dark muzzle disc and a front sight; the hammer sits at the frame's top rear and the guard and trigger under it. The flutes and the pin ride the 'cylinder' bone with the drum.",
+ "pose_test": {
+  "bones": [
+   {
+    "bone": "cylinder",
+    "axis": [0, 0, 1],
+    "degrees": 50
+   }
+  ],
+  "measure": "drum"
+ },
+ "_pose_test_comment": "The drum spun 50 degrees about its own vertical axis: its surface vertices (r = 0.033) travel about 2.8 cm, over the pipeline's 2 cm floor — and spinning the cylinder is the motion F4's shot will want, so the rig is proven on the part the feature will actually move.",
+ "voxel": 0.02,
+ "_voxel_comment": "0.02 m, not the 0.06 default: the barrel is 2.9 cm across, and the default voxel would eat it. The blocks variant has to stay faithful to the prop.",
+ "render": {
+  "cam_loc": [0.55, 0.62, 0.06],
+  "cam_target": [0, 0.005, -0.045],
+  "lens": 40
+ },
+ "render_alt": {
+  "cam_loc": [0.84, 0.01, -0.04],
+  "cam_target": [0, 0.01, -0.045],
+  "lens": 40
+ },
+ "render_face": {
+  "cam_loc": [0.13, 0.24, -0.3],
+  "cam_target": [0, 0.02, -0.16],
+  "lens": 85
+ },
+ "_render_comment": "The render is 1280x720, so the vertical field of view is the narrow one: at lens 40 and about 0.84 m back, the frame covers about 0.42 m vertically and the 0.31 m gun fits with margin. The first pass framed it at lens 80 and 0.48 m and cropped the grip off the top edge — the lesson is in the handoff, not re-learned."
+}
