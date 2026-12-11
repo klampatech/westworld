@@ -3,6 +3,82 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+## 2026-12-10 — The town posts its ladder of standing: roadmap F5's art half
+
+→ **D141**: five struck town badges are generated, committed as overlays and
+→ sliced into atlas tiles by a new `tools/asset-gen/src/standing.rs`; five new
+→ blocks (ids 30–34) let the world wear them; and a **standing board** goes up
+→ on the west boardwalk at `STANDING_X 29.4 / STANDING_Z 32.0`, north of the
+→ notice board, wearing the five badges as whole-block plaques with worst
+→ standing south and best standing north. Atlas **133 → 138 tiles** of the
+→ 196-cell grid. `board_view()` resolves `rank_<standing>` through the same
+→ manifest a posting's kind resolves its seal through.
+
+- **ROADMAP F5 ART** — the unit is the **highest-ranked feature with no
+  `ROADMAP F<n> ART` marker** after F1 (D136), F2 (D137), F3 (D138) and F4
+  (D140), so this unit is **F5 — reputation**. The roadmap's F5 art list is
+  "reputation seals/badges in the panel, the town's notice board showing
+  standing"; both halves are here. **D141** is the number: `origin/main` ends
+  at D140 and no open remote branch claims D141 or above (checked every head
+  on `origin`).
+
+- **What was run, and what it printed.** `cargo run -p asset-gen -- build` →
+  **256 checks, 0 failures**, with `rank_outlaw`/`rank_suspect`/
+  `rank_stranger`/`rank_citizen`/`rank_friend` measured in the report.
+  `cargo test --workspace` → every suite **0 failed** (84, 188, 1, 1, 1, 1, 78,
+  106, 47, 88 across the suites), including the town's box budget
+  `plan.boxes.len() < 600` and the new `the_standing_board_wears_the_whole_ladder`.
+  `cargo clippy --workspace --all-targets -- -D warnings` → **clean, no
+  warnings**. `cargo build --release` → finished.
+  `cargo build --release -p westworld-client --target wasm32-unknown-unknown`
+  → finished (the client changed). `cargo fmt --all` → clean.
+
+- **What was looked at, and what it showed.** Four generation passes, each
+  reviewed with `minimax__understand_image` before anything was committed.
+  The first two produced five clean, correct emblems that still did not work:
+  the sheet came back *"internal detail is very dark"* and *"too much dark
+  background around each emblem"*. A rattlesnake is a curl with a head on it,
+  and at 32 pixels that is a **treble clef** — the snake had now failed three
+  times (lettering, an ampersand, then notation), so the outlaw is a **skull**.
+  The third pass asked for the device as a **bold solid black silhouette on a
+  bright polished silver field** — the second had asked for a *dark recessed
+  field* at the badge's centre, which is why every badge came back
+  low-contrast — and that fixed all ten candidates. Two still did not read (the
+  wheel as a spider, the boot as a blob), so the fourth asked for **four thick
+  spokes** and **one thick connected mass**. The final sheet reads: **skull,
+  eye, boot, wheel, horseshoe — all five distinct**.
+
+- **The board is in the world and was photographed.** `docs/proofs/
+  f5-standing-board-before.png` and `f5-standing-board-after.png` are the same
+  camera (`--spawn 34,32`, `--yaw 1.4`, `--hour 11 --day-length 86400`) shot
+  from the pre-change binary and the post-change one; the difference is the
+  board. `f5-standing-board-before-after.png` is the pair stacked, and
+  `f5-standing-ladder-tiles.png` is the five tiles at 5× beside the sheriff's
+  star for comparison. **The picture's honest verdict:** the board and its five
+  badges are clearly there and read as deliberate town signage; the individual
+  badge faces are small at street distance and are *not* identifiable from the
+  road. They read up close on the tile sheet, not in the wide shot.
+
+- **Two defects the pictures caught, now tests.** The board's first placement
+  at `STANDING_Z = 26.5` put a **telegraph pole through its middle** — the
+  poles' centres sit a half block north of `POLES`, so z 26.5 was exactly a
+  pole; it moved to z 32.0 into the clear span. And `icons::seal_tile`'s
+  border-ring crop measured the **plank's grain and the badge's cast shadow as
+  badge**, leaving the emblem small in a tile of dark wood; `standing::badge_tile`
+  confines the search to the central 76%, counts only pixels that are really
+  **bright**, and squares about the badge's own centre. A test fails the build
+  if a rank fills less than a fifth of its tile.
+
+- **NOT verified.** F5's server half does not exist — there is no reputation in
+  this tree — so **no player's standing is ever marked on the board**, and the
+  panel's `rank_<standing>` branch **has never fired in a running game**; it is
+  the same kind of seam as D137's objective icons and D138's poster. The board
+  publishes the ladder, not a rung. Nothing here was played by a human.
+
+- **The ONE next task.** F5's server half: a reputation per town and a role
+  axis, carried on the wire so `board_view()`'s `rank_<standing>` branch fires
+  and the board can mark a reader's rung.
+
 ## 2026-12-10 — The town wears a gun belt and the revolver rides the hip:
 → roadmap F4's art half
 → (D140): the single-action revolver is built through the general 3D pipeline,

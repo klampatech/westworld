@@ -1418,6 +1418,78 @@ This spec is ready to be built when:
 
 Each decision is atomic: when, what, why, and what was rejected.
 
+**D141 — 2026-12-10 — The town posts its ladder of standing: roadmap F5's art
+half.** F5's art list is "reputation seals/badges in the panel, the town's
+notice board showing standing", and both halves land here. Five struck town
+badges — one per rank — are generated, committed as whole-frame overlays under
+`assets/overlays/standing-*.png`, and sliced into atlas tiles by a new
+`tools/asset-gen/src/standing.rs` (atlas 133 → **138 tiles**, still inside the
+196-cell grid); five new blocks, ids **30–34**, let the world wear them; and a
+**standing board** goes up on the west boardwalk at `STANDING_X = 29.4`,
+`STANDING_Z = 32.0`, north of the notice board, wearing the five badges as
+whole-block plaques with **worst standing south and best standing north**, so
+the row reads as a ladder and not as five equals. The client's `board_view()`
+resolves a standing through the same manifest a posting's kind resolves its
+seal through (`rank_<standing>`, D137's seam), so the panel wears the town's
+badge the moment F5's server carries one.
+
+**A 32×32 tile cannot hold a struck badge's relief, so the device is asked for
+as a shape.** This cost four generation passes and the pictures said so at each
+one. The first two passes produced five clean, correct emblems — a coiled
+rattlesnake, an open eye, a boot, a spoked wheel, a horseshoe — and the contact
+sheet still came back *"internal detail is very dark"* and *"too much dark
+background around each emblem"*. A rattlesnake is a curl with a head on it, and
+at 32 pixels a curl with a head on it is a **treble clef**; the sheriff's star
+reads in the same sheet because it is a bold silhouette, so the third pass asked
+for the device *"as a BOLD SIMPLE SOLID BLACK SILHOUETTE"* on a **bright
+polished silver field** — the second pass had asked for a *dark recessed field*
+at the badge's centre, which is why every badge came back low-contrast. That
+fixed all ten. Two still did not read: the wheel came back as a spider because
+its six spokes were thin, and the boot merged into a blob, so the fourth pass
+asked for **four thick spokes** and **one thick connected mass**, and all five
+now read as skull, eye, boot, wheel and horseshoe — distinct from each other.
+The rule that fell out is the one D137 taught about sheets: **a generation that
+succeeds is not a generation that reads**, and at this size *readable* means a
+silhouette, never a relief.
+
+**The badge is isolated from the plank it is nailed to, and the seal's crop is
+the wrong instrument for it.** `icons::seal_tile` measures the sheet's tone from
+a four-pixel border ring and calls every pixel that departs from it by more than
+its delta *content*. On a parchment seal that is exactly right, because the
+sheet is flat. On a plank wall it is wrong: a plank carries grain, a knot and
+the badge's own cast shadow, so nearly the whole frame departs from the border
+ring's mean, the content box becomes the frame, and squaring the frame leaves
+the badge sitting small in a tile of dark wood. `standing::badge_tile` therefore
+measures the plank the same way but confines the search to the central 76%,
+counts a pixel only if it is really **bright** rather than merely different, and
+squares about **the badge's own centre** — not the frame's — keeping a margin so
+the badge is not cropped to its rim. A test holds the result: a rank that fills
+less than a fifth of its tile fails the build.
+
+**The board stands where a pole was not already standing on it.** The first
+placement put it at `STANDING_Z = 26.5`, directly in front of the telegraph pole
+at z 26.5, and the picture came back with a post through the middle of the
+board. The poles are at `POLES = [2, 14, 26, 38, …]` with their centres a half
+block north, so the board moved to z 32.0, into the clear span between the poles
+at 26.5 and 38.5. A test holds the placement: each rank is worn exactly once, on
+the board's street side, a whole block square, north of the notice board, and in
+ladder order.
+
+**What waits, and is named rather than pretended.** F5's server half is not
+built — there is no reputation in this tree — so the board publishes the **ladder**
+itself, the town saying how it counts a man, and no reader's rung is marked. The
+panel's `rank_<standing>` branch is the same kind of seam as D137's objective
+icons and D138's poster: it resolves when the server carries a standing and draws
+nothing until then. Of F5's art list the seals and the board are what can exist
+before F5's machinery; a player's own standing needs the server's number.
+
+**Rejected:** one contact sheet of five badges (D137's lesson — a wrong cell is
+a fraction of the ladder, and a ladder has no spare fraction); reusing
+`seal_tile` for the badges (it measured the plank's grain as badge); a dark
+recessed field at the badge's centre (it made every badge low-contrast against
+dark wood); and marking a reader's rung on the board, which would be a claim the
+server does not yet make.
+
 **D140 — 2026-12-10 — The town wears a gun belt and the revolver rides the
 hip: roadmap F4's art half.** The single-action revolver — F4's defining prop —
 is built through the general 3D pipeline (`tools/props/build.py`, the same

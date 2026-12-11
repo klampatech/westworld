@@ -1835,6 +1835,22 @@ pub fn board_view() -> String {
     if let Some(badge) = icon_tile(&app, "badge_sheriff") {
         view["badge"] = badge;
     }
+    // The ladder of standing (D141, roadmap F5): F5's server will carry a
+    // standing per town and a role axis, and the name it carries names a
+    // material in the atlas the same way a posting's kind names its seal —
+    // `rank_<standing>`. The manifest resolves it and the page draws it; until
+    // the server carries one this branch simply never fires, and no panel
+    // wears a badge the town's own country did not name. The town's standing
+    // board on the boardwalk wears the same five tiles as blocks (D141).
+    if let Some(standing) = view
+        .get("standing")
+        .and_then(|s| s.as_str())
+        .map(str::to_string)
+    {
+        if let Some(rank) = icon_tile(&app, &format!("rank_{standing}")) {
+            view["standing_icon"] = rank;
+        }
+    }
     if let Some(postings) = view.get_mut("postings").and_then(|p| p.as_array_mut()) {
         for posting in postings.iter_mut() {
             let kind = posting

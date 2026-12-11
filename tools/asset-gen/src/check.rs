@@ -430,12 +430,12 @@ mod tests {
             "the atlas breaks the rulebook: {:#?}",
             report.failures
         );
-        // The painted palette plus the hero overlay's six sign tiles (D136)
-        // and the posting icons' nine tiles (D137): the rules run on the
-        // composite, so the overlays are measured too.
+        // The painted palette plus the hero overlay's six sign tiles (D136),
+        // the posting icons' tiles (D137) and the ladder of standing (D141):
+        // the rules run on the composite, so the overlays are measured too.
         assert_eq!(
             report.materials.len(),
-            MATERIALS.len() + crate::sign::SLICES + crate::icons::COUNT
+            MATERIALS.len() + crate::sign::SLICES + crate::icons::COUNT + crate::standing::COUNT
         );
     }
 

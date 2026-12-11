@@ -1210,6 +1210,71 @@
           "h": 32
         }
       ]
+    },
+    {
+      "name": "rank_outlaw",
+      "allows_green": false,
+      "tiles": [
+        {
+          "index": 133,
+          "x": 254,
+          "y": 326,
+          "w": 32,
+          "h": 32
+        }
+      ]
+    },
+    {
+      "name": "rank_suspect",
+      "allows_green": false,
+      "tiles": [
+        {
+          "index": 134,
+          "x": 290,
+          "y": 326,
+          "w": 32,
+          "h": 32
+        }
+      ]
+    },
+    {
+      "name": "rank_stranger",
+      "allows_green": false,
+      "tiles": [
+        {
+          "index": 135,
+          "x": 326,
+          "y": 326,
+          "w": 32,
+          "h": 32
+        }
+      ]
+    },
+    {
+      "name": "rank_citizen",
+      "allows_green": false,
+      "tiles": [
+        {
+          "index": 136,
+          "x": 362,
+          "y": 326,
+          "w": 32,
+          "h": 32
+        }
+      ]
+    },
+    {
+      "name": "rank_friend",
+      "allows_green": false,
+      "tiles": [
+        {
+          "index": 137,
+          "x": 398,
+          "y": 326,
+          "w": 32,
+          "h": 32
+        }
+      ]
     }
   ]
 }
