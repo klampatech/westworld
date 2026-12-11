@@ -43,6 +43,10 @@ pub const HORSE_STRIDE: f32 = 2.4;
 /// number: it is a third of the horse's scale, so its stride is a third of
 /// the horse's.
 pub const ANIMAL_STRIDE: f32 = 0.8;
+/// How many blocks of ground one full stride of the drive's dog covers
+/// (D144, roadmap F8). The dog is a third again smaller than the ox and
+/// works at a trot, so its stride is its own number between the two.
+pub const DOG_STRIDE: f32 = 0.55;
 
 /// One horse, as the server published it (`GET /entities`).
 #[derive(Clone, Debug, PartialEq)]
@@ -89,6 +93,73 @@ pub struct AnimalEntity {
     pub yaw: f32,
     /// How far it has wandered, which is what its gait is made of (D47).
     pub distance: f32,
+    /// Which brand this animal wears (D143, roadmap F7): an index into the
+    /// herd's brand decals. The server owns it — the client draws the brand
+    /// it is told and never invents one — and an index past the decals the
+    /// client fetched simply wears no brand, the way a missing GLB leaves a
+    /// figure unarmed.
+    pub brand: u32,
+}
+
+/// One of the drive's cattle dogs, as the server published it (`GET
+/// /entities`' `dogs`, D144 roadmap F8).
+///
+/// A dog is a body the server owns and publishes, exactly as a horse and the
+/// herd are (D30's rule a seventh time): this client decides neither where it
+/// is nor where it is going. The server steers it at the herd's centre; the
+/// client draws the gait its distance is made of.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DogEntity {
+    pub id: u32,
+    /// The paws, as published.
+    pub position: [f32; 3],
+    pub velocity: [f32; 3],
+    pub yaw: f32,
+    /// How far it has worked, which is what its gait is made of (D47).
+    pub distance: f32,
+}
+
+/// One of the town's claim stakes, as the server published it (`GET
+/// /entities`' `stakes`, D145 roadmap F9).
+///
+/// A stake is a body the server owns and places, exactly as the herd and the
+/// dogs are (D30's rule an eighth time): this client decides neither where it
+/// stands nor which way it looks. The stake is static — the server placed it
+/// at startup on the plat's corner — so the pose carries the published
+/// position and yaw and nothing else: no gait, no stride, nothing for the
+/// client to advance.
+#[derive(Clone, Debug, PartialEq)]
+pub struct StakeEntity {
+    /// The ground under the stake, as published. The GLB's origin is the
+    /// ground, the convention the herd ox and the dog carry.
+    pub position: [f32; 3],
+    pub yaw: f32,
+}
+
+/// One leaf of one swinging door, as the server published it (`GET
+/// /entities`' `doors`).
+///
+/// D112's rule, a fifth time: the server owns the angle, the spring and the
+/// flap, and this client draws the angle it is told and predicts nothing
+/// about the door. The hinge is the leaf's pivot; the leaf's GLB is built in
+/// its closed orientation with the pin at the model origin, so the composite
+/// is the hinge's position at the published yaw — no other placement exists.
+/// The squeak tracks `vel`: a door nudged open is a quiet creak, one shoved
+/// through is a proper flap.
+pub struct DoorEntity {
+    pub id: u32,
+    /// Which leaf of the door: 0 hangs on the south jamb and reaches across
+    /// the opening; 1 hangs on the north jamb and reaches back. The second
+    /// leaf is the same GLB turned half a circle, because the leaf is
+    /// symmetric front to back.
+    pub leaf: u32,
+    /// The pin's place in the world, at floor level.
+    pub hinge: [f32; 3],
+    /// The swing, radians, signed: positive toward the room, negative toward
+    /// the street. Zero is closed.
+    pub angle: f32,
+    /// The angular velocity, radians per second — what the squeak tracks.
+    pub vel: f32,
 }
 
 /// One **other** player, as the server published it (`GET /players`).
@@ -182,6 +253,40 @@ pub struct Game {
     /// `townsman_model`; the gait is the same published one (D47), swung by
     /// the client exactly as the box channel swings it.
     pub gltf_townsman: Option<GltfModel>,
+    /// The rigged GLB revolver, fetched from the server (D140). When it is
+    /// here AND the townsman is drawn from `gltf_townsman`, the revolver is
+    /// composited onto his right hip at his own yaw: it is built in holstered
+    /// orientation with its origin at the frame, so it hangs from the holster
+    /// the townsman's spec wears. Optional the same way the cast's are — a
+    /// server without it leaves its figures unarmed, and a box townsman never
+    /// wears one, because the box channel has no holster to hang it from.
+    pub gltf_revolver: Option<GltfModel>,
+    /// The rigged GLB branding iron, fetched from the server (D143, roadmap
+    /// F7). When it is here AND the townsman is drawn from `gltf_townsman`,
+    /// the iron rides in the townsman's left hand — the hand opposite the
+    /// revolver's hip — through the posed bone frame of his forearm, so it
+    /// swings with the arm it is carried in. Optional the same way the cast's
+    /// are: a server without it leaves its figures without one, and a box
+    /// townsman never carries one, because the box channel has no hand to
+    /// attach it to.
+    pub gltf_iron: Option<GltfModel>,
+    /// The rigged GLB cattleman's hat, fetched from the server (D143, roadmap
+    /// F7). When it is here AND the townsman is drawn from `gltf_townsman`,
+    /// the hat rides his head at a static offset — the head bone is not in
+    /// the client's swing table, so the hat rides the figure untouched. The
+    /// GLB townsman's own spec grows no hat of its own: the hat is the
+    /// pipeline's prop, composited, the way the revolver is (D140), so the
+    /// same GLB can wear on a figure the feature half adds tomorrow.
+    pub gltf_hat: Option<GltfModel>,
+    /// The rigged GLB brand decals, fetched from the server (D143, roadmap
+    /// F7), one per brand, indexed by the published brand. When the herd ox
+    /// is drawn from `gltf_animal` and an animal's brand is here, the decal
+    /// is composited onto its flanks at the animal's own position and yaw.
+    /// Optional the same way the cast's are: a server without them leaves
+    /// its herd unbranded. A slot is `None` when the server had no decal for
+    /// that brand: the animal wears no brand — a gap never shifts the herd's
+    /// brands along.
+    pub gltf_brands: Vec<Option<GltfModel>>,
     /// The generated standing player, fetched from the server (D18, D24).
     /// This is what a second tab draws the first one's body with.
     pub player_model: Option<Model>,
@@ -194,12 +299,40 @@ pub struct Game {
     /// chest, the same origin the box animal is drawn at, so the swap does
     /// not move the herd.
     pub gltf_animal: Option<GltfModel>,
+    /// The rigged GLB cattle dog, fetched from the server (D144, roadmap
+    /// F8). When it is here, the drive's dogs are drawn from it; when it is
+    /// not, the drive simply has no dog to draw — the same optional the cast's
+    /// GLBs are. Its root is the ground under the chest, the same origin the
+    /// herd ox is drawn at, because the server publishes it the same way.
+    pub gltf_dog: Option<GltfModel>,
+    /// The rigged GLB saloon door leaf, fetched from the server (D142,
+    /// roadmap F6). When it is here, the server's published door leaves are
+    /// drawn from it at their published angles; when it is not, the doors
+    /// simply are not drawn, the way a missing GLB leaves a figure unarmed.
+    /// The leaf is built in its closed orientation with the pin at the model
+    /// origin, so the composite is the hinge's position at the published
+    /// yaw — the pose carries yaw only, and a door that needed pitch would
+    /// need a different channel.
+    pub gltf_door: Option<GltfModel>,
+    /// The rigged GLB claim stake, fetched from the server (D145, roadmap
+    /// F9). When it is here, the plat's stakes are drawn from it; when it is
+    /// not, the plat simply stands unstaked — the same optional the cast's
+    /// GLBs are. Its origin is the ground under the post, because the server
+    /// publishes it the same way.
+    pub gltf_stake: Option<GltfModel>,
     /// Every horse the server owns, as last published.
     pub entities: Vec<HorseEntity>,
     /// Every NPC the server owns, as last published.
     pub npcs: Vec<NpcEntity>,
     /// Every animal of the herd the server owns, as last published.
     pub animals: Vec<AnimalEntity>,
+    /// Every dog of the drive the server owns, as last published (D144).
+    pub dogs: Vec<DogEntity>,
+    /// Every claim stake the server owns, as last published (D145).
+    pub stakes: Vec<StakeEntity>,
+    /// Every leaf of every swinging door the server owns, as last published
+    /// (D112's mechanism, roadmap F6's instance).
+    pub doors: Vec<DoorEntity>,
     /// Every **other** player the server owns, as last published.
     pub players: Vec<RemotePlayer>,
     /// The time of day, as the server last published it.
@@ -230,12 +363,22 @@ impl Game {
             gltf_rider: None,
             townsman_model: None,
             gltf_townsman: None,
+            gltf_revolver: None,
+            gltf_iron: None,
+            gltf_hat: None,
+            gltf_brands: Vec::new(),
             gltf_animal: None,
+            gltf_dog: None,
+            gltf_door: None,
+            gltf_stake: None,
             player_model: None,
             animal_model: None,
             entities: Vec::new(),
             npcs: Vec::new(),
             animals: Vec::new(),
+            dogs: Vec::new(),
+            stakes: Vec::new(),
+            doors: Vec::new(),
             players: Vec::new(),
             clock: WorldClock::default(),
             client: String::new(),
@@ -262,6 +405,106 @@ impl Game {
     /// The rigged GLB townsman arrived from the server (D128).
     pub fn set_gltf_townsman(&mut self, townsman: GltfModel) {
         self.gltf_townsman = Some(townsman);
+    }
+
+    /// The rigged GLB revolver arrived from the server (D140).
+    pub fn set_gltf_revolver(&mut self, revolver: GltfModel) {
+        self.gltf_revolver = Some(revolver);
+    }
+
+    /// The rigged GLB branding iron arrived from the server (D143).
+    pub fn set_gltf_iron(&mut self, iron: GltfModel) {
+        self.gltf_iron = Some(iron);
+    }
+
+    /// The rigged GLB cattleman's hat arrived from the server (D143).
+    pub fn set_gltf_hat(&mut self, hat: GltfModel) {
+        self.gltf_hat = Some(hat);
+    }
+
+    /// The rigged GLB brand decals arrived from the server (D143), in brand
+    /// order: the decal at index `i` wears on an animal published with brand
+    /// `i`.
+    pub fn set_gltf_brands(&mut self, brands: Vec<Option<GltfModel>>) {
+        self.gltf_brands = brands;
+    }
+
+    /// The rigged GLB saloon door leaf arrived from the server (D142).
+    pub fn set_gltf_door(&mut self, door: GltfModel) {
+        self.gltf_door = Some(door);
+    }
+
+    /// The swinging door leaves the server published (D112's mechanism).
+    pub fn set_doors(&mut self, doors: Vec<DoorEntity>) {
+        self.doors = doors;
+    }
+
+    /// D140: where the revolver hangs. Its origin is the frame — where the
+    /// hand would be — and the offset puts that frame at the mouth of the
+    /// townsman's holster: a hand's breadth outboard of the hip, a little
+    /// behind its centreline, at the belt. The offset is in the model's
+    /// exported frame (+x is the figure's right, +y up, and the export's z
+    /// flip makes "a touch behind him" +z) and is turned by the figure's own
+    /// yaw with the same rotation `GltfModel::mesh` applies to its vertices,
+    /// so the gun stays on the same hip at every heading. The gait is
+    /// zeroed on purpose: the revolver's bones are not in the client's swing
+    /// table, and a hanging gun does not march.
+    fn hip_pose(npc: &NpcEntity) -> Pose {
+        const HIP: [f32; 3] = [0.172, 1.03, 0.06];
+        let (s, c) = (npc.yaw.sin(), npc.yaw.cos());
+        Pose {
+            position: [
+                npc.position[0] + c * HIP[0] + s * HIP[2],
+                npc.position[1] + HIP[1],
+                npc.position[2] - s * HIP[0] + c * HIP[2],
+            ],
+            yaw: npc.yaw,
+            gait: 0.0,
+            stride: 0.0,
+        }
+    }
+
+    /// The branding iron's grip (D143, roadmap F7): the townsman's left fist,
+    /// where the fingers close — the same frame-offset rule `hip_pose` is
+    /// built on, mirrored to the hand opposite the revolver's hip. The
+    /// offsets are in the figure's own frame — right, up, forward — the way
+    /// HIP is: the spec's hand sits at x = -0.21 (the left side), 0.87 up and
+    /// 0.14 ahead of the body's centre, and the exported model's forward is
+    /// its -z, the way the holster's -0.06 in the spec becomes the +0.06 in
+    /// HIP.
+    const IRON_GRIP: [f32; 3] = [-0.21, 0.87, -0.14];
+
+    /// The cattleman's hat's head pose (D143): the townsman's position and
+    /// yaw with the head offset applied — the crown of the head, where the
+    /// GLB townsman's own square hat sat before the prop replaced it. The
+    /// head bone is not in the swing table, so the hat rides the figure
+    /// untouched and the offset is static, the way the revolver's hip is.
+    fn head_pose(npc: &NpcEntity) -> Pose {
+        let (s, c) = (npc.yaw.sin(), npc.yaw.cos());
+        // The crown of the head, in the figure's own frame — right, up,
+        // forward — the way HIP is: the head sits 0.04 ahead of the body's
+        // centre and the hat's brim rests at 1.83, where the GLB townsman's
+        // own square hat sat before the prop replaced it (D143).
+        const HEAD: [f32; 3] = [0.0, 1.83, -0.04];
+        Pose {
+            position: [
+                npc.position[0] + c * HEAD[0] + s * HEAD[2],
+                npc.position[1] + HEAD[1],
+                npc.position[2] - s * HEAD[0] + c * HEAD[2],
+            ],
+            yaw: npc.yaw,
+            gait: 0.0,
+            stride: 0.0,
+        }
+    }
+
+    /// The NPC's placement matrix (D143): the figure's position, turned by its
+    /// yaw about the vertical — the same transform `mesh` builds from a
+    /// `Pose`, expressed whole so a prop riding a bone frame composes with it
+    /// through one rule instead of two.
+    fn npc_place(npc: &NpcEntity) -> crate::gltf::Mat4 {
+        let (s, c) = (npc.yaw.sin(), npc.yaw.cos());
+        crate::gltf::from_parts([[c, 0.0, s], [0.0, 1.0, 0.0], [-s, 0.0, c]], npc.position)
     }
 
     /// The rigged GLB herd ox arrived from the server (D130).
@@ -341,6 +584,27 @@ impl Game {
     /// stride (D47), exactly as the horse's and the townsman's are.
     pub fn set_animals(&mut self, animals: Vec<AnimalEntity>) {
         self.animals = animals;
+    }
+
+    /// The drive's dogs the server published (D144, roadmap F8). A dog's gait
+    /// is distance over its own stride, exactly as the herd's is.
+    pub fn set_dogs(&mut self, dogs: Vec<DogEntity>) {
+        self.dogs = dogs;
+    }
+
+    /// The rigged GLB cattle dog arrived from the server (D144).
+    pub fn set_gltf_dog(&mut self, dog: GltfModel) {
+        self.gltf_dog = Some(dog);
+    }
+
+    /// The town's claim stakes the server published (D145, roadmap F9).
+    pub fn set_stakes(&mut self, stakes: Vec<StakeEntity>) {
+        self.stakes = stakes;
+    }
+
+    /// The rigged GLB claim stake arrived from the server (D145).
+    pub fn set_gltf_stake(&mut self, stake: GltfModel) {
+        self.gltf_stake = Some(stake);
     }
 
     /// The generated animal model arrived from the server.
@@ -481,7 +745,61 @@ impl Game {
                     stride: (speed / WALK_SPEED).clamp(0.0, 1.0),
                 };
                 match &self.gltf_townsman {
-                    Some(glb) => out.push(glb.mesh(&pose, &self.atlas, &self.store, &self.sun)),
+                    Some(glb) => {
+                        out.push(glb.mesh(&pose, &self.atlas, &self.store, &self.sun));
+                        // D140: the revolver on his hip, composited at the
+                        // same yaw — one mesh per NPC, the gun riding with it.
+                        if let Some(revolver) = &self.gltf_revolver {
+                            out.push(revolver.mesh(
+                                &Self::hip_pose(npc),
+                                &self.atlas,
+                                &self.store,
+                                &self.sun,
+                            ));
+                        }
+                        // D143, roadmap F7: the cattleman's hat on his head.
+                        // The head bone is not in the swing table, so the hat
+                        // rides the figure untouched — a static offset, the
+                        // same rule the revolver's hip offset is built on.
+                        if let Some(hat) = &self.gltf_hat {
+                            out.push(hat.mesh(
+                                &Self::head_pose(npc),
+                                &self.atlas,
+                                &self.store,
+                                &self.sun,
+                            ));
+                        }
+                        // D143, roadmap F7: the branding iron in his left
+                        // hand — the hand opposite the revolver's hip. The
+                        // iron rides the posed frame of the forearm bone that
+                        // carries the hand, so it swings with the arm; at rest
+                        // the frame is the identity's own and the iron hangs
+                        // straight down from the fist, the way it is built to
+                        // hang. A box townsman never carries one: the box
+                        // channel has no hand to attach it to.
+                        if let Some(iron) = &self.gltf_iron {
+                            if let Some(frame) =
+                                glb.attach_frame("fore_arm.R", pose.gait, pose.stride)
+                            {
+                                let place = Self::npc_place(npc);
+                                let place = crate::gltf::mat_mul(
+                                    &place,
+                                    &crate::gltf::mat_mul(
+                                        &frame,
+                                        &crate::gltf::translation(Self::IRON_GRIP),
+                                    ),
+                                );
+                                out.push(iron.mesh_at(
+                                    &place,
+                                    0.0,
+                                    0.0,
+                                    &self.atlas,
+                                    &self.store,
+                                    &self.sun,
+                                ));
+                            }
+                        }
+                    }
                     None => {
                         if let Some(model) = &self.townsman_model {
                             out.push(mesh_model(
@@ -518,7 +836,35 @@ impl Game {
                     stride: (speed / WALK_SPEED).clamp(0.0, 1.0),
                 };
                 match &self.gltf_animal {
-                    Some(gltf) => out.push(gltf.mesh(&pose, &self.atlas, &self.store, &self.sun)),
+                    Some(gltf) => {
+                        out.push(gltf.mesh(&pose, &self.atlas, &self.store, &self.sun));
+                        // D143, roadmap F7: the brand on its flank, at the
+                        // brand the server published. The decal is the ox's
+                        // own frame — its root is the ground under the chest,
+                        // the same origin the body rides on — so the composite
+                        // is the animal's pose, gait zeroed: the barrel does
+                        // not swing, the legs do, and the brand is on the
+                        // barrel. An animal whose brand the client has no
+                        // decal for wears none, the way a missing GLB leaves a
+                        // figure unarmed.
+                        if let Some(decal) = self
+                            .gltf_brands
+                            .get(animal.brand as usize)
+                            .and_then(|d| d.as_ref())
+                        {
+                            out.push(decal.mesh(
+                                &Pose {
+                                    position: animal.position,
+                                    yaw: animal.yaw,
+                                    gait: 0.0,
+                                    stride: 0.0,
+                                },
+                                &self.atlas,
+                                &self.store,
+                                &self.sun,
+                            ));
+                        }
+                    }
                     None => {
                         if let Some(model) = &self.animal_model {
                             out.push(mesh_model(
@@ -531,6 +877,83 @@ impl Game {
                         }
                     }
                 }
+            }
+        }
+
+        // The drive's dogs (D144, roadmap F8): bodies the server owns and
+        // steers at the herd's centre, drawn exactly as the herd is — the
+        // rigged GLB when the server sent one, and nothing at all when it did
+        // not, the way a missing GLB leaves a figure unarmed. There is no box
+        // channel for the dog: it was born through the general pipeline (D122)
+        // and it does not predate it.
+        if let Some(gltf) = &self.gltf_dog {
+            for dog in &self.dogs {
+                let speed =
+                    (dog.velocity[0] * dog.velocity[0] + dog.velocity[2] * dog.velocity[2]).sqrt();
+                let pose = Pose {
+                    position: dog.position,
+                    yaw: dog.yaw,
+                    gait: dog.distance / DOG_STRIDE,
+                    stride: (speed / WALK_SPEED).clamp(0.0, 1.0),
+                };
+                out.push(gltf.mesh(&pose, &self.atlas, &self.store, &self.sun));
+            }
+        }
+
+        // The town's claim stakes (D145, roadmap F9): bodies the server
+        // placed at startup and publishes the way the herd and the dogs are
+        // (D30). A stake is static — the pose carries the published position
+        // and yaw, gait and stride zero, and there is nothing for the client
+        // to advance. There is no box channel for the stake: it was born
+        // through the general pipeline (D122).
+        if let Some(gltf) = &self.gltf_stake {
+            for stake in &self.stakes {
+                out.push(gltf.mesh(
+                    &Pose {
+                        position: stake.position,
+                        yaw: stake.yaw,
+                        gait: 0.0,
+                        stride: 0.0,
+                    },
+                    &self.atlas,
+                    &self.store,
+                    &self.sun,
+                ));
+            }
+        }
+
+        // The saloon's swinging doors (D112's mechanism, roadmap F6). The
+        // server owns the angle and the flap; this client draws the angle it
+        // is told at the hinge it is told, and predicts nothing (D24, D30).
+        //
+        // The yaw is derived, not published: the leaf's GLB is built in its
+        // closed orientation with the pin at the model origin and the leaf
+        // running out along +x, and the pose carries yaw only. Leaf 0 hangs
+        // on the south jamb and reaches across the opening (+z when closed),
+        // so closed is -π/2 and the server's positive angle — swung toward
+        // the room — carries it past that; leaf 1 hangs on the north jamb and
+        // reaches back (-z when closed), so closed is +π/2 and the same
+        // angle carries it the other way round the pin. Both leaves are the
+        // same GLB: the leaf is symmetric front to back, and a second model
+        // for the second leaf would be a second thing to keep in step.
+        if let Some(door) = &self.gltf_door {
+            for d in &self.doors {
+                let yaw = if d.leaf == 0 {
+                    -std::f32::consts::FRAC_PI_2 - d.angle
+                } else {
+                    std::f32::consts::FRAC_PI_2 + d.angle
+                };
+                out.push(door.mesh(
+                    &Pose {
+                        position: d.hinge,
+                        yaw,
+                        gait: 0.0,
+                        stride: 0.0,
+                    },
+                    &self.atlas,
+                    &self.store,
+                    &self.sun,
+                ));
             }
         }
 
@@ -1153,6 +1576,387 @@ mod tests {
     }
 
     #[test]
+    fn the_townsman_wears_the_revolver_on_his_hip() {
+        // D140: the revolver is composited, not baked — the GLB townsman
+        // plus the revolver GLB is two meshes, the figure and the gun, and
+        // the gun sits at the hip the townsman's spec wears. A revolver with
+        // no GLB townsman to wear it stays sheathed: the box townsman is
+        // drawn alone, because the box channel has no holster to hang it
+        // from, and a gun floating beside a box figure is worse than an
+        // unarmed one.
+        let mut game = Game::new(manifest());
+        game.on_chunk(ground_chunk(0, 0, 40));
+        game.set_world_state(vec![npc(0, [8.5, 41.0, 8.5])], WorldClock::default());
+        let townsman: Model =
+            serde_json::from_str(include_str!("../../../assets/models/townsman.json")).unwrap();
+        game.set_townsman(townsman);
+        game.set_gltf_revolver(
+            crate::gltf::GltfModel::parse(include_bytes!(
+                "../../../assets/models/revolver/revolver-rigged.glb"
+            ))
+            .expect("the committed revolver GLB parses"),
+        );
+        assert_eq!(
+            game.entity_meshes().len(),
+            1,
+            "the box townsman must not wear a floating revolver"
+        );
+        game.set_gltf_townsman(
+            crate::gltf::GltfModel::parse(include_bytes!(
+                "../../../assets/models/townsman/townsman-rigged.glb"
+            ))
+            .expect("the committed townsman GLB parses"),
+        );
+        let meshes = game.entity_meshes();
+        assert_eq!(
+            meshes.len(),
+            2,
+            "the townsman and his revolver were not both drawn"
+        );
+
+        // The gun's centroid rides the hip offset at every heading: +x is the
+        // figure's right, and the offset turns with his yaw exactly as the
+        // mesh's own vertices do — the same rotation, pulled out of
+        // `GltfModel::mesh` and applied to [0.172, 1.03, 0.06].
+        let centroid = |m: &Mesh| {
+            let n = m.vertices_count() as f32;
+            let mut c = [0.0f32; 3];
+            for v in 0..m.vertices_count() {
+                let base = v * crate::mesh::VERTEX_FLOATS;
+                for (k, slot) in c.iter_mut().enumerate() {
+                    *slot += m.vertices[base + k];
+                }
+            }
+            [c[0] / n, c[1] / n, c[2] / n]
+        };
+        let gun = &meshes[1];
+        let at_yaw_zero = centroid(gun);
+        let hip_zero = [8.5 + 0.172, 41.0 + 1.03, 8.5 + 0.06];
+        let d0 = ((at_yaw_zero[0] - hip_zero[0]).powi(2)
+            + (at_yaw_zero[1] - hip_zero[1]).powi(2)
+            + (at_yaw_zero[2] - hip_zero[2]).powi(2))
+        .sqrt();
+        assert!(
+            d0 < 0.12,
+            "the revolver's centre is {d0:.3} m from the hip it should hang from at yaw 0"
+        );
+        let mut turned = npc(0, [8.5, 41.0, 8.5]);
+        turned.yaw = std::f32::consts::FRAC_PI_2;
+        game.set_world_state(vec![turned], WorldClock::default());
+        let meshes = game.entity_meshes();
+        let at_yaw_quarter = centroid(&meshes[1]);
+        // yaw = pi/2 turns the offset [0.172, 1.03, 0.06] to [0.06, 1.03,
+        // -0.172]: the gun stays on his right hip as he faces a new way.
+        let hip_quarter = [8.5 + 0.06, 41.0 + 1.03, 8.5 - 0.172];
+        let d1 = ((at_yaw_quarter[0] - hip_quarter[0]).powi(2)
+            + (at_yaw_quarter[1] - hip_quarter[1]).powi(2)
+            + (at_yaw_quarter[2] - hip_quarter[2]).powi(2))
+        .sqrt();
+        assert!(
+            d1 < 0.12,
+            "the revolver's centre is {d1:.3} m from the hip it should hang from at yaw pi/2"
+        );
+    }
+
+    #[test]
+    fn the_plats_stakes_are_drawn_where_the_server_put_them() {
+        // D145, roadmap F9: the stakes are static bodies — the committed
+        // GLB parses, a published stake is drawn at its published position
+        // and yaw, and an unpublished country draws nothing (the negative
+        // control the herd and the dogs use).
+        let mut game = Game::new(manifest());
+        game.on_chunk(ground_chunk(0, 0, 40));
+        game.set_gltf_stake(
+            crate::gltf::GltfModel::parse(include_bytes!(
+                "../../../assets/models/claim-stake/claim-stake-rigged.glb"
+            ))
+            .expect("the committed claim stake GLB parses"),
+        );
+        assert!(
+            game.entity_meshes().is_empty(),
+            "a country with no stakes must draw nothing"
+        );
+        game.set_stakes(vec![StakeEntity {
+            position: [8.5, 41.0, 8.5],
+            yaw: 0.0,
+        }]);
+        let meshes = game.entity_meshes();
+        assert_eq!(meshes.len(), 1, "the published stake was not drawn");
+        // The stake stands ON the ground it is published at: its origin is
+        // the ground under the post and the post runs a little below it into
+        // the soil, but the body of the stake — its centroid — stands above
+        // the ground, not sunk in it and not floating over it.
+        let m = &meshes[0];
+        let n = m.vertices_count() as f32;
+        let mut cy = 0.0f32;
+        for v in 0..m.vertices_count() {
+            cy += m.vertices[v * crate::mesh::VERTEX_FLOATS + 1];
+        }
+        assert!(
+            cy / n > 41.0,
+            "the stake's centroid sits at or below the ground it stands on"
+        );
+    }
+
+    #[test]
+    fn the_townsman_wears_the_hat_and_carries_the_iron() {
+        // D143, roadmap F7: the cattleman's hat rides the head and the
+        // branding iron rides the left hand — the hand opposite the revolver's
+        // hip — through the posed frame of the forearm that carries it. Two
+        // props on one figure: three meshes, the figure and the two things it
+        // wears, and neither prop floats free of the body it belongs to.
+        let mut game = Game::new(manifest());
+        game.on_chunk(ground_chunk(0, 0, 40));
+        game.set_world_state(vec![npc(0, [8.5, 41.0, 8.5])], WorldClock::default());
+        let townsman: Model =
+            serde_json::from_str(include_str!("../../../assets/models/townsman.json")).unwrap();
+        game.set_townsman(townsman);
+        game.set_gltf_townsman(
+            crate::gltf::GltfModel::parse(include_bytes!(
+                "../../../assets/models/townsman/townsman-rigged.glb"
+            ))
+            .expect("the committed townsman GLB parses"),
+        );
+        game.set_gltf_hat(
+            crate::gltf::GltfModel::parse(include_bytes!(
+                "../../../assets/models/cattleman-hat/cattleman-hat-rigged.glb"
+            ))
+            .expect("the committed cattleman hat GLB parses"),
+        );
+        game.set_gltf_iron(
+            crate::gltf::GltfModel::parse(include_bytes!(
+                "../../../assets/models/branding-iron/branding-iron-rigged.glb"
+            ))
+            .expect("the committed branding iron GLB parses"),
+        );
+        let meshes = game.entity_meshes();
+        assert_eq!(
+            meshes.len(),
+            3,
+            "the townsman, his hat and his iron were not all drawn"
+        );
+
+        let centroid = |m: &Mesh| {
+            let n = m.vertices_count() as f32;
+            let mut c = [0.0f32; 3];
+            for v in 0..m.vertices_count() {
+                let base = v * crate::mesh::VERTEX_FLOATS;
+                for (k, slot) in c.iter_mut().enumerate() {
+                    *slot += m.vertices[base + k];
+                }
+            }
+            [c[0] / n, c[1] / n, c[2] / n]
+        };
+
+        // The hat rides the crown: its centre sits a hand's breadth above the
+        // head offset, on the body's centre line, at every heading.
+        let hat = &meshes[1];
+        let at = centroid(hat);
+        assert!(
+            at[1] > 42.7 && at[1] < 43.15,
+            "the hat's centre is at y {}, not on the head at yaw 0",
+            at[1]
+        );
+        assert!(
+            (at[0] - 8.5).abs() < 0.2 && (at[2] - 8.5).abs() < 0.2,
+            "the hat is at ({}, {}), not on the head at yaw 0",
+            at[0],
+            at[2]
+        );
+
+        // The iron hangs from the left fist: below the waist, on the side
+        // opposite the revolver's hip, a hand's breadth ahead of the body's
+        // centre — the grip the spec's own hand coordinates name.
+        let iron = &meshes[2];
+        let at = centroid(iron);
+        assert!(
+            at[0] > 7.95 && at[0] < 8.55,
+            "the iron's centre is at x {}, not in the left hand at yaw 0",
+            at[0]
+        );
+        assert!(
+            at[1] > 41.1 && at[1] < 41.75,
+            "the iron's centre is at y {}, not hanging from the fist at yaw 0",
+            at[1]
+        );
+        assert!(
+            at[2] > 8.05 && at[2] < 8.6,
+            "the iron's centre is at z {}, not in the left hand at yaw 0",
+            at[2]
+        );
+
+        // And it turns with him: yaw = pi/2 carries the grip [−0.21, 0.87,
+        // −0.14] to [−0.14, 0.87, 0.21], the same rotation the figure's own
+        // vertices ride — the iron stays in the hand as he faces a new way.
+        let mut turned = npc(0, [8.5, 41.0, 8.5]);
+        turned.yaw = std::f32::consts::FRAC_PI_2;
+        game.set_world_state(vec![turned], WorldClock::default());
+        let meshes = game.entity_meshes();
+        let at = centroid(&meshes[2]);
+        assert!(
+            at[0] > 8.15 && at[0] < 8.6 && at[2] > 8.55 && at[2] < 9.0,
+            "the iron is at ({}, {}) after the turn, not in the hand",
+            at[0],
+            at[2]
+        );
+    }
+
+    #[test]
+    fn the_herd_wears_the_brand_it_is_given() {
+        // D143, roadmap F7: the brand is the server's, drawn on the flank the
+        // client is told to draw it on. An animal whose brand has a decal
+        // wears two meshes — body and brand; one whose brand has none wears
+        // one, and a brand past the decals wears one: a gap never shifts the
+        // herd's brands along, and a box ox never wears a decal that would
+        // float beside it.
+        let mut game = Game::new(manifest());
+        game.on_chunk(ground_chunk(0, 0, 40));
+        game.set_gltf_animal(
+            crate::gltf::GltfModel::parse(include_bytes!(
+                "../../../assets/models/animal/animal-rigged.glb"
+            ))
+            .expect("the committed herd ox GLB parses"),
+        );
+        game.set_gltf_brands(vec![
+            Some(
+                crate::gltf::GltfModel::parse(include_bytes!(
+                    "../../../assets/models/brand-ring/brand-ring-rigged.glb"
+                ))
+                .expect("the committed ring brand GLB parses"),
+            ),
+            None,
+            None,
+            None,
+        ]);
+
+        // Brand 0: the ring is worn, so the ox is two meshes.
+        let mut branded = animal_entity(0, [8.5, 41.0, 8.5]);
+        branded.brand = 0;
+        game.set_animals(vec![branded]);
+        assert_eq!(
+            game.entity_meshes().len(),
+            2,
+            "the branded ox was not drawn with its brand"
+        );
+        // The decal rides the barrel: its centre sits on the animal's own
+        // frame, above the feet and within a stride of the body — the flank,
+        // not a patch floating in the air beside it.
+        let n = game.entity_meshes()[1].vertices_count() as f32;
+        let mut c = [0.0f32; 3];
+        for v in 0..game.entity_meshes()[1].vertices_count() {
+            let base = v * crate::mesh::VERTEX_FLOATS;
+            for (k, slot) in c.iter_mut().enumerate() {
+                *slot += game.entity_meshes()[1].vertices[base + k];
+            }
+        }
+        let c = [c[0] / n, c[1] / n, c[2] / n];
+        assert!(
+            c[1] > 41.55 && c[1] < 42.0,
+            "the brand's centre is at y {}, not on the barrel",
+            c[1]
+        );
+        assert!(
+            (c[0] - 8.5).abs() < 0.35 && (c[2] - 8.5).abs() < 0.35,
+            "the brand is at ({}, {}), not on the barrel",
+            c[0],
+            c[2]
+        );
+
+        // Brand 1: the server had no bar decal, so the ox wears one mesh and
+        // no brand — not the ring that sits at index 0.
+        let mut unbranded = animal_entity(1, [8.5, 41.0, 8.5]);
+        unbranded.brand = 1;
+        game.set_animals(vec![unbranded]);
+        assert_eq!(
+            game.entity_meshes().len(),
+            1,
+            "an animal whose brand has no decal must not wear another's"
+        );
+
+        // A brand past the decals wears nothing at all.
+        let mut stranger = animal_entity(2, [8.5, 41.0, 8.5]);
+        stranger.brand = 7;
+        game.set_animals(vec![stranger]);
+        assert_eq!(
+            game.entity_meshes().len(),
+            1,
+            "an unknown brand drew a mesh"
+        );
+    }
+
+    #[test]
+    fn mesh_at_places_exactly_as_mesh_does() {
+        // D143's refactor: `mesh` now builds its placement as a matrix and
+        // delegates to `mesh_at`, so a prop riding a bone frame and a cast
+        // figure are placed by one rule. The two must be the same rule — the
+        // same pose through either door is the same geometry, vertex for
+        // vertex, or the composites drift from the figures they ride.
+        let gltf = crate::gltf::GltfModel::parse(include_bytes!(
+            "../../../assets/models/townsman/townsman-rigged.glb"
+        ))
+        .expect("the committed townsman GLB parses");
+        let mut game = Game::new(manifest());
+        game.on_chunk(ground_chunk(0, 0, 40));
+        let pose = Pose {
+            position: [8.5, 41.0, 8.5],
+            yaw: 1.1,
+            gait: 0.3,
+            stride: 0.4,
+        };
+        let by_mesh = gltf.mesh(&pose, &game.atlas, &game.store, &game.sun);
+        let (s, c) = (pose.yaw.sin(), pose.yaw.cos());
+        let place =
+            crate::gltf::from_parts([[c, 0.0, s], [0.0, 1.0, 0.0], [-s, 0.0, c]], pose.position);
+        let by_frame = gltf.mesh_at(
+            &place,
+            pose.gait,
+            pose.stride,
+            &game.atlas,
+            &game.store,
+            &game.sun,
+        );
+        assert_eq!(
+            by_mesh.vertices.len(),
+            by_frame.vertices.len(),
+            "the two doors drew different geometry"
+        );
+        for (a, b) in by_mesh.vertices.iter().zip(by_frame.vertices.iter()) {
+            assert_eq!(a, b, "the two doors placed a vertex differently");
+        }
+    }
+
+    #[test]
+    fn the_attach_frame_rides_the_gait() {
+        // D143: the iron rides the forearm's posed frame, so the frame must
+        // move with the gait — a frame that never moves would pin the iron to
+        // a fist that swings past it. And a bone the model does not carry is
+        // refused, not invented: the iron rides, or the townsman goes without.
+        let gltf = crate::gltf::GltfModel::parse(include_bytes!(
+            "../../../assets/models/townsman/townsman-rigged.glb"
+        ))
+        .expect("the committed townsman GLB parses");
+        assert!(
+            gltf.joint_of("fore_arm.R").is_some(),
+            "the townsman carries no left forearm to hang the iron from"
+        );
+        let rest = gltf
+            .attach_frame("fore_arm.R", 0.0, 0.0)
+            .expect("the frame is there at rest");
+        let swung = gltf
+            .attach_frame("fore_arm.R", 0.7, 0.35)
+            .expect("the frame is there mid-stride");
+        assert_ne!(
+            rest, swung,
+            "the forearm's frame does not move with the gait"
+        );
+        assert!(
+            gltf.attach_frame("fore_arm.L", 0.0, 0.0).is_some(),
+            "the other forearm is missing"
+        );
+        assert!(gltf.attach_frame("tail", 0.0, 0.0).is_none());
+    }
+
+    #[test]
     fn the_herd_is_drawn_once_from_either_channel() {
         // The box channel on its own: one ox.
         let mut game = Game::new(manifest());
@@ -1202,6 +2006,7 @@ mod tests {
             yaw: std::f32::consts::PI,
             velocity: [0.0; 3],
             distance: 0.0,
+            brand: 0,
         }
     }
 

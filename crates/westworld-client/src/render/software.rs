@@ -39,6 +39,10 @@ pub struct SoftwareRenderer {
     height: usize,
     chunks: HashMap<(i32, i32), Mesh>,
     dynamic: Vec<Mesh>,
+    /// The soft geometry (D144): the drive's dust puffs, rasterised after
+    /// the world and the entities, blended per fragment the way the WebGL2
+    /// backend blends them with its depth writes off.
+    soft: Vec<Mesh>,
     atlas: Vec<u8>,
     atlas_w: usize,
     atlas_h: usize,
@@ -53,6 +57,7 @@ impl SoftwareRenderer {
             height: 1,
             chunks: HashMap::new(),
             dynamic: Vec::new(),
+            soft: Vec::new(),
             atlas,
             atlas_w,
             atlas_h,
@@ -75,14 +80,16 @@ const TILE_PX: f32 = 32.0;
 
 /// Sample the atlas the way the shader does: `fract` inside the tile,
 /// clamped half a pixel in from the tile's edge so the linear sampler reads
-/// the gutter, which is the tile's own colour (D41).
+/// the gutter, which is the tile's own colour (D41). The fourth channel is
+/// the tile's own alpha (D144): every tile in the atlas carries 1.0 except
+/// the drive's dust puff, and the puff is the only thing that reads it.
 fn sample_atlas(
     atlas: &[u8],
     atlas_w: usize,
     atlas_h: usize,
     q: [f32; 2],
     tile: [f32; 2],
-) -> [f32; 3] {
+) -> [f32; 4] {
     let e = 0.5 / TILE_PX;
     let f = [q[0] - q[0].floor(), q[1] - q[1].floor()];
     let c = [f[0].clamp(e, 1.0 - e), f[1].clamp(e, 1.0 - e)];
@@ -91,13 +98,14 @@ fn sample_atlas(
     let px = ((u * atlas_w as f32) as usize).min(atlas_w - 1);
     let py = ((v * atlas_h as f32) as usize).min(atlas_h - 1);
     let i = (py * atlas_w + px) * 4;
-    if i + 2 >= atlas.len() {
-        return [0.0, 0.0, 0.0];
+    if i + 3 >= atlas.len() {
+        return [0.0, 0.0, 0.0, 1.0];
     }
     [
         atlas[i] as f32 / 255.0,
         atlas[i + 1] as f32 / 255.0,
         atlas[i + 2] as f32 / 255.0,
+        atlas[i + 3] as f32 / 255.0,
     ]
 }
 
@@ -230,6 +238,10 @@ fn raster_triangle(
             let ambient = mix(8).clamp(0.0, 1.0);
             let shadow = mix(9).clamp(0.0, 1.0);
             let turned = mix(10).clamp(0.0, 1.0);
+            // D144: the fragment's own alpha — the twelfth float. Every
+            // surface in the world carries 1.0; the drive's dust puffs are
+            // the only thing that carries anything else.
+            let alpha = mix(11).clamp(0.0, 1.0);
             let pos = [mix(0), mix(1), mix(2)];
             let dist = ((pos[0] - frame.eye[0]).powi(2)
                 + (pos[1] - frame.eye[1]).powi(2)
@@ -257,12 +269,28 @@ fn raster_triangle(
             };
             let tex = sample_atlas(atlas, atlas_w, atlas_h, q, tile);
             let c = shade(
-                tex, sun, shadow, turned, ambient, haze, sun_dot, elev, palette,
+                [tex[0], tex[1], tex[2]],
+                sun,
+                shadow,
+                turned,
+                ambient,
+                haze,
+                sun_dot,
+                elev,
+                palette,
             );
+            // D144: the tile's own alpha times the vertex's — the dust puff's
+            // soft rim is what makes a puff a puff and not a card. One is the
+            // identity for every surface in the world, so the blend changes
+            // nothing about the world's own read.
+            let a = alpha * tex[3];
             let o = di * 4;
-            image.pixels[o] = (c[0].clamp(0.0, 1.0) * 255.0) as u8;
-            image.pixels[o + 1] = (c[1].clamp(0.0, 1.0) * 255.0) as u8;
-            image.pixels[o + 2] = (c[2].clamp(0.0, 1.0) * 255.0) as u8;
+            for (pixel, src) in image.pixels[o..o + 3].iter_mut().zip(c.iter()) {
+                let behind = *pixel as f32 / 255.0;
+                *pixel = (src.clamp(0.0, 1.0) * a + behind * (1.0 - a))
+                    .clamp(0.0, 1.0)
+                    .mul_add(255.0, 0.5) as u8;
+            }
             image.pixels[o + 3] = 255;
         }
     }
@@ -285,6 +313,10 @@ impl Renderer for SoftwareRenderer {
 
     fn set_dynamic(&mut self, meshes: &[Mesh]) {
         self.dynamic = meshes.to_vec();
+    }
+
+    fn set_soft(&mut self, meshes: &[Mesh]) {
+        self.soft = meshes.to_vec();
     }
 
     fn draw(&mut self, frame: &Frame, palette: &Palette) {
@@ -311,7 +343,11 @@ impl Renderer for SoftwareRenderer {
         }
         image.depth.iter_mut().for_each(|d| *d = f32::INFINITY);
 
-        for mesh in chunks.values().chain(self.dynamic.iter()) {
+        for mesh in chunks
+            .values()
+            .chain(self.dynamic.iter())
+            .chain(self.soft.iter())
+        {
             for tri in mesh.indices.chunks(3) {
                 let mut verts = [
                     to_clip(&frame.view_proj, vertex_of(mesh, tri[0])),

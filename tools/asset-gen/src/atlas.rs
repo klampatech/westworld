@@ -11,9 +11,13 @@
 use sha2::{Digest, Sha256};
 use westworld_core::atlas::{AtlasManifest, MaterialTiles, Tile};
 
+use crate::backbar;
+use crate::brands;
+use crate::drive;
 use crate::icons;
 use crate::materials::{paint, MATERIALS, TILE, VARIANTS};
 use crate::sign;
+use crate::standing;
 
 /// The atlas is a 512x512 image.
 pub const ATLAS: usize = 512;
@@ -110,6 +114,102 @@ impl Atlas {
             slot += 1;
         }
 
+        // The ladder of standing (D141, roadmap F5): one tile per rank, sliced
+        // from the five committed whole-frame generations by `standing.rs` and
+        // measured by `check_atlas` like every other tile. The town's own board
+        // wears them as blocks, and the panel resolves a standing through the
+        // same manifest.
+        for (i, tile_px) in standing::standing_tiles().iter().enumerate() {
+            let (cx, cy) = (slot % GRID, slot / GRID);
+            let inner_x = cx * CELL + GUTTER;
+            let inner_y = cy * CELL + GUTTER;
+            blit_with_gutter(&mut pixels, inner_x, inner_y, tile_px);
+            materials.push(MaterialTiles {
+                name: standing::STANDING[i].0.to_string(),
+                allows_green: false,
+                tiles: vec![Tile {
+                    index: slot as u32,
+                    x: inner_x as u32,
+                    y: inner_y as u32,
+                    w: TILE as u32,
+                    h: TILE as u32,
+                }],
+            });
+            slot += 1;
+        }
+
+        // The saloon's back bar (D142, roadmap F6): one tile per bay of the
+        // panel behind the bar, sliced from the committed whole-frame
+        // generation by `backbar.rs` and measured by `check_atlas` like every
+        // other tile. The town's own saloon wears them as blocks.
+        for (i, tile_px) in backbar::backbar_tiles().iter().enumerate() {
+            let (cx, cy) = (slot % GRID, slot / GRID);
+            let inner_x = cx * CELL + GUTTER;
+            let inner_y = cy * CELL + GUTTER;
+            blit_with_gutter(&mut pixels, inner_x, inner_y, tile_px);
+            materials.push(MaterialTiles {
+                name: format!("backbar_{i}"),
+                allows_green: false,
+                tiles: vec![Tile {
+                    index: slot as u32,
+                    x: inner_x as u32,
+                    y: inner_y as u32,
+                    w: TILE as u32,
+                    h: TILE as u32,
+                }],
+            });
+            slot += 1;
+        }
+
+        // The herd's brands (D143, roadmap F7): one tile per brand, sliced
+        // from the four committed whole-frame generations by `brands.rs` and
+        // composited over the horse coat's own tile, so the decal the server's
+        // herd wears reads as the coat with a brand burned into it. Measured
+        // by `check_atlas` like every other tile.
+        for (name, tile_px) in brands::BRANDS.iter().zip(brands::brand_tiles()) {
+            let (cx, cy) = (slot % GRID, slot / GRID);
+            let inner_x = cx * CELL + GUTTER;
+            let inner_y = cy * CELL + GUTTER;
+            blit_with_gutter(&mut pixels, inner_x, inner_y, &tile_px);
+            materials.push(MaterialTiles {
+                name: name.0.to_string(),
+                allows_green: false,
+                tiles: vec![Tile {
+                    index: slot as u32,
+                    x: inner_x as u32,
+                    y: inner_y as u32,
+                    w: TILE as u32,
+                    h: TILE as u32,
+                }],
+            });
+            slot += 1;
+        }
+
+        // The drive's tiles (D144, roadmap F8): the trail marker — frontier
+        // boards wearing a painted bone blaze — and the dust puff, the one
+        // tile in the atlas that carries an alpha shape, so the client's
+        // drive dust is a puff and not a card. Both are painted by
+        // `drive.rs`, measured by its own tests, and packed like every
+        // other tile.
+        for (name, tile_px) in drive::tiles() {
+            let (cx, cy) = (slot % GRID, slot / GRID);
+            let inner_x = cx * CELL + GUTTER;
+            let inner_y = cy * CELL + GUTTER;
+            blit_with_gutter(&mut pixels, inner_x, inner_y, &tile_px);
+            materials.push(MaterialTiles {
+                name: name.to_string(),
+                allows_green: false,
+                tiles: vec![Tile {
+                    index: slot as u32,
+                    x: inner_x as u32,
+                    y: inner_y as u32,
+                    w: TILE as u32,
+                    h: TILE as u32,
+                }],
+            });
+            slot += 1;
+        }
+
         let manifest = AtlasManifest {
             width: ATLAS as u32,
             height: ATLAS as u32,
@@ -189,9 +289,15 @@ mod tests {
         let atlas = Atlas::build();
         assert_eq!(
             atlas.tile_count(),
-            MATERIALS.len() * VARIANTS as usize + sign::SLICES + icons::COUNT
+            MATERIALS.len() * VARIANTS as usize
+                + sign::SLICES
+                + icons::COUNT
+                + standing::COUNT
+                + backbar::SLICES
+                + brands::COUNT
+                + drive::COUNT
         );
-        assert_eq!(atlas.tile_count(), 133);
+        assert_eq!(atlas.tile_count(), 152);
     }
 
     #[test]

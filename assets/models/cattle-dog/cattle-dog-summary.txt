@@ -1,0 +1,7 @@
+[cattle-dog] height 0.682 m, 2036 tris, 35 parts, rigged: True
+  wrote assets/models/cattle-dog/cattle-dog.png
+  wrote assets/models/cattle-dog/cattle-dog-side.png
+  [rig] 'foreleg_paw.L' travels 0.154 m, whole model 0.154 m
+  the rig moves the mesh
+  wrote assets/models/cattle-dog/cattle-dog-rigged.glb (skinned, with the armature)
+  remeshed to blocks      1888 verts, 944 tris, voxel 0.05 m

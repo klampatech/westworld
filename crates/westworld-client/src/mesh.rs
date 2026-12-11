@@ -44,7 +44,15 @@
 //! ambient    0..=1            occlusion times sky light
 //! shadow     0..=1            how much the cast shadow covers this corner
 //! turned     0..=1            how much this face is turned away from the sun
+//! alpha      0..=1            how much of the fragment survives (D144)
 //! ```
+//!
+//! `alpha` is D144's channel, and it is 1.0 for every surface in the world:
+//! the mesher and the model channel write it because the format is one
+//! format, and the drive's dust puffs are the only thing that writes anything
+//! else. It is the last float, so the two backends read it at one offset and
+//! a surface that carries no alpha carries full opacity — the world's own
+//! read is unchanged by the channel's arrival.
 //!
 //! The `shadow` channel is D69's, split by D93: the violet carry of the
 //! shade is weighed by the **cast shadow alone**. A corner in a cast
@@ -68,8 +76,10 @@ use westworld_core::{block_def, is_opaque, BlockId, Chunk, DetailBox, CHUNK_H, C
 
 use crate::world::ChunkStore;
 
-/// Floats in one vertex.
-pub const VERTEX_FLOATS: usize = 11;
+/// Floats in one vertex. The twelfth is `alpha` (D144): every surface in the
+/// world carries 1.0, and the drive's dust puffs are the only thing that
+/// carries anything else.
+pub const VERTEX_FLOATS: usize = 12;
 
 /// The thinnest a detail box may be and still cast (D102): a quarter of a
 /// block, the town's own heavy-trim line. The shadow grid is a voxel grid,
@@ -870,6 +880,7 @@ fn emit_quad(
             ambient,
             shadow,
             if turned_away { 1.0 } else { 0.0 },
+            1.0, // alpha: the world's own surfaces are opaque (D144)
         ]);
     }
     mesh.indices
@@ -1021,6 +1032,7 @@ fn mesh_detail_box(
                 ambient,
                 shadow,
                 if turned_away { 1.0 } else { 0.0 },
+                1.0, // alpha: the world's own surfaces are opaque (D144)
             ]);
         }
         mesh.indices

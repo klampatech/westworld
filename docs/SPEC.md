@@ -1418,6 +1418,572 @@ This spec is ready to be built when:
 
 Each decision is atomic: when, what, why, and what was rejected.
 
+**D145 — 2026-12-11 — The town's plat is staked: roadmap F9's art half, first
+coherent part.** F9's art list is "the deed as a hero overlay, the claim
+stake, the surveyor's tools", and the **claim stake** lands here — built,
+wired into the running game, and photographed. The stake is the first static
+prop through the general 3D pipeline (`tools/props/specs/claim-stake.json`,
+**76 tris, 5 parts, 1.353 m**): a hand-driven tar-dipped post leaning three
+degrees (the tilt is built into the geometry, because the client's pose
+carries yaw only), a sun-bleached placard, a leather collar, and two strips
+of undyed cloth — the surveyor's ribbon. It rides four existing atlas tiles
+(`horse_dark`, `bleached_wood`, `cloth_light`, `leather`), so the base atlas
+is untouched and stays byte-reproducible. Its rig is two bones (`root` and
+`crown`) because the client's GLB parser reads skinned primitives only; the
+pipeline's pose test turns `root` twelve degrees and measures the placard
+travelling **0.200 m** — the rig that does not move the mesh would have
+failed the build, and this one moves it.
+
+The **server owns the stakes** (D30's rule an eighth time): a new module,
+`crates/westworld-server/src/claims.rs`, places **four stakes at startup on
+the corners of the town's plat** — the pad rectangle every other town system
+reads (D31), expanded by the pad's own margin and one block further out, so
+the stake stands in the country and not on the kerb. Each stake stands on the
+ground height of its own column and faces the middle of the town it marks,
+by the herd's own steering grammar (D49). The placement is deterministic —
+the same world always stakes the plat the same way round — and `--no-town`
+takes the stakes with the town: a country with no town has no plat to stake,
+and publishes no stakes, the negative control the board, the shop, the herd
+and the dogs use. They are published on `/entities` as `stakes`, the GLB is
+served at `/models/claim-stake/claim-stake-rigged.glb`, and the client draws
+each published stake at its published position and yaw with gait and stride
+zero — a stake is static, and there is nothing for the client to advance.
+There is no box channel for the stake: it was born through the general
+pipeline (D122).
+
+**The split, named.** The deed hero overlay and the surveyor's tools wait:
+the deed is a document that needs F9's claim state to be about (a deed of a
+claim that does not exist is a blank form), and the tools are a second prop
+that the model window (08:00 CST) left no room for. The unit is the
+highest-ranked feature with no `ROADMAP F<n> ART` marker after F8.
+
+**What was rejected.** A block for the stake (blocks are the atlas's grammar;
+a 1.35 m leaning post with a placard is a prop's geometry, and the pipeline
+exists for exactly this). A claim placed by the art unit (F9's server half —
+who staked what, the tax, the deed — is the features track's column; the
+stakes mark the town's plat, which is the town's own fact, not a player
+claim). A generated placard texture (the placard is a board in the hand's
+palette; a generated image would need the hero-overlay composite for a
+prop the atlas already serves).
+
+**The number.** D145: `origin/main` ends at D144 (`9659797`) and no open
+remote head claims D145 or above (every head on `origin` checked). If the
+features track's next unit claims D145 before this branch merges, this
+branch renumbers.
+
+**D144 — 2026-12-11 — The drive gets its dust, its dog and its trail: roadmap
+F8's art half.** F8's art list is "the drive's dust, the cattle dog's model,
+the trail markers", and all three land here. The **cattle dog** is built
+through the general 3D pipeline (`tools/props/specs/cattle-dog.json`,
+**2036 tris, 35 parts, 0.682 m** at the withers, `foreleg_paw.L` travelling
+0.154 m in the rig test): a blue-heeler grammar — short thick neck set low,
+short muzzle, low head, short front legs under a deeper barrel, tail carried
+high — because the first roll read as a horse or a mule under
+`minimax__understand_image` and the revision that made it read as "a sturdy
+herding dog" is the one committed. Its bones are named `foreleg_`/`hleg_`,
+unique to this rig, so the client's swing table carries the dog's own trot —
+a diagonal pair at a wider amplitude than the ox's, because a herding dog
+works at a trot and an ox works at a walk — and neither the horse nor the ox
+swings them. **Dogs are server-owned bodies** (D30's rule a seventh time): two
+of them, spawned on their own seeded offsets around the herd's centre on the
+herd's own RNG stream read *after* the herd's placements (D143's lesson — the
+herd's positions are established world state and the dogs do not move them),
+steered at the herd's centre outside a five-block work radius and loitering
+with the herd's own walk/pause grammar inside it, published on `/dogs` and
+inside `/entities`. The client draws them from the GLB when the server sends
+one and has **no box channel**: the dog was born through the general pipeline
+(D122) and it does not predate it.
+
+**The trail markers are the country's own, laid at startup.** Block **47**,
+material `trail_marker`: frontier boards wearing a painted drive blaze — the
+town's own `weathered_planks` as the base, a pale bone diagonal stroke kept
+*inside* the tile so one block wears one stroke and two neighbours' strokes
+never meet at a seam, chips eaten by the atlas's own noise, rust bled under
+the stroke's edge as an old coat under a fresh one. The server lays the trail
+(`crates/westworld-server/src/drive.rs`): a line from the town's west gate
+through the world's own spawn and on past it by 1.2 legs, a marker every five
+blocks, rough ground skipped (a step over two blocks is a wash, not a trail),
+and **the corral stays clear** — no marker within five blocks of the spawn,
+because the spawn is where the player lands and where the herd stands, and the
+hunt proof walks from there through that ground (verified: the hunt proof
+passes with the trail in the country; **17 markers** on the world's seed). The
+markers go through `apply_edit` (D32) — world state like every other block
+change, deterministic, and idempotent across restarts because `apply_edit`
+dedupes by position.
+
+**The drive's dust is the atlas's first alpha-shaped tile, and the vertex
+format grows a twelfth float for it.** `dust_puff` is the road's own
+`road_dust` colour modulated by the tile's noise, opaque at the heart and gone
+at the rim — the alpha shape is the tile's whole purpose, and it is what lets
+the client's dust be a puff and not a card. Every surface in the world now
+carries `alpha = 1.0` (written by the mesher, the model channel and the GLB
+channel alike); both renderers read the twelfth float — WebGL2 with blending
+on for the whole frame (SRC_ALPHA/ONE_MINUS_SRC_ALPHA is the identity for
+alpha 1.0, so the world's own read does not change) and a **soft pass** after
+the entities with depth writes off, so overlapping puffs blend instead of the
+nearer one punching a hole in the farther one; the software rasteriser blends
+per fragment the same way. The client's dust system (`dust.rs`) spawns puffs
+at the positions and velocities the server **publishes** — the client decides
+nothing about where a body is (D30) — and owns only the presentation: the
+rate, the drift, the fade, and the hour's own light weighing on the dust
+(D61). The puffs are one soft mesh per frame, rebuilt, never reallocated.
+
+**The atlas grows 150 → 152 tiles and the rule checks 316 → 326, 0
+failures.** The trail marker's structure floor took four rolls: a flat band of
+bone is a printed stripe — rule 2's own failure, and the structure floor
+measures exactly that — and the fix is that the paint goes *on* the boards,
+not over them: the board's own grain and its gaps show through the stroke,
+shaded by the board's own luminance. `cargo test --workspace` → **629 passed,
+0 failed**; `cargo clippy --workspace --all-targets -- -D warnings` → clean on
+the host **and** on `wasm32-unknown-unknown` (the app module is invisible to
+host lint); `cargo build --release` and `tools/build-wasm.sh` → finished.
+
+**The proof is before and after, at the same cameras**
+(`tools/proofs/d144-cattle-drive.{sh,py}`, daylight showcase, spawn on the
+trail's own line): the before run — origin/main's client against origin/main's
+assets — shows **empty ground where the marker stands** (the old block table
+renders block 47 as air: the negative control, not a missing feature) and **no
+dog at all**; the after run shows the blazed post at one metre, the dog
+working the herd at 2.6 m with dust at its feet, and the drive at work with
+the herd behind it (`entity_triangles` **33420**, the dog GLB in the count).
+
+**Rejected:** a box-channel dog with a GLB fallback (the dog is born through
+the general pipeline — one model, one channel, the rule D126 set for the
+rider); client-side steering of the dogs (the server owns the body, and a dog
+the client steers is a dog the second tab does not see); trail markers placed
+by players or by a tool (the trail is the country's own, laid at startup from
+the town's and the spawn's own facts); dust spawned at decided positions (the
+puffs are spawned at published positions, and the client owns the presentation
+and nothing else); a tileable blaze that wraps across block edges (one stroke
+per block, kept inside the tile); markers planted in the spawn corral (a post
+in the corral is a post the player walks into on the first errand — and the
+hunt proof walks that ground); and drawing the dust through the dynamic pass
+with depth writes on (two overlapping puffs would occlude each other instead
+of blending — the soft pass exists for exactly that).
+
+**D143 — 2026-12-11 — The herd gets branded and the ranch hand carries the
+iron: roadmap F7's art half.** F7's art list is "the branding iron, the brand
+mark, the cattleman's hat", and all three land here. The brand mark is four
+classic ranch brands — circle, bar, star, cross — generated as whole-frame
+overlays and sliced into **four atlas tiles** worn as four new blocks, ids
+**43–46** (atlas 146 → **150 tiles**, still inside the 196-cell grid); the
+branding iron and the cattleman's hat are built through the general 3D
+pipeline and composited onto the townsman — the iron into his left hand,
+the hat onto his head — and the herd ox wears the brand the server publishes
+on `/animals`, drawn from its flank at the animal's own position and yaw.
+
+**The brand is composited over the coat, not over the hide it was burned
+into.** A tile whose background were the generation's own mottled hide would
+sit on the ox's barrel — and on any block that wore it — as a square of a
+different brown: a patch, not a brand. So `brands.rs` takes only the symbol
+from the generation — the char's box, found by the same content crop the
+standing badges use (D141), inverted because a badge is bright metal struck
+on a plank while a brand is dark char burned into a hide — and the background
+every pixel that is not char keeps is the `horse_coat` tile's own. Ink is the
+linear ramp between the crop's border tone and its deepest char, so the burn's
+feathered edges and halo survive as partial ink instead of dying at a
+threshold. The composite's border is therefore the coat's own pixels by
+construction, and a test holds it: the decal on the flank reads as the coat
+with a brand burned into it from any distance, and the same tile worn as a
+block reads as a branded hide. The base atlas stays byte-reproducible from
+`materials.rs`, the rule checks run on the composite, and the four tiles
+measure mean saturation 0.15–0.22 under the 0.80 cap (**316 checks, 0
+failures**).
+
+**The bar brand took three rolls, and the record is the rolls.** Every
+generation was reviewed with `minimax__understand_image` before anything was
+committed (D141's rule). The ring (seed 7), star (seed 23) and cross (seed
+42) came back first-roll: one centered burned symbol on a plain hide. The bar
+came back seed 11 as "a stretched animal hide or carcass" and seed 99 as an
+"irregular elongated blotch" — the model reads "burned brand on leather" as
+organic shape — before seed 55 came back a rectangle with straight parallel
+edges and charred feathering, which is the one committed. All six rolls stand
+in `concept-art/brands/`. One pipeline fact the rolls taught: **mmx writes
+JPEG under a `.png` name**, and the overlay decoder asserts a PNG signature —
+each committed roll is converted to PNG24 with ImageMagick before it lands in
+`assets/overlays/`.
+
+**The iron and the hat are props, not paint — and the iron rides a posed
+bone frame.** The iron is built in its carrying orientation: grip at the model
+origin, shaft down the model's −z, plate at the bottom — because the client
+composites it into the townsman's left fist through `GltfModel::attach_frame`,
+the posed joint matrix of the forearm bone that carries the hand, times the
+grip's offset. At rest the glTF bind pose cancels out and the frame is the
+identity's own, so the iron hangs straight down from the fist the way it is
+built to hang; mid-stride the frame swings and the iron rides the arm. The hat
+is a static head offset, because the head bone is not in the client's swing
+table and the hat rides the figure untouched — the same rule the revolver's
+hip offset is built on (D140). The GLB townsman's own box hat **comes off the
+spec** (2340 → 2284 triangles): one figure never wears two hats, and the box
+channel's townsman keeps its own hat because it is a different model, drawn
+without props. The offsets are in the figure's own frame — right, up,
+forward — the way HIP is: the spec's hand at x −0.21, 0.87 up and 0.14 ahead
+becomes the −0.14 z of the exported model, the way the holster's −0.06 becomes
+the +0.06 of HIP (the exported model's forward is its −z).
+
+**`mesh` grows a matrix door, and the two doors are one rule.** `mesh_at`
+takes the placement as a whole 4×4; `mesh` builds that matrix from the pose
+and delegates, so a cast figure and a prop riding its hand are placed by one
+rule and the two can never drift. A regression test holds it vertex for
+vertex: the same pose through either door is the same geometry. The attach
+frame rides the gait (a frame that never moved would pin the iron to a fist
+that swings past it), and a bone the model does not carry is refused, not
+invented.
+
+**The server owns the brand.** Each animal's brand is drawn from the world's
+own seed at spawn — the same rule the herd's positions are placed by — and
+published with the body on `/animals` and the `/players` snapshot, the way
+every server-owned fact is (D24, D30). The client draws the brand it is told
+and never invents one: a brand past the decals the client fetched wears none,
+and a **gap never shifts the herd's brands along** — brand 1 is the bar
+whether or not the server had a ring. `BRAND_COUNT` is held to the block
+table by a test at the one place both ends meet: a brand the client has no
+tile for would draw nothing, and a tile no animal wears would be art for the
+museum. The four brands are the four most readable at game scale; the count
+is small on purpose — each brand is a generation, a roll, a tile, a block and
+a GLB, and four cover the herd's read with a number a test can hold.
+
+**The proof holds five cameras, and the triangle count is the numerical
+proof.** `tools/proofs/d143-ranching-kit.sh` runs the before (origin/main's
+client and assets) and the after (this tree) at the same daylight showcase and
+spawn: **before** is a box-hatted townsman with no iron and an unbranded herd —
+**28,776 entity triangles**; **after** is the cattleman's hat, the iron hanging
+from the left hand, and animal #7 wearing **brand 1, the bar** — **29,348
+triangles**, and the flank shot reads a horizontal bar on a lighter,
+coat-coloured patch, matching the brand the server published. The delta is arithmetic: **+572
+= hat 268 + iron 168 − box hat 56 + 8 × 24 decal triangles** — one townsman
+and eight branded oxen, exactly what was fetched. The proof also borrowed a
+lesson from D140's mistake: D140's hip shot aimed from the player's *feet*, so
+its positive pitch looked up at the ceiling; this script aims from the *eye*
+(`EYE_HEIGHT`, the sim's own constant) — looking down is negative — and its
+herd walk re-draws the nearest animal at every check, because the herd wanders
+and a fixed target walks out from under the camera.
+
+**What waits, and is named rather than pretended.** F7's server half is not
+built: brands are drawn from the seed at spawn, and there is no buying, no
+selling, no re-branding, no persisted registry — the field and the drawing are
+the half that exists now, and the registry is the next half's to build. The
+decal slab is a flat slab on a curved barrel: at proof distances it reads as a
+brand burned into the coat, but its edges stand a few millimetres proud at the
+patch's corners — the voxel grammar's answer to a curved surface, named here
+rather than hidden. The hat's crown reads tall at two metres; the cattleman's
+crease is a sculptor's detail the pipeline's primitives do not carve, and the
+silhouette carries the read.
+
+**Rejected:** compositing the brand over the generation's own hide (a patch of
+a different brown on the barrel, not a brand on the coat); keeping the box hat
+in the townsman's spec alongside the prop (two hats on one figure); assigning
+brands client-side (the server owns the fact, D30); skinning the iron into the
+townsman's spec as a hand-pinned part (the iron is a prop a ranch hand holds,
+drops and lends — the composite is D140's mechanism and the spec stays one
+figure); a curved decal that followed the barrel (the primitives have no
+curved-surface decal, and the flat slab is the voxel answer); and a fourth or
+fifth brand (four is the herd's read with a number a test can hold against the
+block table).
+
+**D142 — 2026-12-11 — The saloon wears its own room, and its doors swing on
+a body: roadmap F6's art half.** F6's art list is "the saloon interior kit —
+the bar, the bottles, the poker table, the back bar as **hero overlay**, the
+swinging doors (a server-owned hinged block, already specced as D112 and still
+unbuilt — build it here)", and all five land here. The saloon's interior is
+built into the town's plan: a bar front in plank with a bleached top that
+overhangs the customer side and a foot rail under the overhang; **eight
+back-bar bays** on the back wall over the bar top, each wearing one slice of
+the hero overlay, under a bleached crown; six bottles (four on the bar top, two
+on the crown, glass and the atlas's own lamp amber); a felt poker table — the
+atlas's field green — on four plank legs with three stools; and two lanterns on
+plank rods from the rafters wearing the same lamp amber the door lamp wears
+outside. The back bar is the hero overlay, generated, cropped and sliced into
+**eight atlas tiles** worn as eight new blocks, ids **35–42** (atlas 138 →
+**146 tiles**, still inside the 196-cell grid). And the swinging doors are
+built: a GLB leaf from the props pipeline, a server-owned mechanism ticked on
+the server's own sixty-hertz clock and published on `/entities`, composited by
+the client at the published hinge and angle, and a synthesized squeak whose
+level tracks the leaf's angular velocity. **D112's mechanism, built for the
+first time.**
+
+**The back bar is an overlay over generated planks, not a new material.** The
+mesher repeats a tile once per block, so **one bay per box** reads as one bay
+(D136's store-sign rule): the overlay is cropped, box-average downscaled to an
+8:1 band, rotated by the sign's derived mapping reused verbatim — the panel
+wears the same `+x` face with the same view basis, the viewer's right is −z —
+and composited over `weathered_planks` by tonal factor, so the base atlas stays
+byte-reproducible from `materials.rs` and the rule checks run on the composite.
+The crop is the **brightest window measured, not guessed**: the committed roll's
+brightest 128-px band is y 198..326 of 512, and the band centre is v 0.51 with
+a 0.03 inset. Two rolls were generated, style-locked to the town synthesis; the
+first (seed 7) came back too dark and muddy and carried a mirror and plants the
+reference does not have, and is rejected; the second (seed 11) is committed as
+`assets/overlays/saloon-backbar.png`. Both rolls stand in `concept-art/` as the
+runbook's evidence; the exact prompt wording is not preserved in this session's
+record, and the rolls are the record.
+
+**The saturation tame is derived, not guessed — the first formula had the
+inequality backwards.** The overlay's lantern light ran the two brightest bays
+to mean saturations of **0.807 and 0.875**, over the rulebook's 0.80 cap (rule
+3, "muted, not candy"). The first tame mixed each hot pixel toward its own grey
+by a naive factor and the test caught it at 0.770 mean: mixing toward a grey
+**darker** than the max channel *raises* saturation at a fixed mix, so the
+tame as written made the candy worse. The factor that lands S exactly on the
+cap is solved for, not assumed — `a = T·g / (max·(s−T) + T·g)`, `g` the pixel's
+own luminance — derived at the site, bounded so a black pixel is never touched,
+and measured by `no_tile_is_candy`. The eight bays now measure mean saturation
+**0.68–0.70**, the tame's cap, under the rulebook's 0.80; `check_atlas` runs on
+the composite like any other tile and the build reports **296 checks, 0
+failures**.
+
+**The interior is built, not painted (D18).** The kit is detail boxes only — no
+blocks for the furniture — so the cells stay walkable and the doorway stays
+open: the room is entered on foot, the way D112's doors assume. The materials
+satisfy the town's existing tested rules rather than adding new ones: the
+lantern rods are `plank`, because every `dark_stone` box in the town is a
+joinery frame member (D110's rule, tested) and a rod is not joinery; the stool
+bases are `plank` over a bleached post, because the weathering pass's fallen
+sign is found by "a thin bleached box on the boardwalk" and a bleached stool
+foot standing in the room would answer for it. And the saloon **no longer wears
+the generic counter** — that branch of the town plan is now the general store
+and the bank alone — and a test holds both halves: the saloon wears its own
+room (eight distinct bays, bar top, poker table, two lanterns), the store keeps
+its counter, and the doorway stays open and clear.
+
+**The doors are D112's mechanism, built to its letter.** Server-owned: an
+angle, a spring and a velocity per leaf, ticked on the server's own clock and
+published on `/entities` like every other server-owned fact (D24, D30) — the
+client draws the angle it is told and predicts nothing. **Pushed, not clicked**:
+a body within 0.85 of the pin swings the leaf the way the body is going —
+positive toward the room, negative toward the street, the sign the server owns —
+and the spring (55) and damper (7.5) carry it home, the leaf banging its stop
+at ±1.9 and losing a third of the flap to it. A body standing in the doorway
+holds the leaf ajar at 0.70 rad on its own side, the way a door hangs. The leaf
+is **not a collider**: it is detail a body pushes through, the way D112 put it —
+the world's ground is a stack of solid runs and a swinging leaf is not a voxel.
+The GLB leaf is the props pipeline's (a Z-up spec — the first Y-up draft
+rendered 0.060 m tall), 136 triangles with the leading stile travelling 0.329 m
+under the rig, and the client composites both leaves at the published hinge,
+the second turned half a circle. The squeak is synthesized in `sound.rs` —
+stick-slip, the pitch climbing through the creak, broken into slips — and
+triggered by the leaf's angular velocity above 1.1 rad/s, its gain tracking that
+speed (D112: level and pitch track angular velocity), with a 450 ms cooldown so
+a long flap creaks a time or two and not sixty times a second. `--no-town`
+publishes no doors: the negative control like everything else the server owns.
+
+**The proof taught a lesson about hands, not doors.** The two-client proof (D112
+asked for two clients) gives the eye to a browser and the hand to an HTTP client
+at the game's own sixty-batches-a-second rate — and the reason is a fact about
+the harness, learned by measuring: the server's body moves one tick's worth of
+motion per input batch it consumes, and a headless browser's frame rate feeds its
+body only ~18 irregular batches a second, so the server's side of a browser
+walker **stalls in the doorway** — and a body stalled in the doorway holds the
+leaf ajar on its own side (the mechanism working as specced) instead of flapping
+it. The HTTP walker is a client in every way the server cares about — it joins,
+it has an id, it sends real input — and at the server's own 3.4 blocks a second
+the doors flap: peaks **+0.632** in and **−0.609** out, settled at zero with the
+body away, **8 squeaks** on the watcher's own ear record (a headless browser has
+no ears; the panner's count is the proof, D65's rule). The before/after pair
+holds the camera equal across the old and new server: an empty room with the
+generic counter becomes the full kit, and the dim purple interior tint is present
+in **both** — the interior ambient the renderer has always had, not a regression
+this unit made. A door pair is also a **new entity class — 272 entity triangles
+in any town** — and two older proofs measure entity triangles as a number with
+exactly one possible cause (`horse.sh`'s control, `players.sh`'s second-tab
+draw); the same thing happened when the townsman landed (D49), and the doors get
+the same treatment — `--no-town` on those controls, each runner's comment
+recording the precedent.
+
+**What waits, and is named rather than pretended.** F6's server half is not
+built: there is no drink ordered at this bar, no poker played with F1's purse,
+no room rented for a night — the kit is the room those things will happen in,
+and the doorway is open to it. The roadmap's decisions (#2 partly — what the
+saloon is; #4 — what a drink costs) are the server half's to make.
+
+**Rejected:** roll 1 of the back bar (too dark and muddy, and it carried a mirror
+and plants the reference does not have); the saloon wearing the generic counter
+(the store keeps it; the saloon wears its own room); the doors as colliders or
+as a click (D112: pushed by a body, detail not voxel); a client-predicted door
+angle (the server owns the flap, D30); and a third generation roll to fix the
+saturation — the compositor's tame is deterministic and measured, and re-rolling
+risks the style lock the two good rolls hold.
+
+**D141 — 2026-12-10 — The town posts its ladder of standing: roadmap F5's art
+half.** F5's art list is "reputation seals/badges in the panel, the town's
+notice board showing standing", and both halves land here. Five struck town
+badges — one per rank — are generated, committed as whole-frame overlays under
+`assets/overlays/standing-*.png`, and sliced into atlas tiles by a new
+`tools/asset-gen/src/standing.rs` (atlas 133 → **138 tiles**, still inside the
+196-cell grid); five new blocks, ids **30–34**, let the world wear them; and a
+**standing board** goes up on the west boardwalk at `STANDING_X = 29.4`,
+`STANDING_Z = 32.0`, north of the notice board, wearing the five badges as
+whole-block plaques with **worst standing south and best standing north**, so
+the row reads as a ladder and not as five equals. The client's `board_view()`
+resolves a standing through the same manifest a posting's kind resolves its
+seal through (`rank_<standing>`, D137's seam), so the panel wears the town's
+badge the moment F5's server carries one.
+
+**A 32×32 tile cannot hold a struck badge's relief, so the device is asked for
+as a shape.** This cost four generation passes and the pictures said so at each
+one. The first two passes produced five clean, correct emblems — a coiled
+rattlesnake, an open eye, a boot, a spoked wheel, a horseshoe — and the contact
+sheet still came back *"internal detail is very dark"* and *"too much dark
+background around each emblem"*. A rattlesnake is a curl with a head on it, and
+at 32 pixels a curl with a head on it is a **treble clef**; the sheriff's star
+reads in the same sheet because it is a bold silhouette, so the third pass asked
+for the device *"as a BOLD SIMPLE SOLID BLACK SILHOUETTE"* on a **bright
+polished silver field** — the second pass had asked for a *dark recessed field*
+at the badge's centre, which is why every badge came back low-contrast. That
+fixed all ten. Two still did not read: the wheel came back as a spider because
+its six spokes were thin, and the boot merged into a blob, so the fourth pass
+asked for **four thick spokes** and **one thick connected mass**, and all five
+now read as skull, eye, boot, wheel and horseshoe — distinct from each other.
+The rule that fell out is the one D137 taught about sheets: **a generation that
+succeeds is not a generation that reads**, and at this size *readable* means a
+silhouette, never a relief.
+
+**The badge is isolated from the plank it is nailed to, and the seal's crop is
+the wrong instrument for it.** `icons::seal_tile` measures the sheet's tone from
+a four-pixel border ring and calls every pixel that departs from it by more than
+its delta *content*. On a parchment seal that is exactly right, because the
+sheet is flat. On a plank wall it is wrong: a plank carries grain, a knot and
+the badge's own cast shadow, so nearly the whole frame departs from the border
+ring's mean, the content box becomes the frame, and squaring the frame leaves
+the badge sitting small in a tile of dark wood. `standing::badge_tile` therefore
+measures the plank the same way but confines the search to the central 76%,
+counts a pixel only if it is really **bright** rather than merely different, and
+squares about **the badge's own centre** — not the frame's — keeping a margin so
+the badge is not cropped to its rim. A test holds the result: a rank that fills
+less than a fifth of its tile fails the build.
+
+**The board stands where a pole was not already standing on it.** The first
+placement put it at `STANDING_Z = 26.5`, directly in front of the telegraph pole
+at z 26.5, and the picture came back with a post through the middle of the
+board. The poles are at `POLES = [2, 14, 26, 38, …]` with their centres a half
+block north, so the board moved to z 32.0, into the clear span between the poles
+at 26.5 and 38.5. A test holds the placement: each rank is worn exactly once, on
+the board's street side, a whole block square, north of the notice board, and in
+ladder order.
+
+**What waits, and is named rather than pretended.** F5's server half is not
+built — there is no reputation in this tree — so the board publishes the **ladder**
+itself, the town saying how it counts a man, and no reader's rung is marked. The
+panel's `rank_<standing>` branch is the same kind of seam as D137's objective
+icons and D138's poster: it resolves when the server carries a standing and draws
+nothing until then. Of F5's art list the seals and the board are what can exist
+before F5's machinery; a player's own standing needs the server's number.
+
+**Rejected:** one contact sheet of five badges (D137's lesson — a wrong cell is
+a fraction of the ladder, and a ladder has no spare fraction); reusing
+`seal_tile` for the badges (it measured the plank's grain as badge); a dark
+recessed field at the badge's centre (it made every badge low-contrast against
+dark wood); and marking a reader's rung on the board, which would be a claim the
+server does not yet make.
+
+**D140 — 2026-12-10 — The town wears a gun belt and the revolver rides the
+hip: roadmap F4's art half.** The single-action revolver — F4's defining prop —
+is built through the general 3D pipeline (`tools/props/build.py`, the same
+headless-Blender spec-in/glTF-out the cast went through in D122/D126), the
+townsman's spec grows the gun belt it hangs from (wider belt over the old one,
+brass buckle, three cartridge loops with dark tips, and a holster on the
+**right** hip), and the client composites the revolver GLB onto that hip at
+the figure's own yaw. The split is named, not hidden: of F4's art list — "the
+revolver as a prop, the gun belt and holster, the muzzle flash, the bullet,
+the duel street dressing, the Dead Eye grading" — the revolver, the belt and
+the holster are what can exist before F4's server code; the muzzle flash and
+the bullet need the shot to exist as server state, the duel street dressing
+needs the duel, and the Dead Eye grading needs the mechanic, so like D137's
+objective icons (which waited for the board's kinds) and the jail door D138
+named for the server's jail, they wait for F4's machinery, and this entry says
+so rather than pretending F4's art is done.
+
+**The gun is built in the orientation the game draws it, because the pose
+cannot tilt it.** The client's `Pose` carries a position, a yaw, a gait and a
+stride — no pitch. A gun that has to hang muzzle-down from a hip that turns
+with the body therefore bakes its hanging orientation into the model: built in
+Blender space with the muzzle at −z (down), the grip at +z (up) leaning
+16° forward, the drum's axis vertical, and `+y` the same "forward" the
+townsman faces, so the barrel offsets toward his front when it hangs at his
+side. The origin is the **frame** — where the hand would be — and the client
+places it at the holster's mouth with a hip offset of `[0.172, 1.03, 0.06]`
+in the exported frame, turned by the figure's yaw with the same rotation
+`GltfModel::mesh` applies to its vertices, pulled out and applied to the
+offset. The gun stays on the same hip at every heading; a test pins the
+centroid's ride at yaw 0 and yaw π/2. Change the orientation and the composite
+hangs the gun backwards, so `the_revolver_glb_parses_in_holstered_orientation`
+pins the contract: the barrel runs down, the grip runs up, and the whole prop
+is under a hand's breadth across.
+
+**The right hip is a derivation, not a guess.** The spec's bones are named
+`.L` on the `+x` side — a mirage the D128 author left, harmless because the
+gait is symmetric — so "which hip" was settled with the right-hand rule
+instead of the bone names: the figure faces `+y` and stands `+z`-up, and
+forward × up = ŷ × ẑ = `+x`, the right-hand side. A gun belt worn on the
+draw hand is the western convention, and the pipeline render confirms it:
+the holster sits on the figure's right, the viewer's left when he faces the
+camera. The holster hangs from the belt's outer edge a hand's breadth behind
+the hip's centreline so it rests against the thigh instead of sinking into
+it; the in-game hip shot reads "seated in a holster pressed against the
+hip/thigh, with minor intersection normal for a holstered weapon" — the
+gun is **empty-looking on purpose**: the revolver itself is the standalone
+GLB, not a part baked into the figure, so what a player sees at the hip is
+the pipeline's prop.
+
+**The silhouette had to earn the read, and the vision said so twice.** The
+first revolver render read as "a tilted post with a thin thing sticking
+sideways" — the drum merged into the frame, the grip was a post, and at
+lens 80 and 0.48 m back the 16:9 frame (whose **vertical** field is the
+narrow one) cropped the grip off the top. The fix is the stepped-width
+vertical stack the eye reads a revolver by: thin flared grip with a rounded
+butt < narrower frame < the wide fluted drum stepping out past both < the
+thin barrel running down and forward of it, with a dark muzzle disc, a front
+sight, the hammer at the frame's top rear and the guard and trigger under
+it. Six near-black flutes are embedded flush in the drum's surface so the
+drum reads as a cylinder and not a block. The render cameras moved out to
+lens 40 at 0.84 m, which covers 0.42 m vertically and frames the 0.30 m gun
+with margin; the lesson is written into the spec's `_render_comment` so it
+is not re-learned. Three review passes went into the prop's read — the
+contract warns three is a failure of planning — and the third pass stopped
+at "the side view reads as a stylized revolver" rather than chasing the
+last pixel: the in-game composite, not the pipeline render, is the judge.
+
+**The rig is minimal and real, and proven on the part F4 will move.** Two
+bones: `root` up the gun's axis, and `cylinder` down the drum's own spin
+axis. The client's swing table does not know `cylinder`, so the gait never
+touches it — it exists so the drum can be spun, and the pipeline's pose test
+spins it 50° and measures 2.8 cm of travel on the drum's surface, over the
+2 cm floor: the rig is proven on the exact motion F4's firing animation will
+need. The materials are the three atlas tiles the prop is drawn with —
+`dark_stone` for the barrel, drum and frame (the grey that reads as gunmetal
+against dark cloth), `horse_dark` for the hammer, trigger, flutes, sights and
+muzzle, `leather` for the grip — plus `lamp_amber` for the buckle; all four
+are existing atlas tiles, so the base atlas stays byte-reproducible and the
+revolver lands on tiles that already exist (the townsman's spec grows a
+seventh material entry for the buckle; nothing is painted).
+
+**The proof is the picture, and the number is the delta.**
+`tools/proofs/d140-armed-townsman.{py,sh}` runs the same daylight showcase as
+D128's proof (`--hour 11 --day-length 86400`, D125's trap) at the same spawn:
+the **before** run is `origin/main`'s client against `origin/main`'s assets —
+the new server binary runs with `--root` pointing at a throwaway worktree, so
+it serves the old GLB and the old wasm with no old server build — and the
+**after** run is this tree. The observer's `entity_triangles` moves
+**27,952 → 28,504**: the townsman's GLB re-based 2208 → 2340 with the gun
+belt (132) plus the revolver's 420, exactly the 552 the delta shows — the
+client drew what the server served. The routes say the same: the townsman
+GLB 200 at 292,280 → 314,424 bytes; the revolver GLB **404 before, 200 after**
+at 62,704 bytes — the unarmed country 404s exactly as the unarmed client
+expects. The pictures: `docs/proofs/d140-armed-townsman-{before,after}-
+{street,closeup,hip}.png`. The before-hip shot carries no gun belt; the
+after-closeup reads "a holster or revolver at the figure's right hip" with the
+belt's gold buckle; the after-hip reads the revolver seated in its holster,
+grip out, barrel sheathed. Two tests join the suite — the hip composite's
+centroid ride at two yaws, and the holstered-orientation parse pin — and the
+townsman's tri-count pin re-based; the client's lib suite stands at **188**.
+
+**The number.** D140: `origin/main` ends at D138 (PR #71, merged), and the
+features worktree's `feat/f2-jobs-that-pay` **claims D139 for F2** in its
+committed HANDOFF entry ("D139 is the number — checked at claim time"),
+though it is unmerged. This branch was cut believing D139 was free and was
+renumbered when the claim was found: the earlier documented claim stands, and
+the open branch renumbers — this one. If the features track's next unit needs
+D140 before this branch merges, this branch renumbers again.
 **D139 — 2026-12-10 — Phase 2, F2 lands: jobs that pay. The board's postings
 become contracts: a posting can carry an **objective** — kill N of a thing,
 deliver N of an item, reach a place — the server tracks the taker's progress

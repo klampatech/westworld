@@ -6,6 +6,7 @@
 //! player is asking for.
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::atomic::AtomicBool;
 
@@ -20,7 +21,10 @@ use westworld_core::Chunk;
 use westworld_sim::{PlayerInput, TICK};
 
 use crate::audio::Audio;
-use crate::game::{AnimalEntity, Game, HorseEntity, NpcEntity, RemotePlayer, WorldClock};
+use crate::game::{
+    AnimalEntity, DogEntity, DoorEntity, Game, HorseEntity, NpcEntity, RemotePlayer, StakeEntity,
+    WorldClock,
+};
 use crate::input::{attach, Input};
 use crate::net::{fetch_bytes, fetch_text, get_json, post_json};
 use crate::predict::{Answer, Predictor};
@@ -60,6 +64,11 @@ struct App {
     game: Game,
     renderer: WebGl2Renderer,
     input: Rc<RefCell<Input>>,
+    /// The drive's dust (D144, roadmap F8): the puffs in the air, spawned at
+    /// the positions and velocities the server publishes and drawn through
+    /// the renderer's soft pass. The client owns the presentation — the rate,
+    /// the drift, the fade — and none of it is a fact about the world.
+    dust: crate::dust::Dust,
     last: f64,
     accumulator: f32,
     ready: bool,
@@ -137,6 +146,10 @@ struct App {
     /// How fast the body was falling last frame, so a landing is as loud as
     /// the fall was.
     fall_speed: f32,
+    /// When each door last squeaked (D112): the squeak tracks the leaf's
+    /// angular speed, and a cooldown keeps a long flap from ringing every
+    /// frame of it.
+    door_squeak_at: HashMap<u32, f64>,
     /// Where the town is, as the server published it. `None` in a country
     /// with no town, which is the negative control for the town's ambience.
     town: Option<[f32; 2]>,
@@ -306,6 +319,63 @@ async fn boot(canvas: HtmlCanvasElement, _canvas_id: &str) -> Result<(), JsValue
         Err(_) => None,
     };
 
+    // The rigged GLB revolver (D140): the single-action the 3D pipeline
+    // built in holstered orientation, composited onto the townsman's hip at
+    // his own yaw. Optional the same way the cast's are — a server without it
+    // leaves its figures unarmed — and a client that cannot parse it says so
+    // instead of drawing nothing.
+    let gltf_revolver = match fetch_bytes("/models/revolver/revolver-rigged.glb").await {
+        Ok(bytes) => match crate::gltf::GltfModel::parse(&bytes) {
+            Ok(model) => Some(model),
+            Err(why) => {
+                return Err(JsValue::from_str(&format!(
+                    "the revolver is not a GLB this client reads: {why}"
+                )))
+            }
+        },
+        Err(_) => None,
+    };
+
+    // The ranching kit (D143, roadmap F7): the branding iron that rides the
+    // townsman's hand, the cattleman's hat that rides his head, and the four
+    // brand decals that ride the herd's flanks at the server's published
+    // brand. Optional the same way the cast's are — a server without them
+    // leaves its figures unarmed, unhatted and its herd unbranded — and a
+    // client that cannot parse one says so instead of drawing nothing.
+    async fn fetch_glb(path: &str, what: &str) -> Result<Option<crate::gltf::GltfModel>, JsValue> {
+        match fetch_bytes(path).await {
+            Ok(bytes) => match crate::gltf::GltfModel::parse(&bytes) {
+                Ok(model) => Ok(Some(model)),
+                Err(why) => Err(JsValue::from_str(&format!(
+                    "the {what} is not a GLB this client reads: {why}"
+                ))),
+            },
+            Err(_) => Ok(None),
+        }
+    }
+    let gltf_iron = fetch_glb(
+        "/models/branding-iron/branding-iron-rigged.glb",
+        "branding iron",
+    )
+    .await?;
+    let gltf_hat = fetch_glb(
+        "/models/cattleman-hat/cattleman-hat-rigged.glb",
+        "cattleman's hat",
+    )
+    .await?;
+    // The brands keep their indices: brand 1 is the bar whether or not the
+    // server had a ring, or a cross. A partial fetch leaves a gap, and a gap
+    // wears no brand — it does not shift the herd's brands along.
+    let mut gltf_brands: Vec<Option<crate::gltf::GltfModel>> = Vec::new();
+    for (path, what) in [
+        ("/models/brand-ring/brand-ring-rigged.glb", "ring brand"),
+        ("/models/brand-bar/brand-bar-rigged.glb", "bar brand"),
+        ("/models/brand-star/brand-star-rigged.glb", "star brand"),
+        ("/models/brand-cross/brand-cross-rigged.glb", "cross brand"),
+    ] {
+        gltf_brands.push(fetch_glb(path, what).await?);
+    }
+
     // The rigged GLB herd ox (D130): the longhorn the 3D pipeline built,
     // drawn on every body the server publishes at /animals. Optional the same
     // way the horse, the rider and the townsman are — a server without it
@@ -317,6 +387,58 @@ async fn boot(canvas: HtmlCanvasElement, _canvas_id: &str) -> Result<(), JsValue
             Err(why) => {
                 return Err(JsValue::from_str(&format!(
                     "the rigged herd ox is not a GLB this client reads: {why}"
+                )))
+            }
+        },
+        Err(_) => None,
+    };
+
+    // The rigged GLB cattle dog (D144, roadmap F8): the herding dog the 3D
+    // pipeline built, drawn on every body the server publishes at /dogs.
+    // Optional the same way the cast's are — a server without it leaves the
+    // drive without its dog — and a client that cannot parse it says so
+    // instead of drawing nothing.
+    let gltf_dog = match fetch_bytes("/models/cattle-dog/cattle-dog-rigged.glb").await {
+        Ok(bytes) => match crate::gltf::GltfModel::parse(&bytes) {
+            Ok(model) => Some(model),
+            Err(why) => {
+                return Err(JsValue::from_str(&format!(
+                    "the rigged cattle dog is not a GLB this client reads: {why}"
+                )))
+            }
+        },
+        Err(_) => None,
+    };
+
+    // The rigged GLB saloon door leaf (D142, roadmap F6): the batwing leaf
+    // the 3D pipeline built in its closed orientation with the pin at the
+    // model origin, composited at the server's published hinge and angle.
+    // Optional the same way the cast's are — a server without it leaves the
+    // doors undrawn — and a client that cannot parse it says so instead of
+    // drawing nothing.
+    // The rigged GLB claim stake (D145, roadmap F9): the surveyor's post the
+    // 3D pipeline built, drawn at every stake the server publishes. Optional
+    // the same way the cast's are — a server without it leaves the plat
+    // unstaked — and a client that cannot parse it says so instead of drawing
+    // nothing.
+    let gltf_stake = match fetch_bytes("/models/claim-stake/claim-stake-rigged.glb").await {
+        Ok(bytes) => match crate::gltf::GltfModel::parse(&bytes) {
+            Ok(model) => Some(model),
+            Err(why) => {
+                return Err(JsValue::from_str(&format!(
+                    "the claim stake is not a GLB this client reads: {why}"
+                )))
+            }
+        },
+        Err(_) => None,
+    };
+
+    let gltf_door = match fetch_bytes("/models/saloon-door/saloon-door-rigged.glb").await {
+        Ok(bytes) => match crate::gltf::GltfModel::parse(&bytes) {
+            Ok(model) => Some(model),
+            Err(why) => {
+                return Err(JsValue::from_str(&format!(
+                    "the saloon door is not a GLB this client reads: {why}"
                 )))
             }
         },
@@ -381,10 +503,31 @@ async fn boot(canvas: HtmlCanvasElement, _canvas_id: &str) -> Result<(), JsValue
     if let Some(glb) = gltf_townsman {
         game.set_gltf_townsman(glb);
     }
+    if let Some(glb) = gltf_revolver {
+        game.set_gltf_revolver(glb);
+    }
+    if let Some(glb) = gltf_iron {
+        game.set_gltf_iron(glb);
+    }
+    if let Some(glb) = gltf_hat {
+        game.set_gltf_hat(glb);
+    }
+    if gltf_brands.iter().any(|b| b.is_some()) {
+        game.set_gltf_brands(gltf_brands);
+    }
     game.set_player_model(player_model);
     game.set_animal_model(animal_model);
     if let Some(glb) = gltf_animal {
         game.set_gltf_animal(glb);
+    }
+    if let Some(glb) = gltf_dog {
+        game.set_gltf_dog(glb);
+    }
+    if let Some(glb) = gltf_door {
+        game.set_gltf_door(glb);
+    }
+    if let Some(glb) = gltf_stake {
+        game.set_gltf_stake(glb);
     }
     game.client = client.clone();
     game.teleport(spawn);
@@ -396,6 +539,7 @@ async fn boot(canvas: HtmlCanvasElement, _canvas_id: &str) -> Result<(), JsValue
         game,
         renderer,
         input,
+        dust: crate::dust::Dust::new(),
         last: performance.now(),
         accumulator: 0.0,
         palette: Palette::default(),
@@ -432,6 +576,7 @@ async fn boot(canvas: HtmlCanvasElement, _canvas_id: &str) -> Result<(), JsValue
         steps: 0,
         was_grounded: true,
         fall_speed: 0.0,
+        door_squeak_at: HashMap::new(),
         town: None,
         board_pos: None,
         board_answer: None,
@@ -686,6 +831,28 @@ fn frame(app: &Rc<RefCell<App>>, now: f64) {
         };
         audio.start_bed("town", town);
         audio.set_bed_gain("town", town);
+
+        // The saloon's doors (D112): the squeak tracks the leaf's angular
+        // speed — a door nudged open is a quiet creak, one shoved through is
+        // a proper flap — and the cooldown keeps a long flap from ringing
+        // every frame of it. The server owns the angle; the ear reads it.
+        let squeaks: Vec<(u32, [f32; 3], f32)> = app
+            .game
+            .doors
+            .iter()
+            .filter(|d| d.vel.abs() > SQUEAK_SPEED)
+            .filter(|d| {
+                app.door_squeak_at
+                    .get(&d.id)
+                    .map(|t| now - *t > SQUEAK_COOLDOWN)
+                    .unwrap_or(true)
+            })
+            .map(|d| (d.id, d.hinge, (d.vel.abs() * SQUEAK_GAIN).clamp(0.08, 0.4)))
+            .collect();
+        for (id, hinge, gain) in squeaks {
+            app.door_squeak_at.insert(id, now);
+            play_at(&app, "door_squeak", gain, hinge);
+        }
     }
 
     // The camera catches up with a body the server moved.
@@ -1068,6 +1235,73 @@ fn frame(app: &Rc<RefCell<App>>, now: f64) {
                         yaw: a.get("yaw").and_then(|y| y.as_f64()).unwrap_or(0.0) as f32,
                         velocity: vec3(a.get("velocity")).unwrap_or([0.0; 3]),
                         distance: a.get("distance").and_then(|d| d.as_f64()).unwrap_or(0.0) as f32,
+                        // The brand (D143): the server owns it, the client
+                        // draws the one it is told. An animal published
+                        // without a brand wears brand 0 — the ring — which is
+                        // a server that has not caught up with F7, not a
+                        // client that invented one.
+                        brand: a.get("brand").and_then(|b| b.as_u64()).unwrap_or(0) as u32,
+                    })
+                })
+                .collect();
+            // The saloon's doors (D112's mechanism, roadmap F6): the server
+            // owns the angle, the spring and the flap, and publishes them
+            // like every other server-owned fact. A country with no town
+            // publishes no doors, and this client draws none — the negative
+            // control the board and the shop use, not a missing feature.
+            // The drive's dogs (D144, roadmap F8): bodies the server owns and
+            // steers at the herd's centre, published like every other
+            // server-owned body. A country with no herd publishes no dogs,
+            // which is the same negative control the herd uses.
+            let dog_list = answer
+                .get("dogs")
+                .and_then(|d| d.as_array())
+                .cloned()
+                .unwrap_or_default();
+            let dogs: Vec<DogEntity> = dog_list
+                .iter()
+                .filter_map(|d| {
+                    Some(DogEntity {
+                        id: d.get("id")?.as_u64()? as u32,
+                        position: vec3(d.get("position"))?,
+                        yaw: d.get("yaw").and_then(|y| y.as_f64()).unwrap_or(0.0) as f32,
+                        velocity: vec3(d.get("velocity")).unwrap_or([0.0; 3]),
+                        distance: d.get("distance").and_then(|x| x.as_f64()).unwrap_or(0.0) as f32,
+                    })
+                })
+                .collect();
+            // The town's claim stakes (D145, roadmap F9): static bodies the
+            // server placed at startup and publishes like every other
+            // server-owned body. A country with no town publishes no stakes,
+            // which is the negative control the herd and the dogs use.
+            let stake_list = answer
+                .get("stakes")
+                .and_then(|s| s.as_array())
+                .cloned()
+                .unwrap_or_default();
+            let stakes: Vec<StakeEntity> = stake_list
+                .iter()
+                .filter_map(|s| {
+                    Some(StakeEntity {
+                        position: vec3(s.get("position"))?,
+                        yaw: s.get("yaw").and_then(|y| y.as_f64()).unwrap_or(0.0) as f32,
+                    })
+                })
+                .collect();
+            let door_list = answer
+                .get("doors")
+                .and_then(|d| d.as_array())
+                .cloned()
+                .unwrap_or_default();
+            let doors: Vec<DoorEntity> = door_list
+                .iter()
+                .filter_map(|d| {
+                    Some(DoorEntity {
+                        id: d.get("id")?.as_u64()? as u32,
+                        leaf: d.get("leaf")?.as_u64()? as u32,
+                        hinge: vec3(d.get("hinge"))?,
+                        angle: d.get("angle").and_then(|a| a.as_f64()).unwrap_or(0.0) as f32,
+                        vel: d.get("vel").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32,
                     })
                 })
                 .collect();
@@ -1078,6 +1312,9 @@ fn frame(app: &Rc<RefCell<App>>, now: f64) {
             app.game.set_entities(entities);
             app.game.set_world_state(npcs, clock);
             app.game.set_animals(animals);
+            app.game.set_dogs(dogs);
+            app.game.set_stakes(stakes);
+            app.game.set_doors(doors);
         });
     }
 
@@ -1192,6 +1429,28 @@ fn frame(app: &Rc<RefCell<App>>, now: f64) {
     // every frame because they are posed every frame (D47).
     let entities = app.game.entity_meshes();
     app.renderer.set_dynamic(&entities);
+
+    // The drive's dust (D144, roadmap F8): puffs spawned at the herd's and
+    // the dogs' published positions and velocities, advanced one frame, and
+    // drawn through the soft pass. The client decides nothing about where a
+    // body is (D30); it owns the rate, the drift and the fade, and none of
+    // that is a fact about the world.
+    {
+        let mut sources: Vec<([f32; 3], [f32; 3])> = Vec::new();
+        for a in app.game.animals.iter() {
+            sources.push((a.position, a.velocity));
+        }
+        for d in app.game.dogs.iter() {
+            sources.push((d.position, d.velocity));
+        }
+        let light = app.game.clock.light;
+        app.dust.update(dt, &sources, light);
+        let soft = app.dust.mesh(&app.game.atlas, light);
+        match soft {
+            Some(mesh) => app.renderer.set_soft(&[mesh]),
+            None => app.renderer.set_soft(&[]),
+        }
+    }
 
     // Drop what the camera has walked away from.
     for key in app.game.chunks_to_drop() {
@@ -1518,6 +1777,17 @@ pub const REACH: f32 = 6.0;
 /// costs the hunt.
 pub const HIT_REACH_GUESS: f32 = 4.5;
 
+/// The saloon door's squeak (D112): the leaf must be moving at least this
+/// fast, in radians per second, for the hinge to complain — a door hanging
+/// still is silent, and a door the spring is carrying home quietly is not.
+const SQUEAK_SPEED: f32 = 1.1;
+/// How long after one squeak the next is allowed, milliseconds: a long flap
+/// creaks a time or two, not sixty times a second.
+const SQUEAK_COOLDOWN: f64 = 450.0;
+/// How loud the squeak is per radian per second of leaf speed, before the
+/// clamp: a shove is louder than a nudge, the way D112 specced it.
+const SQUEAK_GAIN: f32 = 0.09;
+
 /// The hotbar, for the page to draw. The ids and names are the server's.
 #[wasm_bindgen]
 pub fn hotbar() -> String {
@@ -1814,6 +2084,22 @@ pub fn board_view() -> String {
     // know it. The page draws no badge the server's country did not name.
     if let Some(badge) = icon_tile(&app, "badge_sheriff") {
         view["badge"] = badge;
+    }
+    // The ladder of standing (D141, roadmap F5): F5's server will carry a
+    // standing per town and a role axis, and the name it carries names a
+    // material in the atlas the same way a posting's kind names its seal —
+    // `rank_<standing>`. The manifest resolves it and the page draws it; until
+    // the server carries one this branch simply never fires, and no panel
+    // wears a badge the town's own country did not name. The town's standing
+    // board on the boardwalk wears the same five tiles as blocks (D141).
+    if let Some(standing) = view
+        .get("standing")
+        .and_then(|s| s.as_str())
+        .map(str::to_string)
+    {
+        if let Some(rank) = icon_tile(&app, &format!("rank_{standing}")) {
+            view["standing_icon"] = rank;
+        }
     }
     if let Some(postings) = view.get_mut("postings").and_then(|p| p.as_array_mut()) {
         for posting in postings.iter_mut() {
@@ -2269,6 +2555,7 @@ pub fn hud() -> String {
             }),
             "npcs": app.game.npcs.len(),
             "players": app.game.players.len(),
+            "doors": app.game.doors.len(),
             "audio": app.audio.as_ref().map(|a| a.stats()),
             "town": app.town,
             "board_refusal": app.board_refusal,
@@ -2399,6 +2686,35 @@ pub fn animals() -> String {
                         "position": a.position,
                         "yaw": a.yaw,
                         "distance": a.distance,
+                        "brand": a.brand,
+                    })
+                })
+                .collect(),
+        )
+        .to_string()
+    })
+}
+
+/// The drive's dogs this client can see, as the server published them (D144,
+/// roadmap F8). The proofs read them the way they read the herd (D39): the
+/// client's own numbers, and what a proof quotes.
+#[wasm_bindgen]
+pub fn dogs() -> String {
+    APP.with(|slot| {
+        let Some(app) = slot.borrow().clone() else {
+            return "[]".to_string();
+        };
+        let app = app.borrow();
+        serde_json::Value::Array(
+            app.game
+                .dogs
+                .iter()
+                .map(|d| {
+                    serde_json::json!({
+                        "id": d.id,
+                        "position": d.position,
+                        "yaw": d.yaw,
+                        "distance": d.distance,
                     })
                 })
                 .collect(),

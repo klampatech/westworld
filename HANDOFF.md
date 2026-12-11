@@ -3,6 +3,562 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+## 2026-12-11 — The town's plat is staked: roadmap F9's art half, first part
+
+→ **D145**: the **claim stake** is built through the general 3D pipeline
+→ (`tools/props/specs/claim-stake.json`, **76 tris, 5 parts, 1.353 m**, its
+→ placard travelling **0.200 m** in the rig test) — a hand-driven tar-dipped
+→ post leaning three degrees, a sun-bleached placard, a leather collar and two
+→ strips of undyed cloth — and **four of them stand at the corners of the
+→ town's plat**: a new server module (`crates/westworld-server/src/claims.rs`)
+→ places them at startup on the pad's own corners (D31's rectangle, expanded by
+→ the pad margin), each standing on the ground height of its own column and
+→ facing the town it marks, deterministic, and `--no-town` takes them with the
+→ town. They are published on `/entities` as `stakes` (D30's rule an eighth
+→ time), the GLB is served at `/models/claim-stake/claim-stake-rigged.glb`,
+→ and the client draws each at its published position and yaw with gait and
+→ stride zero — a stake is static, and there is nothing for the client to
+→ advance. No box channel: the stake was born through the general pipeline
+→ (D122). The base atlas is untouched (four existing tiles ride the model).
+
+- **ROADMAP F9 ART** — with the split named: the **claim stake** is in the
+  game and photographed; the **deed hero overlay** and the **surveyor's
+  tools** wait (the deed is a document that needs F9's claim state to be about,
+  and the tools are a second prop the model window left no room for). The unit
+  is the highest-ranked feature with no `ROADMAP F<n> ART` marker after F8
+  (D144). **D145** is the number: `origin/main` ends at D144 (`9659797`) and
+  no open remote head claims D145 or above (every head on `origin` checked).
+
+- **Landed as an art unit** on branch `feat/d145-claim-stake`, cut from
+  `origin/main` at `9659797` (the D144 merge).
+
+- **What was run, and what it printed.** `cargo test -p westworld-server
+  claims` → **3 passed** (the plat is staked and deterministic; every stake
+  stands on its own ground; every stake faces the town). `cargo test -p
+  westworld-client --lib` → **195 passed**, including the new
+  `the_plats_stakes_are_drawn_where_the_server_put_them` (the committed GLB
+  parses; an unpublished country draws nothing; a published stake is drawn and
+  its centroid stands above the ground it was published at). `cargo test
+  --workspace` → **all suites green, 0 failed**. `cargo fmt --all` → clean.
+  `cargo clippy --workspace --all-targets -- -D warnings` → clean, and the
+  same for `--target wasm32-unknown-unknown` (the app module is invisible to
+  host lint, so the wasm target is linted for real). `cargo build --release`
+  → finished. `tools/build-wasm.sh` → `client_bg.wasm` **2,727,225 bytes**.
+  The GLB: **76 tris, 5 parts, 1.353 m**, rig test moves the placard **0.200
+  m**, block remesh written. The server prints **"stakes — the plat is staked
+  — 4 corner stakes"**; `/entities` answers four stakes (the SW at [10.5, 63.0,
+  -6.5]); the GLB route answers **200, 14,984 bytes**. The picture:
+  `tools/proofs/d145-claim-stakes.sh` starts the daylight showcase (`--hour 11
+  --day-length 86400`, spawn `16,-3`) and shoots the SW corner stake at yaw
+  2.5 → `docs/proofs/d145-claim-stake.png`, plus the posed rig render at
+  `docs/proofs/d145-claim-stake-rig.png`.
+
+- **What was looked at, and what it showed.** Every generation was reviewed
+  with `minimax__understand_image` before anything was committed (D141's
+  rule). The stake's **first roll read as a marker post but the placard was
+  oversized and the cap floated** — the vision said so in those words; the
+  revision that shrank the placard to the post's width, aligned it to the
+  post's three-degree lean, dropped the cap and tightened the ribbons is the
+  one committed, and it reads as **"a frontier boundary marker… the upright
+  timber, crossbars, attached notices… suggest a surveyed claim post or
+  territorial marker"** with no floating parts. The in-game shot was found by
+  sweeping the camera: at yaw π the stake stood at the frame's far left behind
+  the debug overlay, and at yaw 2.5 it stands **near the centre of the frame,
+  its pale placard and cloth strips reading against the sandy ground** — the
+  picture is the deliverable, and the picture shows the stake. The first four
+  yaw sweeps showed no stake and that was a camera question, not a draw
+  question: the GLB route answered 200, the wasm carried the stake code
+  (`strings` finds `claim-stake` in `client_bg.wasm`), and the sweep found it.
+
+- **NOT verified.** Nothing here was played by a human — the stake is proven
+  by the picture, the triangle count and the unit tests, not by a hand on a
+  keyboard. **The before/after pair is simplified to the after shot**: the
+  negative control is the existing `--no-town` grammar (a country with no town
+  publishes no stakes and draws nothing), and the model window closed before a
+  second server could be shot; the after shot is the deliverable. **F9's
+  server half does not exist**: there is no player claim, no deed, no tax —
+  the stakes mark the town's plat, which is the town's own fact, and the
+  features track owns the machinery that makes a stake somebody's. The stake's
+  cloth strips read as stiff at proof distance — named here rather than
+  hidden.
+
+- **The ONE next task.** The next roadmap feature with no `ROADMAP F<n> ART`
+  marker is **F10 — professions**: its art half is the panel's roster face and
+  whatever the roster's four professions wear or carry. F9's art is partly
+  done (the stake); the deed hero overlay and the surveyor's tools are F9's
+  remaining art and are the natural next art unit if F10's features track is
+  still ahead of it — check the features track's position before picking.
+
+## 2026-12-11 — The drive gets its dust, its dog and its trail: roadmap F8's
+→ art half
+
+→ **D144**: the cattle dog is built through the general 3D pipeline
+→ (`tools/props/specs/cattle-dog.json`, **2036 tris, 35 parts, 0.682 m**, its
+→ `foreleg_paw.L` travelling 0.154 m in the rig test) — a blue-heeler grammar
+→ that reads as "a sturdy herding dog" under `minimax__understand_image`
+→ after the first roll read as a horse or a mule; **two dogs are server-owned
+→ bodies** (D30's rule a seventh time) spawned on the herd's own RNG stream
+→ *after* the herd's placements (D143's lesson — the dogs do not move the
+→ herd), steered at the herd's centre outside a five-block work radius and
+→ loitering inside it, published on `/dogs` and inside `/entities`, drawn from
+→ the GLB with **no box channel** (the dog was born through the general
+→ pipeline, D122). The **trail markers** are block **47**, material
+→ `trail_marker`: frontier boards wearing a painted bone blaze, laid at
+→ startup by `crates/westworld-server/src/drive.rs` from the town's west gate
+→ through the spawn and on past it — **17 markers** on the world's seed, rough
+→ ground skipped, and **the corral stays clear** (no marker within five blocks
+→ of the spawn). The **drive's dust** is the atlas's first alpha-shaped tile
+→ (`dust_puff`): the vertex format grows a **twelfth float (alpha)**, every
+→ surface writes 1.0, and the client's dust system spawns puffs at the
+→ positions and velocities the server **publishes** — the client owns the rate,
+→ the drift, the fade and nothing else. Atlas **150 → 152 tiles** of the
+→ 196-cell grid, sha256 `1d380ae72ec2683a95704ffc…`.
+
+- **ROADMAP F8 ART** — the unit is the **highest-ranked feature with no
+  `ROADMAP F<n> ART` marker**: F1 (D136), F2 (D137), F3 (D138), F4 (D140), F5
+  (D141), F6 (D142) and F7 (D143) all carry one, so this unit is **F8 —
+  cattle drives and roundups**. Of F8's art list — **the drive's dust, the
+  cattle dog's model, the trail markers** — **all three are here**. **D144** is
+  the number: `origin/main` ends at D143 (`7b298e4`) and no open remote head
+  claims D144 or above (every head on `origin` checked).
+
+- **Landed as an art unit** on branch `feat/d144-cattle-drive`, cut from
+  `origin/main` at `7b298e4` (the D143 merge).
+
+- **What was run, and what it printed.** `cargo run --release -p asset-gen --
+  build` → **atlas 152 tiles**, sha256 `1d380ae72ec2683a95704ffc…`; `--check`
+  → **326 checks, 0 failures** (the trail marker and the dust puff measured,
+  the trail marker's structure floor holding after four rolls — a flat band of
+  bone is a printed stripe, and the fix is that the paint goes *on* the boards,
+  not over them). `cargo test -p asset-gen` → **97 passed**, including the new
+  `drive` tests (the marker is boards with a bone blaze, the puff is opaque at
+  the heart and gone at the rim, both deterministic). `cargo test --workspace`
+  → **629 passed, 0 failed**, including the new server tests (the trail is laid
+  and deterministic, the corral stays clear, the drive keeps its dogs and they
+  work the herd) and the client's dust tests. `cargo clippy --workspace
+  --all-targets -- -D warnings` → **clean on the host and on
+  `wasm32-unknown-unknown`** (the app module is invisible to host lint, so the
+  wasm target is linted for real). `cargo build --release` → finished;
+  `tools/build-wasm.sh` → `client_bg.wasm` **2,724,768 bytes**. The GLB: the
+  dog **0.682 m, 2036 tris, 35 parts**, `foreleg_paw.L` travelling 0.154 m, its
+  block remesh **1888 verts, 944 tris**. The server prints **"2 working the
+  herd, on a trail of 17 markers"**; `/dogs` answers two dogs; the dog GLB
+  route answers **200, 264,684 bytes**.
+
+- **What was looked at, and what it showed.** Every generation was reviewed
+  with `minimax__understand_image` before anything was committed (D141's rule).
+  The dog's **first roll read as a horse, a mule or a donkey** — long upright
+  neck, long muzzle, long straight front legs, hoof-like feet — and the
+  revision that made it read as **"a dog, plausibly a sturdy herding/cattle
+  dog"** is the one committed: shorter thicker neck set lower, shorter muzzle,
+  low head, short front legs under a deeper barrel, tail carried higher. The
+  trail tile reads as **weathered wood with a worn pale diagonal blaze** and
+  the dust puff as **a soft irregular blob of road dust**, both confirmed on
+  the atlas crop. The before/after pair (`tools/proofs/d144-cattle-drive.sh`
+  → `docs/proofs/d144-cattle-drive-{before,after}-{trail,dog,drive}.png`) holds
+  three cameras across the old and the new client at the same daylight showcase
+  and spawn: **before** is **empty ground where the marker stands** (the old
+  block table renders block 47 as air — the negative control, not a missing
+  feature) and **no dog at all**; **after** is the blazed post at one metre,
+  the dog working the herd at 2.6 m **with dust at its feet**, and the drive at
+  work with the herd behind it — **33,420 entity triangles**, the dog GLB in
+  the count. **The hunt proof passes with the trail in the country** — the
+  spawn-clear rule is what keeps it passing: the proof walks from the spawn
+  through the corral, and a post planted there is a post the player walks into
+  on the first errand.
+
+- **The vertex format grew a twelfth float, and the world's own read does not
+  change.** Every surface — mesher, model channel, GLB channel — writes
+  `alpha = 1.0`; WebGL2 carries it as attribute 7, blends with
+  SRC_ALPHA/ONE_MINUS_SRC_ALPHA (the identity for 1.0), and draws the dust
+  through a **soft pass** after the entities with depth writes off, so
+  overlapping puffs blend instead of the nearer one punching a hole in the
+  farther one. The software rasteriser blends per fragment the same way. The
+  twelfth float is the last, so the two backends read it at one offset.
+
+- **NOT verified.** Nothing here was played by a human — the dog, the trail and
+  the dust are proven by the pictures, the triangle count and the unit tests,
+  not by a hand on a keyboard. **F8's server half does not exist**: there is no
+  driving a herd along a route, no roundup, no market sale — the dogs track the
+  herd's centre and the trail marks the ground, and the roadmap's herd-value and
+  route decisions are that half's to build. The dust is **subtle at proof
+  distances** — a few faint puffs at the dog's feet, read in the picture but not
+  a sandstorm; the rate, the growth and the fade are presentation numbers this
+  unit chose, not measured ones. The trail markers are **decorative**: they mark
+  the ground, they carry no route logic, and a marker a player breaks is
+  re-laid at the next startup (the trail is the country's own, laid from the
+  town's and the spawn's facts). The dog's tail attachment and its pale muzzle
+  pieces read as minor seams at proof distance — named here rather than hidden.
+
+- **The ONE next task.** The next roadmap feature with no `ROADMAP F<n> ART`
+  marker is **F9 — claims, deeds, and town tax**: its art half is the deed as a
+  **hero overlay** (a real paper document, generated and composited by
+  `asset-gen`, rule-checked on the composite), the **claim stake**, and the
+  **surveyor's tools**. The features track sits at F2 (`feat/f2-jobs-that-pay`,
+  D139's `ROADMAP F2 COMPLETE`), so F9's art is presentation work that can be
+  prepared ahead of the system — but the features track's position governs
+  whether the unit is in scope when it is picked up.
+
+## 2026-12-11 — The herd gets branded and the ranch hand carries the iron:
+→ roadmap F7's art half
+
+→ **D143**: four classic ranch brands are generated as whole-frame overlays and
+→ sliced by a new `tools/asset-gen/src/brands.rs` — composited over the **horse
+→ coat's own tile**, not over the generation's hide, so a mark reads as the
+→ coat with a brand burned into it rather than a patch of a different brown —
+→ four new blocks (ids 43–46), **four brand-decal GLBs** the client composites
+→ onto the herd ox's flanks at the brand the server publishes on `/animals`, a
+→ **branding iron** and a **cattleman's hat** built through the general 3D
+→ pipeline: the iron rides the townsman's left hand through the posed forearm
+→ frame (`GltfModel::attach_frame`, new; `mesh_at` generalises `mesh`'s
+→ placement into a whole matrix), the hat rides his head — and the GLB
+→ townsman's own box hat comes off the spec (2340 → 2284 tris) so one figure
+→ never wears two hats. Atlas **146 → 150 tiles** of the 196-cell grid, sha256
+→ `625096bf828eb957…`.
+
+- **ROADMAP F7 ART** — the unit is the **highest-ranked feature with no
+  `ROADMAP F<n> ART` marker**: F1 (D136), F2 (D137), F3 (D138), F4 (D140), F5
+  (D141) and F6 (D142) all carry one, so this unit is **F7 — ranching**. Of
+  F7's art list — **the branding iron, the brand mark, the cowboy hat** — **all
+  three are here**. **D143** is the number: `origin/main` ends at D142
+  (`7b48d35`) and no open remote head claims D143 or above (every head on
+  `origin` checked).
+
+- **Landed as an art unit** on branch `feat/d143-ranching-kit`, cut from
+  `origin/main` at `7b48d35` (the D142 merge).
+
+- **What was run, and what it printed.** `cargo run --release -p asset-gen --
+  build` → **atlas 150 tiles**, sha256 `625096bf828eb957…`; `--check` → **316
+  checks, 0 failures**, the four brand tiles measured at mean saturation
+  **0.15–0.22** under the rulebook's 0.80 cap. `cargo test -p asset-gen` → **94
+  passed**, including the five new `brands` tests (the right size, four
+  distinctive brands, none flat, the char fills its tile, the composite keeps
+  the coat's own background). `cargo test --workspace` → every suite **0
+  failed** (94, 192, 116, 90, 78, 47 across the suites), including the two new
+  server tests (`every_animal_wears_a_brand_the_atlas_has` holds `BRAND_COUNT`
+  to the block table; `the_brands_are_drawn_from_the_worlds_seed`) and the four
+  new client tests (hat and iron on the figure at two headings, the herd wears
+  the brand it is given and a gap never shifts the brands along,
+  `mesh_at` places vertex-for-vertex as `mesh` does, the attach frame rides the
+  gait). `cargo clippy --workspace --all-targets -- -D warnings` → **clean**;
+  `cargo build --release` → finished; `tools/build-wasm.sh` → `client_bg.wasm`
+  **2,714,394 bytes**. The GLBs: the iron **0.795 m, 168 tris**, its plate
+  travelling 0.477 m in the rig test; the hat **0.231 m, 268 tris**, the brim
+  travelling 0.161 m; each decal **24 tris**, its slab travelling 0.239 m; the
+  townsman **2340 → 2284 tris** with the box hat off. `mmx image generate`
+  made six rolls (below); ImageMagick converted them to PNG24 because mmx
+  writes JPEG under a `.png` name and the overlay decoder asserts a PNG
+  signature.
+
+- **What was looked at, and what it showed.** Every generation roll was
+  reviewed with `minimax__understand_image` before anything was committed
+  (D141's rule: a generation that succeeded is not a generation that reads).
+  The ring (seed 7), the star (seed 23) and the cross (seed 42) came back
+  first-roll: one centered burned symbol on a plain hide, nothing else. The
+  **bar took three rolls** — seed 11 came back as "a stretched animal hide or
+  carcass", seed 99 as an "irregular elongated blotch", and seed 55 as a
+  rectangle with straight parallel edges and charred feathering, which is the
+  one committed (`assets/overlays/brand-bar.png`). All six rolls stay under
+  `concept-art/brands/` as the record. The before/after pair
+  (`tools/proofs/d143-ranching-kit.sh` → `docs/proofs/d143-ranching-kit-`
+  `{before,after}-{herd,flank,street,closeup,hand}.png`) holds five cameras
+  across the old and the new client at the same daylight showcase and spawn:
+  **before** is a box-hatted townsman with no iron and an unbranded herd —
+  **28,776 entity triangles**; **after** is the cattleman's hat, the iron
+  hanging from the left hand, and animal #7 wearing **brand 1, the bar** —
+  **29,348 triangles**. The flank shot reads a **horizontal bar on a lighter,
+  coat-coloured patch**, matching the brand the server published: the
+  composite's whole point, seen in game. **The triangle delta is the numerical
+  proof:** +572 = hat 268 + iron 168 − box hat 56 + 8 × 24 decal tris — one
+  townsman and eight branded oxen, exactly what was fetched.
+
+- **The proof taught a lesson about pitch, borrowed from D140's mistake.**
+  D140's hip shot aimed from the player's *feet*, so its positive pitch looked
+  up at the ceiling — the committed proof shows the revolver but not the hip.
+  This script aims from the *eye* (`EYE_HEIGHT 1.62`, westworld-sim's own
+  constant): looking down is negative, and the hand and flank shots land on
+  what they mean to show. The herd walk re-draws the nearest animal at every
+  check, because the herd wanders and a fixed target walks out from under the
+  camera (the first run's herd shot stalled at 13.7 m for exactly that reason).
+
+- **NOT verified.** Nothing here was played by a human — the iron in the hand
+  and the brand on the flank are proven by the pictures, the triangle count and
+  the unit tests, not by a hand on a keyboard. **F7's server half does not
+  exist**: brands are drawn from the world's seed at spawn and published with
+  the body; there is no buying, selling, re-branding or persisted registry —
+  the field and the drawing are the half that exists now, and the registry is
+  the next half's to build. The decal slab is a flat slab on a curved barrel:
+  at proof distances it reads as a brand burned into the coat, but its edges
+  stand a few millimetres proud at the patch's corners — the voxel grammar's
+  answer to a curved surface, named here rather than hidden. The hat's crown
+  reads tall at two metres; the cattleman's crease is a sculptor's detail the
+  pipeline's primitives do not carve, and the silhouette carries the read.
+
+- **The ONE next task.** F7's server half: the persisted brand registry, the
+  herd bought and sold at value, and a re-branding that uses the iron this
+  unit built — the roadmap's herd-value decisions are that half's to make.
+
+## 2026-12-11 — The saloon wears its own room and its doors swing on a body:
+→ roadmap F6's art half
+→ (D142): the saloon's interior is built into the town plan — a bar with a
+→ bleached top and foot rail, **eight back-bar bays wearing the hero overlay
+→ sliced into atlas tiles** (138 → 146, blocks 35–42), six bottles, a felt poker
+→ table, three stools, two lanterns — and **D112's swinging doors are built for
+→ the first time**: a GLB leaf from the props pipeline, a server-owned spring
+→ mechanism published on `/entities`, a client composite at the published hinge,
+→ and a synthesized squeak whose level tracks the flap's angular velocity.
+
+- **ROADMAP F6 ART** — the unit is the **highest-ranked feature with no
+  `ROADMAP F<n> ART` marker**: F1 (D136), F2 (D137), F3 (D138), F4 (D140) and
+  F5 (D141) all carry one, so this unit is **F6 — the saloon**. Of F6's art
+  list — the bar, the bottles, the poker table, the back bar as hero overlay,
+  the swinging doors ("already specced as D112 and still unbuilt — build it
+  here") — **all five are here**. **D142** is the number: `origin/main` ends at
+  D141 and no open remote head claims D142 or above (every head on `origin`
+  checked; the old `feat/d112-saloon-doors-glass-water` branch is merged and
+  claims D112–D114).
+
+- **Landed as an art unit** on branch `feat/d142-saloon`, cut from
+  `origin/main` at `c72a94d` (the D141 merge).
+
+- **What was run, and what it printed.** `cargo run --release -p asset-gen --
+  build` → **atlas 146 tiles** of the 196-cell grid, sha256 `7b3b8105…`; `--
+  check` → **296 checks, 0 failures**, the eight back-bar bays measured at mean
+  saturation **0.68–0.70** under the rulebook's 0.80 cap. `cargo test -p
+  asset-gen` → **89 passed**, including the four new `backbar` tests (brightest
+  window, sign-derived rotation, tonal composite, `no_tile_is_candy`). `cargo
+  test --workspace` → every suite **0 failed** (188, 90, 114, 78, 47 across the
+  suites), including the town's box budget `plan.boxes.len() < 600`, the new
+  `the_saloon_wears_its_own_room`, and the **ten new door tests** in
+  `crates/westworld-server/src/doors.rs`. `cargo clippy --workspace --all-targets
+  -- -D warnings` → **clean, no warnings**; same on the wasm target for
+  `westworld-client`. `cargo build --release` → finished; `tools/build-wasm.sh`
+  → `client_bg.wasm` 2,707,744 bytes. `cargo run -p asset-gen -- sounds` →
+  `door_squeak.wav` (0.24 s, peak 0.50, rms 0.138). The door GLB: 24,920 bytes,
+  136 triangles, 1.190 m tall, the rig's leading stile travelling 0.329 m.
+
+- **What was looked at, and what it showed.** Both generation rolls were
+  reviewed with `minimax__understand_image` before anything was committed: roll
+  1 (seed 7) came back too dark and muddy and carried a mirror and plants the
+  reference does not have — rejected; roll 2 (seed 11) is committed as
+  `assets/overlays/saloon-backbar.png`. The before/after pair (`docs/proofs/
+  d142-saloon-before.png` / `-after.png`, stacked as `-before-after.png`) holds
+  one camera (22.5, 64, 26.5, yaw 0.69) across the old and the new server:
+  **before** is an empty room wearing the generic counter; **after** is the full
+  kit — bar, back bar with bottles, poker table, stools, lanterns — and it reads
+  as a saloon. **The picture's honest verdict:** the kit reads, but the room is
+  dim — the purple-tinted interior ambient is present in **both** pictures, the
+  renderer's pre-existing interior light, not a regression this unit made. The
+  door proof's own shots carry the mechanism: closed (two leaves, plank seams),
+  swing-in (leaves open into the room at 0.632 rad with the walking body at the
+  doorway), settled (closed again), swing-out (leaves open toward the street at
+  −0.609 rad).
+
+- **The proof taught a lesson about hands, not doors.** The two-client proof
+  (D112 asked for two clients) gives the eye to a browser and the hand to an
+  HTTP client at the game's own sixty-batches-a-second rate. The reason is a
+  measured fact about the harness: the server's body moves one tick's worth of
+  motion per input batch it consumes, and a headless browser's frame rate feeds
+  its body only ~18 irregular batches a second — the server's side of a browser
+  walker **stalls in the doorway**, and a body stalled in the doorway holds the
+  leaf ajar on its own side (the mechanism working as specced) instead of
+  flapping it. The HTTP walker is a client in every way the server cares about —
+  it joins, it has an id, it sends real input — and at the server's own 3.4
+  blocks a second the doors flap: peaks **+0.632** in and **−0.609** out,
+  settled at zero with the body away, **8 squeaks** on the watcher's own ear
+  record (`tools/proofs/saloon.py`; a headless browser has no ears, so the
+  panner's count is the proof — D65's rule), and the `--no-town` negative
+  control publishes no doors.
+
+- **Two older proofs needed the town taken away, by their own precedent.**
+  The doors are a new entity class — **272 entity triangles** in any town — and
+  two proofs measure entity triangles as a number with *exactly one possible
+  cause*: `horse.sh`'s control (no horse → zero triangles) and `players.sh`
+  (the second tab draws exactly the player body). The same thing happened when
+  the townsman landed (D49, 228 triangles) and the control took the townsman
+  away; the doors get the same treatment — `--no-town` on the horse control and
+  on the players server — each runner's comment recording the precedent. Both
+  proofs re-run green locally (`horse.sh`, `players.sh`, rc 0).
+
+- **NOT verified.** Nothing here was played by a human — the squeak is proven
+  by the panner's count, not by ears, and the door flap is proven by the
+  server's own published angle, not by a hand on a keyboard. F6's server half
+  does not exist — there is no drink ordered at this bar, no poker played, no
+  room rented — the kit is the room those things will happen in. The leaves are
+  **not colliders** (D112's letter: detail a body pushes through), so a body
+  walks through a leaf's volume; that is specced, not missed. The interior's
+  dimness is the renderer's pre-existing ambient, named above, not fixed here.
+
+- **The ONE next task.** F6's server half, starting with the drink economy: a
+  drink ordered at this bar and consumed through the thirst meter (the existing
+  thirst system is the meter), then poker with F1's purse, then a room rented
+  for a night. The roadmap's decisions #2 (partly — what the saloon is) and #4
+  (what a drink costs) are that half's to make.
+
+## 2026-12-10 — The town posts its ladder of standing: roadmap F5's art half
+
+→ **D141**: five struck town badges are generated, committed as overlays and
+→ sliced into atlas tiles by a new `tools/asset-gen/src/standing.rs`; five new
+→ blocks (ids 30–34) let the world wear them; and a **standing board** goes up
+→ on the west boardwalk at `STANDING_X 29.4 / STANDING_Z 32.0`, north of the
+→ notice board, wearing the five badges as whole-block plaques with worst
+→ standing south and best standing north. Atlas **133 → 138 tiles** of the
+→ 196-cell grid. `board_view()` resolves `rank_<standing>` through the same
+→ manifest a posting's kind resolves its seal through.
+
+- **ROADMAP F5 ART** — the unit is the **highest-ranked feature with no
+  `ROADMAP F<n> ART` marker** after F1 (D136), F2 (D137), F3 (D138) and F4
+  (D140), so this unit is **F5 — reputation**. The roadmap's F5 art list is
+  "reputation seals/badges in the panel, the town's notice board showing
+  standing"; both halves are here. **D141** is the number: `origin/main` ends
+  at D140 and no open remote branch claims D141 or above (checked every head
+  on `origin`).
+
+- **What was run, and what it printed.** `cargo run -p asset-gen -- build` →
+  **256 checks, 0 failures**, with `rank_outlaw`/`rank_suspect`/
+  `rank_stranger`/`rank_citizen`/`rank_friend` measured in the report.
+  `cargo test --workspace` → every suite **0 failed** (84, 188, 1, 1, 1, 1, 78,
+  106, 47, 88 across the suites), including the town's box budget
+  `plan.boxes.len() < 600` and the new `the_standing_board_wears_the_whole_ladder`.
+  `cargo clippy --workspace --all-targets -- -D warnings` → **clean, no
+  warnings**. `cargo build --release` → finished.
+  `cargo build --release -p westworld-client --target wasm32-unknown-unknown`
+  → finished (the client changed). `cargo fmt --all` → clean.
+
+- **What was looked at, and what it showed.** Four generation passes, each
+  reviewed with `minimax__understand_image` before anything was committed.
+  The first two produced five clean, correct emblems that still did not work:
+  the sheet came back *"internal detail is very dark"* and *"too much dark
+  background around each emblem"*. A rattlesnake is a curl with a head on it,
+  and at 32 pixels that is a **treble clef** — the snake had now failed three
+  times (lettering, an ampersand, then notation), so the outlaw is a **skull**.
+  The third pass asked for the device as a **bold solid black silhouette on a
+  bright polished silver field** — the second had asked for a *dark recessed
+  field* at the badge's centre, which is why every badge came back
+  low-contrast — and that fixed all ten candidates. Two still did not read (the
+  wheel as a spider, the boot as a blob), so the fourth asked for **four thick
+  spokes** and **one thick connected mass**. The final sheet reads: **skull,
+  eye, boot, wheel, horseshoe — all five distinct**.
+
+- **The board is in the world and was photographed.** `docs/proofs/
+  f5-standing-board-before.png` and `f5-standing-board-after.png` are the same
+  camera (`--spawn 34,32`, `--yaw 1.4`, `--hour 11 --day-length 86400`) shot
+  from the pre-change binary and the post-change one; the difference is the
+  board. `f5-standing-board-before-after.png` is the pair stacked, and
+  `f5-standing-ladder-tiles.png` is the five tiles at 5× beside the sheriff's
+  star for comparison. **The picture's honest verdict:** the board and its five
+  badges are clearly there and read as deliberate town signage; the individual
+  badge faces are small at street distance and are *not* identifiable from the
+  road. They read up close on the tile sheet, not in the wide shot.
+
+- **Two defects the pictures caught, now tests.** The board's first placement
+  at `STANDING_Z = 26.5` put a **telegraph pole through its middle** — the
+  poles' centres sit a half block north of `POLES`, so z 26.5 was exactly a
+  pole; it moved to z 32.0 into the clear span. And `icons::seal_tile`'s
+  border-ring crop measured the **plank's grain and the badge's cast shadow as
+  badge**, leaving the emblem small in a tile of dark wood; `standing::badge_tile`
+  confines the search to the central 76%, counts only pixels that are really
+  **bright**, and squares about the badge's own centre. A test fails the build
+  if a rank fills less than a fifth of its tile.
+
+- **NOT verified.** F5's server half does not exist — there is no reputation in
+  this tree — so **no player's standing is ever marked on the board**, and the
+  panel's `rank_<standing>` branch **has never fired in a running game**; it is
+  the same kind of seam as D137's objective icons and D138's poster. The board
+  publishes the ladder, not a rung. Nothing here was played by a human.
+
+- **The ONE next task.** F5's server half: a reputation per town and a role
+  axis, carried on the wire so `board_view()`'s `rank_<standing>` branch fires
+  and the board can mark a reader's rung.
+
+## 2026-12-10 — The town wears a gun belt and the revolver rides the hip:
+→ roadmap F4's art half
+→ (D140): the single-action revolver is built through the general 3D pipeline,
+→ the townsman's spec grows the gun belt, loops and right-hip holster it hangs
+→ from, and the client composites the revolver GLB onto that hip at the
+→ figure's own yaw. Entity triangles 27,952 → 28,504 — the 552 delta is the
+→ gun belt (132) plus the revolver (420), exactly.
+
+- **ROADMAP F4 ART** — with the split named: the revolver GLB and the gun
+  belt + holster are in the game (the revolver is the first real prop through
+  the 3D pipeline since the cast, as the roadmap's F4 art list calls it);
+  the muzzle flash, the bullet, the duel's street dressing and Dead Eye's
+  grade wait for F4's server state — the shot, the duel and the mechanic —
+  the way D137's objective icons and D138's jail door waited. The unit is the
+  highest-ranked feature with no `ROADMAP F<n> ART` marker after F3.
+
+- **Landed as an art unit** on branch `feat/d140-armed-cast`, cut from
+  `origin/main` at `5daf5f9` (the D138 merge). **D140** is the number —
+  `origin/main` ends at D138, and the features worktree's `feat/f2-jobs-that-pay`
+  **claims D139 for F2** in its committed HANDOFF entry (unmerged). This branch
+  was cut believing D139 was free and was renumbered when the claim was found:
+  the earlier documented claim stands. If the features track's next unit needs
+  D140 before this merges, this branch renumbers again.
+
+- **The unit.** The roadmap is the queue. F1's art half carried its marker
+  (D136), F2's (D137) and F3's (D138), so this unit is the **highest-ranked
+  unmarked feature's art half: F4 — guns and the duel**. Of F4's art list — "the
+  revolver as a prop, the gun belt and holster, the muzzle flash, the bullet,
+  the duel street dressing, the Dead Eye grading" — the revolver, the belt and
+  the holster are what can exist before F4's server code; the muzzle flash and
+  the bullet need the shot to exist as server state, the duel street dressing
+  needs the duel, and the Dead Eye grading needs the mechanic, so like D137's
+  objective icons and D138's jail door they wait, and the split is named in D140.
+
+- **The mechanism (D140).** The revolver is the first standalone prop through
+  `tools/props/build.py` since the cast: 17 parts from the pipeline's three
+  primitives, 420 tris, `voxel: 0.02` so the 2.9 cm barrel survives the blocks
+  remesh. It is built in **holstered orientation** — muzzle down, grip up
+  leaning 16°, drum axis vertical — because the client's pose carries yaw only
+  and cannot tilt it; the origin is the frame, and the client places it at the
+  holster's mouth with a hip offset `[0.172, 1.03, 0.06]` turned by the
+  figure's yaw with the same rotation `GltfModel::mesh` applies to its
+  vertices. The right hip is a derivation, not a guess: the figure faces `+y`
+  and stands `+z`-up, forward × up = ŷ × ẑ = `+x` (the spec's `.L`-on-`+x`
+  bone names are a mirage the gait never notices). The rig is `root` plus a
+  `cylinder` bone down the drum's spin axis; the pipeline's pose test spins it
+  50° and measures 2.8 cm of drum travel — the exact motion F4's firing
+  animation will need, proven before the feature exists. Materials are four
+  existing atlas tiles (`dark_stone`, `horse_dark`, `leather`, `lamp_amber`);
+  the base atlas is untouched and stays byte-reproducible.
+
+- **The silhouette earned its read, and the vision said so twice.** The first
+  render read as "a tilted post with a thin thing sticking sideways"; the fix
+  is the stepped-width vertical stack the eye reads a revolver by — flared
+  grip < frame < wide fluted drum < thin barrel — plus six flush flutes, a
+  dark muzzle, front sight, hammer, guard and trigger. The renders are 16:9,
+  whose **vertical** field is the narrow one: the first framing (lens 80,
+  0.48 m) cropped the grip; lens 40 at 0.84 m frames the 0.30 m gun with
+  margin. Three review passes went into the prop — the contract warns three is
+  a failure of planning — and the third stopped at "the side view reads as a
+  stylized revolver": the in-game composite is the judge, not the pipeline
+  render.
+
+- **What was verified, and how.** `cargo fmt --all --check`,
+  `cargo clippy --workspace --all-targets -- -D warnings` and the same for the
+  wasm target: clean. `cargo test --workspace`: green — the client's lib suite
+  stands at **188** with two new tests (the hip composite's centroid ride at
+  yaw 0 and π/2; the holstered-orientation parse pin), and the townsman's
+  tri-count pin re-based 2208 → 2340. `cargo build --release` and the wasm
+  release build: clean. The picture proof:
+  `tools/proofs/d140-armed-townsman.sh` runs the before (origin/main client
+  + assets via a throwaway worktree; the new server binary with `--root` — no
+  old server build) and after (this tree) at the same spawn under
+  `--hour 11 --day-length 86400`: **entity_triangles 27,952 → 28,504** (Δ552 =
+  132 + 420), the revolver route **404 before / 200 after** (62,704 bytes),
+  and six pictures under `docs/proofs/d140-armed-townsman-*.png`. The vision
+  reads the after-hip as "the gun seated in a holster pressed against the
+  hip/thigh, minor intersection normal for a holstered weapon"; the before-hip
+  carries no gun belt. **Not yet verified by a human:** the run is scripted
+  end to end; nobody has walked up to the townsman in a live session and seen
+  the gun.
+
+- **The ONE next task:** the art half of **F5 — reputation** (the roadmap's
+  next unmarked feature): its art list is "reputation seals/badges in the
+  panel, the town's notice board showing standing" — overlay/tile work in the
+  D137/D138 pipeline, cheap once F1–F3 exist as the roadmap says. Check the
+  roadmap's F5 section first, and check the features worktree's claimed
+  numbers before taking a decision number.
 ## 2026-12-10 — Phase 2, F2 lands: jobs that pay (D139) — the board's
 → postings become contracts: the server tracks the objective, the settle
 → pays on the sixty-hertz tick, and the job rides every restart

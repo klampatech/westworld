@@ -1,0 +1,885 @@
+{
+  "name": "cattle-dog",
+  "_comment": "The cattle dog (D144, roadmap F8): a herding dog that works the herd \u2014 the drive's other half. Root at the ground under its chest, the origin convention the server publishes (the same one the herd ox carries: Herd::spawn sets position = ground + 1.0, so the GLB stands on the same surface). Blender space: +y forward (the direction the dog faces), +z up. THE FIRST RENDERS READ TOO HORSE-LIKE \u2014 a long upright neck, a long muzzle and straight long front legs are a mule's grammar, not a dog's (the vision pass on the first build said so, in those words). So the second cut is built around the three fixes: a SHORT thick neck set low, a SHORT muzzle, and front legs that are shorter and set under a deeper barrel. The rest of the read stays: a LOW LONG body close to the ground (withers about 0.50 m), a tail carried UP and out (the herder's flag), upright ears, tan points on a dark grizzle coat \u2014 the blue heeler's own markings.",
+  "_materials_comment": "Three materials, all already in the atlas and all passing through the client's atlas_material() unchanged, so the atlas is untouched and no art-direction check moves: horse_dark #2b1d16 (the box animal's own dark points \u2014 the dog's grizzle coat, ears, tail), leather #5a3b26 (the ox's... no \u2014 leather is its own tile; the tan points: muzzle, stockings, chest), and cloth_dark #3d352e (the nose and eyes, a shade above the coat so they read against it). Borrowing tiles is the established grammar (the ox's horns ride cap_rock, D130; the townsman's hat rides horse_dark, D128).",
+  "materials": {
+    "horse_dark": [
+      0.169,
+      0.114,
+      0.086
+    ],
+    "leather": [
+      0.353,
+      0.231,
+      0.149
+    ],
+    "cloth_dark": [
+      0.239,
+      0.208,
+      0.18
+    ]
+  },
+  "_bones_comment": "Twelve bones: root/spine/neck/head/tail plus a two-bone chain (upper, lower) per leg, the paw pinned to its lower leg. The leg names are deliberately NOT the horse's (front_/back_), NOT the ox's (fore_/hind_) and NOT the townsman's (thigh_/shin_): the client's SWING table matches bones BY NAME across every GLB, so a shared name would swing the wrong model. foreleg_/hleg_ are unique to this rig, and the client's table grows the dog's own trot \u2014 a diagonal pair at a slightly faster amplitude than the ox's, the herding dog's own gait.",
+  "bones": [
+    {
+      "name": "root",
+      "head": [
+        0,
+        0,
+        0.02
+      ],
+      "tail": [
+        0,
+        0,
+        0.35
+      ]
+    },
+    {
+      "name": "spine",
+      "head": [
+        0,
+        0.08,
+        0.4
+      ],
+      "tail": [
+        0,
+        -0.26,
+        0.4
+      ],
+      "parent": "root"
+    },
+    {
+      "name": "neck",
+      "head": [
+        0,
+        0.2,
+        0.44
+      ],
+      "tail": [
+        0,
+        0.3,
+        0.52
+      ],
+      "parent": "spine"
+    },
+    {
+      "name": "head",
+      "head": [
+        0,
+        0.3,
+        0.52
+      ],
+      "tail": [
+        0,
+        0.44,
+        0.5
+      ],
+      "parent": "neck"
+    },
+    {
+      "name": "tail",
+      "head": [
+        0,
+        -0.3,
+        0.44
+      ],
+      "tail": [
+        0,
+        -0.44,
+        0.62
+      ],
+      "parent": "spine"
+    },
+    {
+      "name": "foreleg_upper.L",
+      "head": [
+        0.075,
+        0.16,
+        0.3
+      ],
+      "tail": [
+        0.075,
+        0.16,
+        0.17
+      ],
+      "parent": "spine"
+    },
+    {
+      "name": "foreleg_lower.L",
+      "head": [
+        0.075,
+        0.16,
+        0.17
+      ],
+      "tail": [
+        0.075,
+        0.17,
+        0.05
+      ],
+      "parent": "foreleg_upper.L"
+    },
+    {
+      "name": "foreleg_upper.R",
+      "head": [
+        -0.075,
+        0.16,
+        0.3
+      ],
+      "tail": [
+        -0.075,
+        0.16,
+        0.17
+      ],
+      "parent": "spine"
+    },
+    {
+      "name": "foreleg_lower.R",
+      "head": [
+        -0.075,
+        0.16,
+        0.17
+      ],
+      "tail": [
+        -0.075,
+        0.17,
+        0.05
+      ],
+      "parent": "foreleg_upper.R"
+    },
+    {
+      "name": "hleg_upper.L",
+      "head": [
+        0.075,
+        -0.22,
+        0.3
+      ],
+      "tail": [
+        0.075,
+        -0.24,
+        0.17
+      ],
+      "parent": "spine"
+    },
+    {
+      "name": "hleg_lower.L",
+      "head": [
+        0.075,
+        -0.24,
+        0.17
+      ],
+      "tail": [
+        0.075,
+        -0.22,
+        0.05
+      ],
+      "parent": "hleg_upper.L"
+    },
+    {
+      "name": "hleg_upper.R",
+      "head": [
+        -0.075,
+        -0.22,
+        0.3
+      ],
+      "tail": [
+        -0.075,
+        -0.24,
+        0.17
+      ],
+      "parent": "spine"
+    },
+    {
+      "name": "hleg_lower.R",
+      "head": [
+        -0.075,
+        -0.24,
+        0.17
+      ],
+      "tail": [
+        -0.075,
+        -0.22,
+        0.05
+      ],
+      "parent": "hleg_upper.R"
+    }
+  ],
+  "parts": [
+    {
+      "name": "barrel",
+      "prim": "cone",
+      "r1": 0.135,
+      "r2": 0.12,
+      "depth": 0.44,
+      "loc": [
+        0,
+        -0.07,
+        0.39
+      ],
+      "rot": [
+        90,
+        0,
+        0
+      ],
+      "scale": [
+        0.82,
+        1,
+        1
+      ],
+      "segments": 12,
+      "mat": "horse_dark",
+      "bone": "spine"
+    },
+    {
+      "name": "chest",
+      "prim": "sphere",
+      "scale": [
+        0.135,
+        0.12,
+        0.145
+      ],
+      "loc": [
+        0,
+        0.15,
+        0.4
+      ],
+      "segments": 12,
+      "rings": 7,
+      "mat": "horse_dark",
+      "bone": "spine"
+    },
+    {
+      "name": "chest_blaze",
+      "prim": "sphere",
+      "scale": [
+        0.06,
+        0.045,
+        0.07
+      ],
+      "loc": [
+        0,
+        0.17,
+        0.31
+      ],
+      "segments": 10,
+      "rings": 6,
+      "mat": "leather",
+      "bone": "spine"
+    },
+    {
+      "name": "rump",
+      "prim": "sphere",
+      "scale": [
+        0.12,
+        0.11,
+        0.13
+      ],
+      "loc": [
+        0,
+        -0.25,
+        0.41
+      ],
+      "segments": 12,
+      "rings": 7,
+      "mat": "horse_dark",
+      "bone": "spine"
+    },
+    {
+      "name": "neck",
+      "prim": "cone",
+      "r1": 0.095,
+      "r2": 0.068,
+      "depth": 0.17,
+      "loc": [
+        0,
+        0.24,
+        0.465
+      ],
+      "rot": [
+        -52,
+        0,
+        0
+      ],
+      "scale": [
+        0.85,
+        1,
+        1
+      ],
+      "segments": 10,
+      "mat": "horse_dark",
+      "bone": "neck"
+    },
+    {
+      "name": "head",
+      "prim": "cone",
+      "r1": 0.066,
+      "r2": 0.046,
+      "depth": 0.16,
+      "loc": [
+        0,
+        0.36,
+        0.53
+      ],
+      "rot": [
+        -100,
+        0,
+        0
+      ],
+      "scale": [
+        0.9,
+        1,
+        1
+      ],
+      "segments": 10,
+      "mat": "horse_dark",
+      "bone": "head"
+    },
+    {
+      "name": "cheek",
+      "prim": "sphere",
+      "scale": [
+        0.055,
+        0.055,
+        0.055
+      ],
+      "loc": [
+        0,
+        0.305,
+        0.545
+      ],
+      "segments": 10,
+      "rings": 6,
+      "mat": "horse_dark",
+      "bone": "head"
+    },
+    {
+      "name": "muzzle",
+      "prim": "sphere",
+      "scale": [
+        0.036,
+        0.042,
+        0.032
+      ],
+      "loc": [
+        0,
+        0.465,
+        0.49
+      ],
+      "segments": 10,
+      "rings": 6,
+      "mat": "leather",
+      "bone": "head"
+    },
+    {
+      "name": "nose",
+      "prim": "sphere",
+      "scale": [
+        0.022,
+        0.02,
+        0.02
+      ],
+      "loc": [
+        0,
+        0.5,
+        0.49
+      ],
+      "segments": 8,
+      "rings": 5,
+      "mat": "cloth_dark",
+      "bone": "head"
+    },
+    {
+      "name": "eye.L",
+      "prim": "sphere",
+      "scale": [
+        0.015,
+        0.015,
+        0.015
+      ],
+      "loc": [
+        0.04,
+        0.375,
+        0.55
+      ],
+      "segments": 8,
+      "rings": 5,
+      "mat": "cloth_dark",
+      "bone": "head"
+    },
+    {
+      "name": "eye.R",
+      "prim": "sphere",
+      "scale": [
+        0.015,
+        0.015,
+        0.015
+      ],
+      "loc": [
+        -0.04,
+        0.375,
+        0.55
+      ],
+      "segments": 8,
+      "rings": 5,
+      "mat": "cloth_dark",
+      "bone": "head"
+    },
+    {
+      "name": "ear.L",
+      "prim": "cone",
+      "r1": 0.032,
+      "r2": 0.008,
+      "depth": 0.085,
+      "loc": [
+        0.046,
+        0.335,
+        0.585
+      ],
+      "rot": [
+        0,
+        20,
+        0
+      ],
+      "segments": 8,
+      "mat": "horse_dark",
+      "bone": "head"
+    },
+    {
+      "name": "ear.R",
+      "prim": "cone",
+      "r1": 0.032,
+      "r2": 0.008,
+      "depth": 0.085,
+      "loc": [
+        -0.046,
+        0.335,
+        0.585
+      ],
+      "rot": [
+        0,
+        -20,
+        0
+      ],
+      "segments": 8,
+      "mat": "horse_dark",
+      "bone": "head"
+    },
+    {
+      "name": "tail",
+      "prim": "cone",
+      "r1": 0.034,
+      "r2": 0.01,
+      "depth": 0.26,
+      "loc": [
+        0,
+        -0.36,
+        0.52
+      ],
+      "rot": [
+        30,
+        0,
+        0
+      ],
+      "scale": [
+        0.85,
+        1,
+        1
+      ],
+      "segments": 8,
+      "mat": "horse_dark",
+      "bone": "tail"
+    },
+    {
+      "name": "tail_tuft",
+      "prim": "sphere",
+      "scale": [
+        0.032,
+        0.032,
+        0.048
+      ],
+      "loc": [
+        0,
+        -0.44,
+        0.64
+      ],
+      "segments": 8,
+      "rings": 5,
+      "mat": "leather",
+      "bone": "tail"
+    },
+    {
+      "name": "foreleg_upper_leg.L",
+      "prim": "cone",
+      "r1": 0.03,
+      "r2": 0.044,
+      "depth": 0.15,
+      "loc": [
+        0.075,
+        0.16,
+        0.235
+      ],
+      "segments": 10,
+      "mat": "horse_dark",
+      "bone": "foreleg_upper.L"
+    },
+    {
+      "name": "foreleg_shoulder.L",
+      "prim": "sphere",
+      "scale": [
+        0.046,
+        0.046,
+        0.046
+      ],
+      "loc": [
+        0.075,
+        0.16,
+        0.3
+      ],
+      "segments": 10,
+      "rings": 6,
+      "mat": "horse_dark",
+      "bone": "foreleg_upper.L"
+    },
+    {
+      "name": "foreleg_knee.L",
+      "prim": "sphere",
+      "scale": [
+        0.028,
+        0.028,
+        0.028
+      ],
+      "loc": [
+        0.075,
+        0.16,
+        0.17
+      ],
+      "segments": 8,
+      "rings": 5,
+      "mat": "horse_dark"
+    },
+    {
+      "name": "foreleg_lower_leg.L",
+      "prim": "cone",
+      "r1": 0.02,
+      "r2": 0.028,
+      "depth": 0.14,
+      "loc": [
+        0.075,
+        0.165,
+        0.11
+      ],
+      "segments": 10,
+      "mat": "leather",
+      "bone": "foreleg_lower.L"
+    },
+    {
+      "name": "foreleg_paw.L",
+      "prim": "cube",
+      "size": [
+        0.05,
+        0.062,
+        0.048
+      ],
+      "loc": [
+        0.075,
+        0.175,
+        0.03
+      ],
+      "mat": "leather",
+      "bone": "foreleg_lower.L"
+    },
+    {
+      "name": "foreleg_upper_leg.R",
+      "prim": "cone",
+      "r1": 0.03,
+      "r2": 0.044,
+      "depth": 0.15,
+      "loc": [
+        -0.075,
+        0.16,
+        0.235
+      ],
+      "segments": 10,
+      "mat": "horse_dark",
+      "bone": "foreleg_upper.R"
+    },
+    {
+      "name": "foreleg_shoulder.R",
+      "prim": "sphere",
+      "scale": [
+        0.046,
+        0.046,
+        0.046
+      ],
+      "loc": [
+        -0.075,
+        0.16,
+        0.3
+      ],
+      "segments": 10,
+      "rings": 6,
+      "mat": "horse_dark",
+      "bone": "foreleg_upper.R"
+    },
+    {
+      "name": "foreleg_knee.R",
+      "prim": "sphere",
+      "scale": [
+        0.028,
+        0.028,
+        0.028
+      ],
+      "loc": [
+        -0.075,
+        0.16,
+        0.17
+      ],
+      "segments": 8,
+      "rings": 5,
+      "mat": "horse_dark"
+    },
+    {
+      "name": "foreleg_lower_leg.R",
+      "prim": "cone",
+      "r1": 0.02,
+      "r2": 0.028,
+      "depth": 0.14,
+      "loc": [
+        -0.075,
+        0.165,
+        0.11
+      ],
+      "segments": 10,
+      "mat": "leather",
+      "bone": "foreleg_lower.R"
+    },
+    {
+      "name": "foreleg_paw.R",
+      "prim": "cube",
+      "size": [
+        0.05,
+        0.062,
+        0.048
+      ],
+      "loc": [
+        -0.075,
+        0.175,
+        0.03
+      ],
+      "mat": "leather",
+      "bone": "foreleg_lower.R"
+    },
+    {
+      "name": "hleg_upper_leg.L",
+      "prim": "cone",
+      "r1": 0.034,
+      "r2": 0.052,
+      "depth": 0.15,
+      "loc": [
+        0.075,
+        -0.23,
+        0.235
+      ],
+      "segments": 10,
+      "mat": "horse_dark",
+      "bone": "hleg_upper.L"
+    },
+    {
+      "name": "hleg_thigh.L",
+      "prim": "sphere",
+      "scale": [
+        0.052,
+        0.052,
+        0.052
+      ],
+      "loc": [
+        0.075,
+        -0.22,
+        0.3
+      ],
+      "segments": 10,
+      "rings": 6,
+      "mat": "horse_dark",
+      "bone": "hleg_upper.L"
+    },
+    {
+      "name": "hleg_hock.L",
+      "prim": "sphere",
+      "scale": [
+        0.03,
+        0.03,
+        0.03
+      ],
+      "loc": [
+        0.075,
+        -0.24,
+        0.17
+      ],
+      "segments": 8,
+      "rings": 5,
+      "mat": "horse_dark"
+    },
+    {
+      "name": "hleg_lower_leg.L",
+      "prim": "cone",
+      "r1": 0.018,
+      "r2": 0.026,
+      "depth": 0.14,
+      "loc": [
+        0.075,
+        -0.23,
+        0.11
+      ],
+      "segments": 10,
+      "mat": "leather",
+      "bone": "hleg_lower.L"
+    },
+    {
+      "name": "hleg_paw.L",
+      "prim": "cube",
+      "size": [
+        0.05,
+        0.062,
+        0.048
+      ],
+      "loc": [
+        0.075,
+        -0.225,
+        0.03
+      ],
+      "mat": "leather",
+      "bone": "hleg_lower.L"
+    },
+    {
+      "name": "hleg_upper_leg.R",
+      "prim": "cone",
+      "r1": 0.034,
+      "r2": 0.052,
+      "depth": 0.15,
+      "loc": [
+        -0.075,
+        -0.23,
+        0.235
+      ],
+      "segments": 10,
+      "mat": "horse_dark",
+      "bone": "hleg_upper.R"
+    },
+    {
+      "name": "hleg_thigh.R",
+      "prim": "sphere",
+      "scale": [
+        0.052,
+        0.052,
+        0.052
+      ],
+      "loc": [
+        -0.075,
+        -0.22,
+        0.3
+      ],
+      "segments": 10,
+      "rings": 6,
+      "mat": "horse_dark",
+      "bone": "hleg_upper.R"
+    },
+    {
+      "name": "hleg_hock.R",
+      "prim": "sphere",
+      "scale": [
+        0.03,
+        0.03,
+        0.03
+      ],
+      "loc": [
+        -0.075,
+        -0.24,
+        0.17
+      ],
+      "segments": 8,
+      "rings": 5,
+      "mat": "horse_dark"
+    },
+    {
+      "name": "hleg_lower_leg.R",
+      "prim": "cone",
+      "r1": 0.018,
+      "r2": 0.026,
+      "depth": 0.14,
+      "loc": [
+        -0.075,
+        -0.23,
+        0.11
+      ],
+      "segments": 10,
+      "mat": "leather",
+      "bone": "hleg_lower.R"
+    },
+    {
+      "name": "hleg_paw.R",
+      "prim": "cube",
+      "size": [
+        0.05,
+        0.062,
+        0.048
+      ],
+      "loc": [
+        -0.075,
+        -0.225,
+        0.03
+      ],
+      "mat": "leather",
+      "bone": "hleg_lower.R"
+    }
+  ],
+  "pose_test": {
+    "_comment": "Swing the left foreleg across the camera and measure the part the pose moves \u2014 the fore paw. The dog's own trot swings an upper leg 0.55 rad, so a leg that cannot travel is a rig that is not a rig.",
+    "bones": [
+      {
+        "bone": "foreleg_upper.L",
+        "axis": [
+          1,
+          0,
+          0
+        ],
+        "degrees": -30
+      },
+      {
+        "bone": "hleg_upper.R",
+        "axis": [
+          1,
+          0,
+          0
+        ],
+        "degrees": 22
+      }
+    ],
+    "measure": "foreleg_paw.L"
+  },
+  "voxel": 0.05,
+  "render": {
+    "cam_loc": [
+      1.7,
+      1.9,
+      0.45
+    ],
+    "cam_target": [
+      0,
+      0.05,
+      0.34
+    ],
+    "lens": 50
+  },
+  "render_alt": {
+    "cam_loc": [
+      2.8,
+      0.18,
+      0.35
+    ],
+    "cam_target": [
+      0,
+      0.05,
+      0.3
+    ],
+    "lens": 45
+  }
+}

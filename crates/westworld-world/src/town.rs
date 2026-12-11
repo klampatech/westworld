@@ -135,6 +135,20 @@ pub const BOARD_STAND: [f32; 2] = [31.5, 21.0];
 /// street: `STREET_X0..STREET_X0+3` across, `STREET_Z1+1..STREET_Z1+4`
 /// up the road.
 pub const TOWER_CENTER: [f32; 2] = [34.0, 93.0];
+/// The standing board (D141, roadmap F5): the town's ladder of standing, a
+/// second board on the same boardwalk, north of the notice board and clear of
+/// its canopy. F5's art half is "reputation seals/badges in the panel, the
+/// town's notice board showing standing", and this is the half that is visible
+/// the moment it lands: the town publishing how it counts a man, whether or
+/// not the server carries a standing yet.
+pub const STANDING_X: f32 = 29.4;
+/// The standing board's middle, in z — north of the notice board's canopy
+/// (which ends at z 22.7) and on the boardwalk's own span.
+pub const STANDING_Z: f32 = 32.0;
+/// The standing board's street-facing surface, for the same reason
+/// [`BOARD_FACE`] exists (D24): the server publishes where it is, the client
+/// decides nothing.
+pub const STANDING_FACE: [f32; 2] = [29.5, 32.0];
 
 /// The general store (Phase 2, F1): the town's store. Its counter is its
 /// door — the street-facing surface of the general store's front wall, in
@@ -423,6 +437,7 @@ impl Town {
         b.hitching_posts();
         b.telegraph();
         b.bulletin_board();
+        b.standing_board();
         b.water_tower();
         b.props();
         weathering::weather(&mut b.plan, seed);
@@ -902,7 +917,7 @@ impl Builder {
         if b.name == "church" {
             self.steeple(b);
         }
-        if b.name == "saloon" || b.name == "general store" || b.name == "bank" {
+        if b.name == "general store" || b.name == "bank" {
             // A counter inside, so the interior is not an empty box.
             let back = b.back_x();
             let cx = back + out * 2;
@@ -912,6 +927,186 @@ impl Builder {
                 plank,
             );
         }
+        if b.name == "saloon" {
+            // The saloon does not wear the generic counter: it wears its
+            // own room (D142, roadmap F6) — the bar, the back bar, the
+            // poker table, the lanterns. The generic counter was one plank
+            // box in an empty box; the kit is what makes the room a saloon.
+            self.saloon_interior(b);
+        }
+    }
+
+    /// The saloon's interior kit (D142, roadmap F6): the bar against the
+    /// back wall, the back bar's eight bays of painted shelving over it, the
+    /// bottles on the bar top and the crown, the poker table with its
+    /// stools, and two lanterns hung from the rafters.
+    ///
+    /// Every member is a detail box in a material the atlas already carries
+    /// — except the back bar's bays, which wear the hero overlay's slices
+    /// (`backbar.rs`, the generated image composited over the generated
+    /// base and measured like every other tile). The room is built, not
+    /// painted (D18): the boxes stand in the room's own air, the floor stays
+    /// the plank floor the building already laid, and nothing here is a
+    /// block — the room's cells stay walkable, and the door's opening stays
+    /// the door's.
+    ///
+    /// The geometry is the saloon's own: the west row's back wall is at
+    /// `back_x()`, its front at `front_x()`, the floor at `TOWN_GROUND + 1`,
+    /// the rafters one below `roof_y()`. The bar runs the room's length
+    /// along the back wall; the poker table stands mid-room, clear of the
+    /// door's line; the lanterns hang over the table and over the room's
+    /// middle.
+    fn saloon_interior(&mut self, b: &Building) {
+        let ground = (TOWN_GROUND + 1) as f32;
+        let back = b.back_x() as f32;
+        let out = b.side.outward() as f32;
+        // The room's long axis runs in z; the bar hangs off the back wall.
+        let z0 = b.z0 as f32 + 1.5;
+        let z1 = b.z1 as f32 - 1.5;
+        let mid_z = (z0 + z1) * 0.5;
+        let plank = block_id("plank");
+        let bleached = block_id("bleached_wood");
+        let glass = block_id("glass");
+        let lamp = block_id("lamp");
+        // The lantern rods are plank, not dark stone: every dark-stone box
+        // in the town is a joinery frame member (D110's rule, tested), and a
+        // rod is not joinery. A dark plank rod reads as iron at lantern
+        // distance.
+        let rod = block_id("plank");
+        let felt = block_id("field");
+
+        // The bar: a plank front, a bleached top that overhangs it on the
+        // customer side, and a foot rail under the overhang. The front
+        // stands a hand's breadth off the back wall, so the bartender's
+        // side is a real space and not a seam.
+        let front_x0 = back + out * 1.7;
+        let front_x1 = front_x0 + out * 0.4;
+        let top_x0 = front_x0 - out * 0.15;
+        let top_x1 = front_x1 + out * 0.25;
+        // The foot rail stands under the top's customer-side overhang, on
+        // the far side of the front from the bartender.
+        let rail_x0 = front_x1 + out * 0.05;
+        let rail_x1 = front_x1 + out * 0.2;
+        let bar = |b: &mut Self, x0: f32, x1: f32, y0: f32, y1: f32, mat: BlockId| {
+            b.span([x0.min(x1), y0, z0 - 0.1], [x0.max(x1), y1, z1 + 0.1], mat);
+        };
+        bar(self, front_x0, front_x1, ground, ground + 1.1, plank);
+        bar(self, top_x0, top_x1, ground + 1.1, ground + 1.24, bleached);
+        bar(
+            self,
+            rail_x0,
+            rail_x1,
+            ground + 0.12,
+            ground + 0.26,
+            bleached,
+        );
+
+        // The back bar: eight bays on the back wall over the bar top, each
+        // wearing one slice of the hero overlay — shelves, bottles, the
+        // mirror — and a bleached crown over the whole run. One bay per box
+        // is the rule the store's sign set (D136): the mesher repeats a tile
+        // once per block, so one bay per box reads as one bay.
+        let bays = 8usize;
+        let bay = (z1 + 0.1 - (z0 - 0.1)) / bays as f32;
+        for i in 0..bays {
+            let bz0 = z0 - 0.1 + i as f32 * bay;
+            let mat = block_id(&format!("backbar_{i}"));
+            self.span(
+                [back + out * 1.0, ground + 1.24, bz0],
+                [back + out * 1.18, ground + 2.24, bz0 + bay],
+                mat,
+            );
+        }
+        self.span(
+            [back + out * 1.0, ground + 2.24, z0 - 0.1],
+            [back + out * 1.32, ground + 2.4, z1 + 0.1],
+            bleached,
+        );
+
+        // The bottles: four on the bar top, two on the crown. Glass and
+        // amber are materials the atlas already carries — the pane's and the
+        // lamp's — and a bottle is a bottle's worth of one of them.
+        let bottle = |b: &mut Self, x: f32, z: f32, base: f32, h: f32, mat: BlockId| {
+            b.span(
+                [x - 0.07, base, z - 0.07],
+                [x + 0.07, base + h, z + 0.07],
+                mat,
+            );
+        };
+        let top_mid = (top_x0 + top_x1) * 0.5;
+        let top_y = ground + 1.24;
+        bottle(self, top_mid, mid_z - 2.4, top_y, 0.38, glass);
+        bottle(self, top_mid, mid_z - 1.9, top_y, 0.3, lamp);
+        bottle(self, top_mid, mid_z + 1.6, top_y, 0.42, glass);
+        bottle(self, top_mid, mid_z + 2.1, top_y, 0.28, lamp);
+        let crown_x = back + out * 1.16;
+        let crown_y = ground + 2.4;
+        bottle(self, crown_x, mid_z - 1.1, crown_y, 0.32, glass);
+        bottle(self, crown_x, mid_z - 0.7, crown_y, 0.26, lamp);
+
+        // The poker table: a felt top on four plank legs, mid-room and a
+        // hand's width clear of the door's line, with three stools around
+        // it. The felt is the atlas's own field green — a table is not a
+        // meadow, and the tile is the tile the country grows it with.
+        let tx = back + out * 4.0;
+        let tz = mid_z - 1.6;
+        self.span(
+            [tx - 0.75, ground + 0.72, tz - 0.75],
+            [tx + 0.75, ground + 0.8, tz + 0.75],
+            felt,
+        );
+        for (dx, dz) in [(-0.63, -0.63), (0.63, -0.63), (-0.63, 0.63), (0.63, 0.63)] {
+            self.span(
+                [tx + dx - 0.05, ground, tz + dz - 0.05],
+                [tx + dx + 0.05, ground + 0.72, tz + dz + 0.05],
+                plank,
+            );
+        }
+        let stool = |b: &mut Self, sx: f32, sz: f32| {
+            b.span(
+                [sx - 0.2, ground + 0.42, sz - 0.2],
+                [sx + 0.2, ground + 0.5, sz + 0.2],
+                plank,
+            );
+            b.span(
+                [sx - 0.06, ground, sz - 0.06],
+                [sx + 0.06, ground + 0.42, sz + 0.06],
+                bleached,
+            );
+            // The base is plank, not bleached: the weathering pass's fallen
+            // sign is found by "a thin bleached box on the boardwalk", and a
+            // bleached stool foot standing in the room would answer for it.
+            b.span(
+                [sx - 0.16, ground, sz - 0.16],
+                [sx + 0.16, ground + 0.06, sz + 0.16],
+                plank,
+            );
+        };
+        stool(self, tx, tz - 1.15);
+        stool(self, tx - 1.15, tz);
+        stool(self, tx, tz + 1.15);
+
+        // Two lanterns on iron rods from the rafters: one over the table,
+        // one over the room's middle between the bar and the door. The lamp
+        // block is the atlas's own amber — the same material the door lamp
+        // wears outside — so the room's light is the town's light.
+        let rafter = b.roof_y as f32;
+        let lantern = |b: &mut Self, lx: f32, lz: f32| {
+            // The rod overlaps the lamp's top by a twentieth of a block:
+            // abutting parts leave a dark seam (the runbook's z-fight rule).
+            b.span(
+                [lx - 0.03, ground + 2.86, lz - 0.03],
+                [lx + 0.03, rafter, lz + 0.03],
+                rod,
+            );
+            b.span(
+                [lx - 0.14, ground + 2.55, lz - 0.14],
+                [lx + 0.14, ground + 2.88, lz + 0.14],
+                lamp,
+            );
+        };
+        lantern(self, tx, tz);
+        lantern(self, back + out * 3.2, mid_z + 2.6);
     }
 
     /// A porch: a tin roof over the boardwalk, on posts at the kerb.
@@ -1317,6 +1512,73 @@ impl Builder {
             (BOARD_Z - 0.1, y + 1.85, BOARD_Z + 0.6, y + 2.05),
         ] {
             self.span([x0, y0, z0], [x1, y1, z1], wood);
+        }
+    }
+
+    /// The town's ladder of standing (D141, roadmap F5): a second board on
+    /// the same boardwalk, north of the notice board, wearing the five struck
+    /// rank badges the atlas carries (D141's `standing.rs`).
+    ///
+    /// Built, not painted (D18), in the notice board's own vocabulary so the
+    /// two read as a pair — the town's business and the town's judgement:
+    /// bleached-wood posts, a plank face, a canopy deeper on the street side,
+    /// and five plaques nailed across the face, one per rank. Worst standing
+    /// south, best standing north, so the row reads as a **ladder** and not as
+    /// five equals.
+    ///
+    /// The server carries no standing yet — F5's server half is not built — so
+    /// what this publishes is the ladder itself. The panel resolves a standing
+    /// through the same tiles when the server does carry one.
+    fn standing_board(&mut self) {
+        let wood = block_id("bleached_wood");
+        let plank = block_id("plank");
+        let y = (TOWN_GROUND + 1) as f32;
+        // The posts: bleached wood, standing on the boardwalk.
+        for z in [STANDING_Z - 2.9, STANDING_Z + 2.9] {
+            self.span(
+                [STANDING_X - 0.1, y, z - 0.1],
+                [STANDING_X + 0.1, y + 2.5, z + 0.1],
+                wood,
+            );
+        }
+        // The face: six blocks long, so five whole-block plaques fit across it
+        // with gaps. A badge is only as legible as the wall it is struck on —
+        // the first pass wore them at 0.86 of a block and the picture came back
+        // "very small and low-contrast" — so they are a block each.
+        self.span(
+            [STANDING_X - 0.1, y + 0.8, STANDING_Z - 3.1],
+            [STANDING_X + 0.1, y + 2.4, STANDING_Z + 3.1],
+            plank,
+        );
+        // The canopy: a slab over the face, deeper on the street side.
+        self.span(
+            [STANDING_X - 0.3, y + 2.5, STANDING_Z - 3.3],
+            [STANDING_X + 0.5, y + 2.65, STANDING_Z + 3.3],
+            plank,
+        );
+        // The five badges: one per rank, on the face's street side, each a
+        // whole block square so the whole badge reads and not a slice of it.
+        let x0 = STANDING_X + 0.1;
+        let x1 = STANDING_X + 0.17;
+        let span = 6.2f32;
+        let w = 1.0f32;
+        let gap = (span - 5.0 * w) / 6.0;
+        for (i, rank) in [
+            "rank_outlaw",
+            "rank_suspect",
+            "rank_stranger",
+            "rank_citizen",
+            "rank_friend",
+        ]
+        .iter()
+        .enumerate()
+        {
+            let z0 = STANDING_Z - span / 2.0 + gap * (i as f32 + 1.0) + w * i as f32;
+            self.span(
+                [x0, y + 1.15, z0],
+                [x1, y + 1.15 + w, z0 + w],
+                block_id(rank),
+            );
         }
     }
 
@@ -1783,6 +2045,55 @@ mod tests {
         Town::new(20261207).plan().clone()
     }
 
+    /// The town's ladder of standing (D141, roadmap F5): the standing board is
+    /// built, and it wears all five struck badges exactly once each. A rank
+    /// worn twice would read as a mistake, and a rank missing would leave a
+    /// hole in the ladder — the one thing a ladder cannot have.
+    #[test]
+    fn the_standing_board_wears_the_whole_ladder() {
+        let plan = town();
+        let ranks = [
+            block_id("rank_outlaw"),
+            block_id("rank_suspect"),
+            block_id("rank_stranger"),
+            block_id("rank_citizen"),
+            block_id("rank_friend"),
+        ];
+        for (i, rank) in ranks.iter().enumerate() {
+            let worn: Vec<&DetailBox> = plan.boxes.iter().filter(|b| b.material == *rank).collect();
+            assert_eq!(worn.len(), 1, "rank {} is worn {} times", i, worn.len());
+            // On the standing board's street side, a whole block square, and
+            // north of the notice board so the two read as a pair.
+            let b = worn[0];
+            assert!(
+                (b.centre[0] - (STANDING_X + 0.135)).abs() < 0.01,
+                "rank {} is not on the standing board's face",
+                i
+            );
+            assert!(
+                (b.size[1] - 1.0).abs() < 0.01 && (b.size[2] - 1.0).abs() < 0.01,
+                "rank {} is not a whole block square",
+                i
+            );
+            assert!(
+                b.centre[2] > BOARD_Z + 2.0,
+                "rank {} sits on the notice board, not beside it",
+                i
+            );
+        }
+        // Worst standing south, best standing north: the row is a ladder and
+        // not five equals. The plan is built in ladder order, so the z of each
+        // rank has to rise with its index.
+        let zs: Vec<f32> = ranks
+            .iter()
+            .map(|r| plan.boxes.iter().find(|b| b.material == *r).unwrap().centre[2])
+            .collect();
+        assert!(
+            zs.windows(2).all(|w| w[0] < w[1]),
+            "the ladder is not in order: {zs:?}"
+        );
+    }
+
     fn block_map(plan: &TownPlan) -> HashMap<(i32, i32, i32), BlockId> {
         let mut m = HashMap::new();
         for p in &plan.blocks {
@@ -1975,6 +2286,131 @@ mod tests {
                 map.contains_key(&(b.front_x(), TOWN_GROUND + 1 + b.door_height, b.door_z)),
                 "{} has no wall over its door",
                 b.name
+            );
+        }
+    }
+
+    #[test]
+    fn the_saloon_wears_its_own_room() {
+        // The saloon's kit (D142, roadmap F6): the bar against the back
+        // wall, the eight bays of back bar wearing the hero overlay's
+        // slices, the poker table, the lanterns — and the generic counter
+        // gone from the saloon, though the store keeps its own.
+        let plan = town();
+        let saloon = plan
+            .buildings
+            .iter()
+            .find(|b| b.name == "saloon")
+            .expect("the saloon");
+        let ground = (TOWN_GROUND + 1) as f32;
+        let back = saloon.back_x() as f32;
+        let out = saloon.side.outward() as f32;
+        let in_room = |bx: &DetailBox| {
+            let dx = (bx.centre[0] - back) * out;
+            dx > 0.2
+                && dx < 6.5
+                && bx.centre[2] > saloon.z0 as f32 - 1.0
+                && bx.centre[2] < saloon.z1 as f32 + 1.0
+        };
+        let boxes: Vec<&DetailBox> = plan.boxes.iter().filter(|b| in_room(b)).collect();
+
+        // The eight bays, one per slice, none repeated.
+        let mut bays = Vec::new();
+        for i in 0..8 {
+            let mat = block_id(&format!("backbar_{i}"));
+            let found: Vec<&&DetailBox> = boxes.iter().filter(|b| b.material == mat).collect();
+            assert_eq!(
+                found.len(),
+                1,
+                "backbar_{i} is worn {found:?} times in the room"
+            );
+            bays.push(found[0].centre[2]);
+        }
+        bays.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        for pair in bays.windows(2) {
+            assert!(
+                (pair[1] - pair[0]) > 0.5,
+                "two back bar bays stand on top of each other: {bays:?}"
+            );
+        }
+
+        // The bar top: a long thin bleached run along the back wall.
+        assert!(
+            boxes.iter().any(|b| b.material == block_id("bleached_wood")
+                && b.size[1] < 0.2
+                && b.size[2] > 7.0
+                && (b.centre[0] - back) * out < 2.5),
+            "the saloon has no bar top"
+        );
+        // The poker table: the felt top, mid-room.
+        assert!(
+            boxes.iter().any(|b| b.material == block_id("field")
+                && b.size[0] > 1.2
+                && b.size[2] > 1.2
+                && b.size[1] < 0.2),
+            "the saloon has no poker table"
+        );
+        // Two lanterns: an amber box and an iron rod reaching the rafters,
+        // twice over.
+        let lamps = boxes
+            .iter()
+            .filter(|b| {
+                b.material == block_id("lamp") && b.centre[1] > ground + 2.0 && b.size[0] > 0.2
+            })
+            .count();
+        assert_eq!(lamps, 2, "the saloon hangs {lamps} lanterns, not two");
+        assert!(
+            boxes
+                .iter()
+                .filter(|b| b.material == block_id("plank")
+                    && b.size[0] < 0.1
+                    && b.size[1] > 1.0
+                    && b.centre[1] > ground + 2.5)
+                .count()
+                >= 2,
+            "the lanterns hang from no rods"
+        );
+
+        // The generic counter is gone from the saloon: its plank box ran the
+        // room's whole length (nine blocks), and nothing in the kit does.
+        assert!(
+            !boxes
+                .iter()
+                .any(|b| b.material == block_id("plank") && b.size[2] > 8.5),
+            "the saloon still wears the generic counter"
+        );
+        // …while the general store keeps its own.
+        let store = plan
+            .buildings
+            .iter()
+            .find(|b| b.name == "general store")
+            .expect("the store");
+        let store_cx = store.back_x() as f32 + store.side.outward() as f32 * 2.5;
+        assert!(
+            plan.boxes.iter().any(|b| b.material == block_id("plank")
+                && (b.centre[0] - store_cx).abs() < 0.6
+                && b.centre[2] > store.z0 as f32
+                && b.centre[2] < store.z1 as f32),
+            "the general store lost its counter"
+        );
+
+        // The kit stands in the room's air: the door's opening stays open,
+        // and no kit box stands in it.
+        let map = block_map(&plan);
+        for cell in saloon.door_cells() {
+            assert_eq!(block_at(&map, cell), 0, "the saloon's door is closed");
+            let c = [
+                cell.0 as f32 + 0.5,
+                cell.1 as f32 + 0.5,
+                cell.2 as f32 + 0.5,
+            ];
+            assert!(
+                !boxes
+                    .iter()
+                    .any(|b| (b.centre[0] - c[0]).abs() < b.size[0] * 0.5
+                        && (b.centre[1] - c[1]).abs() < b.size[1] * 0.5
+                        && (b.centre[2] - c[2]).abs() < b.size[2] * 0.5),
+                "a kit box stands in the saloon's doorway at {cell:?}"
             );
         }
     }

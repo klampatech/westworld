@@ -1,0 +1,7 @@
+[brand-star] height 0.170 m, 24 tris, 2 parts, rigged: True
+  wrote assets/models/brand-star/brand-star.png
+  wrote assets/models/brand-star/brand-star-side.png
+  [rig] 'flank_p' travels 0.239 m, whole model 0.239 m
+  the rig moves the mesh
+  wrote assets/models/brand-star/brand-star-rigged.glb (skinned, with the armature)
+  remeshed to blocks      1280 verts, 640 tris, voxel 0.02 m

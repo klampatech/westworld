@@ -1,0 +1,7 @@
+[branding-iron] height 0.795 m, 168 tris, 4 parts, rigged: True
+  wrote assets/models/branding-iron/branding-iron.png
+  wrote assets/models/branding-iron/branding-iron-side.png
+  [rig] 'plate' travels 0.477 m, whole model 0.477 m
+  the rig moves the mesh
+  wrote assets/models/branding-iron/branding-iron-rigged.glb (skinned, with the armature)
+  remeshed to blocks      1256 verts, 628 tris, voxel 0.02 m

@@ -43,6 +43,10 @@
 //! GET  /models/townsman.json  the generated townsman model
 //! GET  /models/townsman/townsman-rigged.glb   the rigged townsman (D128)
 //! GET  /models/animal/animal-rigged.glb       the rigged herd ox (D130)
+//! GET  /models/revolver/revolver-rigged.glb   the single-action revolver (D140)
+//! GET  /models/branding-iron/branding-iron-rigged.glb   the ranch hand's iron (D143)
+//! GET  /models/cattleman-hat/cattleman-hat-rigged.glb   the cattleman's hat (D143)
+//! GET  /models/brand-<symbol>/brand-<symbol>-rigged.glb   the herd's four brands (D143)
 //! GET  /models/player.json    the generated standing player model
 //! GET  /models/animal.json    the generated animal model
 //! GET  /sounds.json           the sound manifest
@@ -56,8 +60,11 @@
 
 mod animals;
 mod board;
+mod claims;
 mod climate;
 mod clock;
+mod doors;
+mod drive;
 mod horses;
 mod inventory;
 mod npc;
@@ -89,6 +96,7 @@ use animals::Herd;
 use board::{Board, BoardFile};
 use climate::Climate;
 use clock::Clock;
+use doors::Doors;
 use horses::Horses;
 use inventory::Inventory;
 use npc::Npc;
@@ -130,6 +138,11 @@ struct AppState {
     clock: Mutex<Clock>,
     /// The townsman who walks a daily schedule, if this country has one.
     npc: Mutex<Option<Npc>>,
+    /// The saloon's swinging doors (D112's mechanism, roadmap F6): the
+    /// server owns the angle, the spring and the flap, the way it owns the
+    /// clock and the board. `None` when the country has no town or no
+    /// saloon — the negative control like everything else the server owns.
+    doors: Mutex<Option<Doors>>,
     /// The town's board: server-owned postings (Phase 1c, unit 1). A client
     /// reads it at the board and asks to take a posting; it decides nothing
     /// (D30/D32).
@@ -163,6 +176,11 @@ struct AppState {
     /// A country feature — `--no-town` takes them with the town, the way
     /// every proof that counts entity triangles exactly stays exact.
     herd: Mutex<Herd>,
+    /// The town's claim stakes (D145, roadmap F9): static bodies the server
+    /// placed at startup on the plat's corners and publishes the way the herd
+    /// and the dogs are published (D30). Empty when the country has no town —
+    /// the negative control, not a missing feature.
+    stakes: Vec<claims::Stake>,
     /// Where the generated models are on disk.
     models: PathBuf,
     /// Where the synthesised sounds are on disk.
@@ -477,9 +495,37 @@ async fn main() {
     // them exactly as every later one is.
     let horse_positions: Vec<[f32; 3]> = horses.all().iter().map(|h| h.position).collect();
     let npc = Npc::spawn(&mut world, npc_on, &clock, &horse_positions);
+    // The saloon's swinging doors (D112's mechanism, roadmap F6): built
+    // from the town's own plan while the world is still in hand — the
+    // saloon's door opening is the plan's, and the jambs are the opening's
+    // edges. `--no-town` takes the doors with the town, the way it takes the
+    // board and the shop: the negative control like everything else the
+    // server owns.
+    let doors = if town {
+        Doors::from_town(&world.town().expect("the town is in hand").buildings)
+    } else {
+        None
+    };
     // The herd is placed from the world's own seed, around the country's
     // spawn point, while the world is still in hand.
     let herd = Herd::spawn(&mut world, animals_on);
+    // The drive's trail (D144, roadmap F8): the town's west edge marked
+    // through the spawn into the open country. The trail is the country's
+    // own — it goes down with `--no-town`, the way the herd does, because a
+    // drive from a town that is not there is a drive to nowhere.
+    let trail = if town {
+        drive::place_trail(&mut world)
+    } else {
+        0
+    };
+    // The town's claim stakes (D145, roadmap F9): the plat, staked at the
+    // pad's own corners. The stakes are the country's own — they go down with
+    // `--no-town`, the way the herd and the trail do.
+    let stakes = if town {
+        claims::place(&mut world)
+    } else {
+        Vec::new()
+    };
 
     let state = Arc::new(AppState {
         world: Mutex::new(world),
@@ -492,6 +538,7 @@ async fn main() {
         horses: Mutex::new(horses),
         clock: Mutex::new(clock),
         npc: Mutex::new(npc),
+        doors: Mutex::new(doors),
         board: Mutex::new(board),
         board_file: Mutex::new(board_file),
         wire: Mutex::new(wire),
@@ -501,6 +548,7 @@ async fn main() {
         players: Mutex::new(player_book),
         players_file: Mutex::new(players_file),
         herd: Mutex::new(herd),
+        stakes,
         models: root.join("assets/models"),
         sounds: root.join("assets/sounds"),
         desync,
@@ -545,6 +593,7 @@ async fn main() {
         .route("/drink", post(drink))
         .route("/eat", post(eat))
         .route("/animals", get(animals))
+        .route("/dogs", get(dogs))
         .route("/hit", post(hit))
         .route("/models/horse.json", get(model_horse))
         .route("/models/rider.json", get(model_rider))
@@ -558,6 +607,46 @@ async fn main() {
         .route("/models/horse/horse-rigged.glb", get(model_horse_glb))
         .route("/models/rider/rider-rigged.glb", get(model_rider_glb))
         .route("/models/animal/animal-rigged.glb", get(model_animal_glb))
+        .route(
+            "/models/revolver/revolver-rigged.glb",
+            get(model_revolver_glb),
+        )
+        .route(
+            "/models/saloon-door/saloon-door-rigged.glb",
+            get(model_saloon_door_glb),
+        )
+        .route(
+            "/models/branding-iron/branding-iron-rigged.glb",
+            get(model_branding_iron_glb),
+        )
+        .route(
+            "/models/cattleman-hat/cattleman-hat-rigged.glb",
+            get(model_cattleman_hat_glb),
+        )
+        .route(
+            "/models/brand-ring/brand-ring-rigged.glb",
+            get(model_brand_ring_glb),
+        )
+        .route(
+            "/models/brand-bar/brand-bar-rigged.glb",
+            get(model_brand_bar_glb),
+        )
+        .route(
+            "/models/brand-star/brand-star-rigged.glb",
+            get(model_brand_star_glb),
+        )
+        .route(
+            "/models/brand-cross/brand-cross-rigged.glb",
+            get(model_brand_cross_glb),
+        )
+        .route(
+            "/models/cattle-dog/cattle-dog-rigged.glb",
+            get(model_cattle_dog_glb),
+        )
+        .route(
+            "/models/claim-stake/claim-stake-rigged.glb",
+            get(model_claim_stake_glb),
+        )
         .route("/sounds.json", get(sounds_json))
         .route("/sounds/{name}", get(sound_file))
         .with_state(state.clone());
@@ -566,8 +655,8 @@ async fn main() {
     // every session (D30).
     //
     // **Lock order.** The locks in `AppState` are always taken in one
-    // order — `sessions`, `world`, `horses`, `clock`, `npc` — by every
-    // holder, including this task. Two tasks that take two locks in
+    // order — `sessions`, `world`, `horses`, `clock`, `npc`, `doors` — by
+    // every holder, including this task. Two tasks that take two locks in
     // different orders deadlock the moment they interleave, and that is
     // exactly what happened when blocks were placed quickly: the ticker
     // held `sessions` and waited for `world`, while `/edit` held `world`
@@ -712,6 +801,26 @@ async fn main() {
                     }
                 }
             }
+            // The saloon's doors (D112's mechanism, roadmap F6): the bodies
+            // that can walk — the players and the townsman — are the doors'
+            // pushers, and the doors are ticked last of all, the way the
+            // lock order says. The spring and the flap run on the same
+            // sixty-hertz clock as everything else the server owns.
+            let mut doors = ticker.doors.lock().expect("the doors lock is not poisoned");
+            if let Some(doors) = doors.as_mut() {
+                let mut bodies: Vec<([f32; 3], [f32; 3])> = sessions
+                    .values()
+                    .map(|s| {
+                        let st = s.sim.state();
+                        (st.position, st.velocity)
+                    })
+                    .collect();
+                if let Some(npc) = npc.as_ref() {
+                    let p = npc.published();
+                    bodies.push((p.position, p.velocity));
+                }
+                doors.tick(westworld_sim::TICK, &bodies);
+            }
         }
     });
 
@@ -777,6 +886,13 @@ async fn main() {
             Some(n) => format!("the townsman, at the {}", n.published().stop),
         }
     });
+    println!("  doors        {}", {
+        let doors = state.doors.lock().expect("the doors lock");
+        match doors.as_ref() {
+            None => "none: no town, no saloon — the negative control".to_string(),
+            Some(d) => format!("the saloon's {} leaves, pushed not clicked", d.leaf_count()),
+        }
+    });
     println!("  animals      {}", {
         let herd = state.herd.lock().expect("the herd lock");
         if !animals_on {
@@ -785,6 +901,23 @@ async fn main() {
             "none: this country has no herd".to_string()
         } else {
             format!("{} wandering the country", herd.published().len())
+        }
+    });
+    println!("  stakes       {}", {
+        match state.stakes.is_empty() {
+            true => "none: no town, no plat — the negative control".to_string(),
+            false => format!("the plat is staked — {} corner stakes", state.stakes.len()),
+        }
+    });
+    println!("  dogs         {}", {
+        let herd = state.herd.lock().expect("the herd lock");
+        match herd.published_dogs().is_empty() {
+            true => "none: no herd, no drive — the negative control".to_string(),
+            false => format!(
+                "{} working the herd, on a trail of {} markers",
+                herd.published_dogs().len(),
+                trail
+            ),
         }
     });
     axum::serve(listener, app).await.expect("the server runs");
@@ -1170,6 +1303,26 @@ async fn entities(State(state): State<Arc<AppState>>) -> Response {
     let herd = state.herd.lock().expect("the herd lock is not poisoned");
     let clock = state.clock.lock().expect("the clock lock is not poisoned");
     let npc = state.npc.lock().expect("the npc lock is not poisoned");
+    // The saloon's doors (D112's mechanism, roadmap F6): the server owns the
+    // angle, the spring and the flap, and the client draws the angle it is
+    // told (D24). `--no-town` publishes no doors: the negative control like
+    // the board's and the shop's.
+    let doors = state.doors.lock().expect("the doors lock is not poisoned");
+    let door_list: Vec<serde_json::Value> = doors
+        .as_ref()
+        .map(|d| d.published())
+        .unwrap_or_default()
+        .iter()
+        .map(|l| {
+            serde_json::json!({
+                "id": l.id,
+                "leaf": l.leaf,
+                "hinge": l.hinge,
+                "angle": l.angle,
+                "vel": l.vel,
+            })
+        })
+        .collect();
     let list: Vec<serde_json::Value> = horses
         .all()
         .iter()
@@ -1217,6 +1370,36 @@ async fn entities(State(state): State<Arc<AppState>>) -> Response {
                 "yaw": a.yaw,
                 "velocity": a.velocity,
                 "distance": a.distance,
+                "brand": a.brand,
+            })
+        })
+        .collect();
+    // The drive's dogs (D144, roadmap F8): bodies that work the herd, owned
+    // by the server exactly as the herd is (D30). A country with no herd
+    // publishes no dogs — the same negative control the herd uses.
+    let dogs: Vec<serde_json::Value> = herd
+        .published_dogs()
+        .iter()
+        .map(|d| {
+            serde_json::json!({
+                "id": d.id,
+                "position": d.position,
+                "yaw": d.yaw,
+                "velocity": d.velocity,
+                "distance": d.distance,
+            })
+        })
+        .collect();
+    // The town's claim stakes (D145, roadmap F9): static bodies the server
+    // placed at startup, published the way the herd and the dogs are (D30).
+    // A country with no town publishes no stakes — the negative control.
+    let stake_list: Vec<serde_json::Value> = state
+        .stakes
+        .iter()
+        .map(|s| {
+            serde_json::json!({
+                "position": s.position,
+                "yaw": s.yaw,
             })
         })
         .collect();
@@ -1226,9 +1409,12 @@ async fn entities(State(state): State<Arc<AppState>>) -> Response {
             "horses": list,
             "npcs": npcs,
             "animals": animals,
+            "dogs": dogs,
+            "stakes": stake_list,
             "town": town,
             "board": board,
             "shop": shop,
+            "doors": door_list,
             "clock": {
                 "hour": clock.hour(),
                 "label": clock.label(),
@@ -1508,6 +1694,7 @@ async fn animals(State(state): State<Arc<AppState>>) -> Response {
                 "yaw": a.yaw,
                 "velocity": a.velocity,
                 "distance": a.distance,
+                "brand": a.brand,
             })
         })
         .collect();
@@ -1516,6 +1703,55 @@ async fn animals(State(state): State<Arc<AppState>>) -> Response {
         serde_json::json!({ "animals": list }).to_string(),
     )
         .into_response()
+}
+
+/// The drive's cattle dogs, where they are and how far they have worked
+/// (D144, roadmap F8). A second client draws the drive from this, exactly as
+/// it draws the herd (D30).
+async fn dogs(State(state): State<Arc<AppState>>) -> Response {
+    let herd = state.herd.lock().expect("the herd lock is not poisoned");
+    let list: Vec<serde_json::Value> = herd
+        .published_dogs()
+        .iter()
+        .map(|d| {
+            serde_json::json!({
+                "id": d.id,
+                "position": d.position,
+                "yaw": d.yaw,
+                "velocity": d.velocity,
+                "distance": d.distance,
+            })
+        })
+        .collect();
+    (
+        [(header::CONTENT_TYPE, "application/json")],
+        serde_json::json!({ "dogs": list }).to_string(),
+    )
+        .into_response()
+}
+
+/// The drive's cattle dog (D144, roadmap F8): the first real prop-grade
+/// quadruped through the general 3D pipeline since the cast. Optional the
+/// same way the cast's are — a server without the file 404s and the client
+/// draws the drive without its dog.
+async fn model_cattle_dog_glb(State(state): State<Arc<AppState>>) -> Response {
+    file(
+        &state.models.join("cattle-dog/cattle-dog-rigged.glb"),
+        "model/gltf-binary",
+    )
+    .await
+}
+
+/// The town's claim stake (D145, roadmap F9): the surveyor's post through
+/// the general 3D pipeline, drawn at every stake the server published.
+/// Optional the same way the cast's are — a server without the file 404s and
+/// the client draws the plat unstaked.
+async fn model_claim_stake_glb(State(state): State<Arc<AppState>>) -> Response {
+    file(
+        &state.models.join("claim-stake/claim-stake-rigged.glb"),
+        "model/gltf-binary",
+    )
+    .await
 }
 
 /// How far from the body the server lets a swing reach, in blocks: the
@@ -1678,6 +1914,84 @@ async fn model_townsman_glb(State(state): State<Arc<AppState>>) -> Response {
 async fn model_animal_glb(State(state): State<Arc<AppState>>) -> Response {
     file(
         &state.models.join("animal/animal-rigged.glb"),
+        "model/gltf-binary",
+    )
+    .await
+}
+
+/// The revolver (D140): F4's art half, built in holstered orientation so the
+/// client can composite it onto a hip at the figure's own yaw. Optional the
+/// same way the cast's are — a server without the file 404s and the client
+/// draws its figures unarmed.
+async fn model_revolver_glb(State(state): State<Arc<AppState>>) -> Response {
+    file(
+        &state.models.join("revolver/revolver-rigged.glb"),
+        "model/gltf-binary",
+    )
+    .await
+}
+
+/// The saloon door leaf's model, served the way every GLB is served: the
+/// file is the asset, the route is its name (D142, roadmap F6).
+async fn model_saloon_door_glb(State(state): State<Arc<AppState>>) -> Response {
+    file(
+        &state.models.join("saloon-door/saloon-door-rigged.glb"),
+        "model/gltf-binary",
+    )
+    .await
+}
+
+/// The branding iron (D143, roadmap F7): the ranch hand's iron, served the
+/// way every GLB is served. A server without the file 404s and the client
+/// draws its figures without one.
+async fn model_branding_iron_glb(State(state): State<Arc<AppState>>) -> Response {
+    file(
+        &state.models.join("branding-iron/branding-iron-rigged.glb"),
+        "model/gltf-binary",
+    )
+    .await
+}
+
+/// The cattleman's hat (D143, roadmap F7): the town's working man's hat,
+/// composited onto the townsman's head. Optional the same way the cast's are.
+async fn model_cattleman_hat_glb(State(state): State<Arc<AppState>>) -> Response {
+    file(
+        &state.models.join("cattleman-hat/cattleman-hat-rigged.glb"),
+        "model/gltf-binary",
+    )
+    .await
+}
+
+/// The herd's four brand decals (D143, roadmap F7): one per brand, composited
+/// onto the ox's flanks at the server's published brand. Optional the same
+/// way the cast's are — a server without them leaves its herd unbranded.
+async fn model_brand_ring_glb(State(state): State<Arc<AppState>>) -> Response {
+    file(
+        &state.models.join("brand-ring/brand-ring-rigged.glb"),
+        "model/gltf-binary",
+    )
+    .await
+}
+
+async fn model_brand_bar_glb(State(state): State<Arc<AppState>>) -> Response {
+    file(
+        &state.models.join("brand-bar/brand-bar-rigged.glb"),
+        "model/gltf-binary",
+    )
+    .await
+}
+
+async fn model_brand_star_glb(State(state): State<Arc<AppState>>) -> Response {
+    file(
+        &state.models.join("brand-star/brand-star-rigged.glb"),
+        "model/gltf-binary",
+    )
+    .await
+}
+
+async fn model_brand_cross_glb(State(state): State<Arc<AppState>>) -> Response {
+    file(
+        &state.models.join("brand-cross/brand-cross-rigged.glb"),
         "model/gltf-binary",
     )
     .await

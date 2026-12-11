@@ -92,13 +92,13 @@ fn overlay_path(rel: &str) -> std::path::PathBuf {
 }
 
 /// One decoded overlay: RGB pixels, row-major from the top.
-struct Img {
-    w: usize,
-    h: usize,
-    px: Vec<[u8; 3]>,
+pub(crate) struct Img {
+    pub(crate) w: usize,
+    pub(crate) h: usize,
+    pub(crate) px: Vec<[u8; 3]>,
 }
 
-fn decode(rel: &str) -> Img {
+pub(crate) fn decode(rel: &str) -> Img {
     let path = overlay_path(rel);
     let file = std::fs::File::open(&path)
         .unwrap_or_else(|e| panic!("the committed overlay {:?} is missing: {e}", path));
@@ -274,7 +274,7 @@ fn poster_tile(img: &Img) -> Vec<u8> {
 
 /// One cell's icon tile: crop to the wax or the ink, pad, square, and
 /// box-average down to [`TILE`]×[`TILE`].
-fn seal_tile(img: &Img, x0: usize, y0: usize, cw: usize, ch: usize) -> Vec<u8> {
+pub(crate) fn seal_tile(img: &Img, x0: usize, y0: usize, cw: usize, ch: usize) -> Vec<u8> {
     let lum = |p: &[u8; 3]| 0.2126 * p[0] as f64 + 0.7152 * p[1] as f64 + 0.0722 * p[2] as f64;
     let at = |x: usize, y: usize| -> &[u8; 3] { &img.px[(y0 + y) * img.w + (x0 + x)] };
 

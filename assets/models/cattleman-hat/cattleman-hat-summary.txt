@@ -1,0 +1,7 @@
+[cattleman-hat] height 0.231 m, 268 tris, 4 parts, rigged: True
+  wrote assets/models/cattleman-hat/cattleman-hat.png
+  wrote assets/models/cattleman-hat/cattleman-hat-side.png
+  [rig] 'brim' travels 0.161 m, whole model 0.166 m
+  the rig moves the mesh
+  wrote assets/models/cattleman-hat/cattleman-hat-rigged.glb (skinned, with the armature)
+  remeshed to blocks      5488 verts, 2744 tris, voxel 0.02 m

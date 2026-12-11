@@ -10,7 +10,10 @@
 //! ```
 
 mod atlas;
+mod backbar;
+mod brands;
 mod check;
+mod drive;
 mod icons;
 mod materials;
 mod model;
@@ -18,6 +21,7 @@ mod noise;
 mod preview;
 mod sign;
 mod sound;
+mod standing;
 
 use std::path::{Path, PathBuf};
 

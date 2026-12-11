@@ -1210,6 +1210,253 @@
           "h": 32
         }
       ]
+    },
+    {
+      "name": "rank_outlaw",
+      "allows_green": false,
+      "tiles": [
+        {
+          "index": 133,
+          "x": 254,
+          "y": 326,
+          "w": 32,
+          "h": 32
+        }
+      ]
+    },
+    {
+      "name": "rank_suspect",
+      "allows_green": false,
+      "tiles": [
+        {
+          "index": 134,
+          "x": 290,
+          "y": 326,
+          "w": 32,
+          "h": 32
+        }
+      ]
+    },
+    {
+      "name": "rank_stranger",
+      "allows_green": false,
+      "tiles": [
+        {
+          "index": 135,
+          "x": 326,
+          "y": 326,
+          "w": 32,
+          "h": 32
+        }
+      ]
+    },
+    {
+      "name": "rank_citizen",
+      "allows_green": false,
+      "tiles": [
+        {
+          "index": 136,
+          "x": 362,
+          "y": 326,
+          "w": 32,
+          "h": 32
+        }
+      ]
+    },
+    {
+      "name": "rank_friend",
+      "allows_green": false,
+      "tiles": [
+        {
+          "index": 137,
+          "x": 398,
+          "y": 326,
+          "w": 32,
+          "h": 32
+        }
+      ]
+    },
+    {
+      "name": "backbar_0",
+      "allows_green": false,
+      "tiles": [
+        {
+          "index": 138,
+          "x": 434,
+          "y": 326,
+          "w": 32,
+          "h": 32
+        }
+      ]
+    },
+    {
+      "name": "backbar_1",
+      "allows_green": false,
+      "tiles": [
+        {
+          "index": 139,
+          "x": 470,
+          "y": 326,
+          "w": 32,
+          "h": 32
+        }
+      ]
+    },
+    {
+      "name": "backbar_2",
+      "allows_green": false,
+      "tiles": [
+        {
+          "index": 140,
+          "x": 2,
+          "y": 362,
+          "w": 32,
+          "h": 32
+        }
+      ]
+    },
+    {
+      "name": "backbar_3",
+      "allows_green": false,
+      "tiles": [
+        {
+          "index": 141,
+          "x": 38,
+          "y": 362,
+          "w": 32,
+          "h": 32
+        }
+      ]
+    },
+    {
+      "name": "backbar_4",
+      "allows_green": false,
+      "tiles": [
+        {
+          "index": 142,
+          "x": 74,
+          "y": 362,
+          "w": 32,
+          "h": 32
+        }
+      ]
+    },
+    {
+      "name": "backbar_5",
+      "allows_green": false,
+      "tiles": [
+        {
+          "index": 143,
+          "x": 110,
+          "y": 362,
+          "w": 32,
+          "h": 32
+        }
+      ]
+    },
+    {
+      "name": "backbar_6",
+      "allows_green": false,
+      "tiles": [
+        {
+          "index": 144,
+          "x": 146,
+          "y": 362,
+          "w": 32,
+          "h": 32
+        }
+      ]
+    },
+    {
+      "name": "backbar_7",
+      "allows_green": false,
+      "tiles": [
+        {
+          "index": 145,
+          "x": 182,
+          "y": 362,
+          "w": 32,
+          "h": 32
+        }
+      ]
+    },
+    {
+      "name": "brand_ring",
+      "allows_green": false,
+      "tiles": [
+        {
+          "index": 146,
+          "x": 218,
+          "y": 362,
+          "w": 32,
+          "h": 32
+        }
+      ]
+    },
+    {
+      "name": "brand_bar",
+      "allows_green": false,
+      "tiles": [
+        {
+          "index": 147,
+          "x": 254,
+          "y": 362,
+          "w": 32,
+          "h": 32
+        }
+      ]
+    },
+    {
+      "name": "brand_star",
+      "allows_green": false,
+      "tiles": [
+        {
+          "index": 148,
+          "x": 290,
+          "y": 362,
+          "w": 32,
+          "h": 32
+        }
+      ]
+    },
+    {
+      "name": "brand_cross",
+      "allows_green": false,
+      "tiles": [
+        {
+          "index": 149,
+          "x": 326,
+          "y": 362,
+          "w": 32,
+          "h": 32
+        }
+      ]
+    },
+    {
+      "name": "trail_marker",
+      "allows_green": false,
+      "tiles": [
+        {
+          "index": 150,
+          "x": 362,
+          "y": 362,
+          "w": 32,
+          "h": 32
+        }
+      ]
+    },
+    {
+      "name": "dust_puff",
+      "allows_green": false,
+      "tiles": [
+        {
+          "index": 151,
+          "x": 398,
+          "y": 362,
+          "w": 32,
+          "h": 32
+        }
+      ]
     }
   ]
 }

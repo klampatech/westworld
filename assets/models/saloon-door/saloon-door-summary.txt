@@ -1,0 +1,6 @@
+[saloon-door] height 1.190 m, 136 tris, 10 parts, rigged: True
+  wrote assets/models/saloon-door/saloon-door.png
+  [rig] 'stile_lead' travels 0.329 m, whole model 0.329 m
+  the rig moves the mesh
+  wrote assets/models/saloon-door/saloon-door-rigged.glb (skinned, with the armature)
+  remeshed to blocks      1448 verts, 724 tris, voxel 0.06 m

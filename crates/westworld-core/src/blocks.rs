@@ -10,6 +10,11 @@ use serde::{Deserialize, Serialize};
 pub type BlockId = u16;
 
 pub const AIR: BlockId = 0;
+/// The drive's trail marker (D144, roadmap F8): a frontier post wearing a
+/// painted bone blaze, laid out by the server as the drive's trail from the
+/// town's west edge into the open country. Named here because the server's
+/// trail lays it by name, the way the herd's brands are the atlas's own.
+pub const TRAIL_MARKER: BlockId = 47;
 
 /// What a block is made of, for the ear rather than the eye. Footsteps and
 /// break sounds are chosen from this.
@@ -142,6 +147,51 @@ pub fn block_table() -> Vec<BlockDef> {
         block!(27, "store_sign_3", "store_sign_3", true, true, Sound::Wood),
         block!(28, "store_sign_4", "store_sign_4", true, true, Sound::Wood),
         block!(29, "store_sign_5", "store_sign_5", true, true, Sound::Wood),
+        // The town's ladder of standing (D141, roadmap F5): five struck town
+        // badges, one per rank, and the blocks are how the town's standing
+        // board wears them. The mesher repeats a tile once per block, so one
+        // badge per box reads as one badge, not as a tile smeared over a face.
+        block!(30, "rank_outlaw", "rank_outlaw", true, true, Sound::Wood),
+        block!(31, "rank_suspect", "rank_suspect", true, true, Sound::Wood),
+        block!(
+            32,
+            "rank_stranger",
+            "rank_stranger",
+            true,
+            true,
+            Sound::Wood
+        ),
+        block!(33, "rank_citizen", "rank_citizen", true, true, Sound::Wood),
+        block!(34, "rank_friend", "rank_friend", true, true, Sound::Wood),
+        // The saloon's back bar (D142, roadmap F6): the hero overlay behind
+        // the bar — shelves, bottles, the mirror — sliced eight ways, one
+        // tile per bay of the panel, and the blocks are how the panel's
+        // boxes wear them. The mesher repeats a tile once per block, so one
+        // bay per box reads as one bay, not as a tile smeared over a face.
+        block!(35, "backbar_0", "backbar_0", true, true, Sound::Wood),
+        block!(36, "backbar_1", "backbar_1", true, true, Sound::Wood),
+        block!(37, "backbar_2", "backbar_2", true, true, Sound::Wood),
+        block!(38, "backbar_3", "backbar_3", true, true, Sound::Wood),
+        block!(39, "backbar_4", "backbar_4", true, true, Sound::Wood),
+        block!(40, "backbar_5", "backbar_5", true, true, Sound::Wood),
+        block!(41, "backbar_6", "backbar_6", true, true, Sound::Wood),
+        block!(42, "backbar_7", "backbar_7", true, true, Sound::Wood),
+        // The herd's brands (D143, roadmap F7): four ranch brands, sliced
+        // from the committed generations and composited over the horse coat's
+        // own tile. Their home is the decal the client composites onto the
+        // herd ox's flank at the server's published brand; the blocks are how
+        // a ranch would wear them in the world, the same grammar the standing
+        // badges (D141) and the back bar (D142) landed with.
+        block!(43, "brand_ring", "brand_ring", true, true, Sound::Wood),
+        block!(44, "brand_bar", "brand_bar", true, true, Sound::Wood),
+        block!(45, "brand_star", "brand_star", true, true, Sound::Wood),
+        block!(46, "brand_cross", "brand_cross", true, true, Sound::Wood),
+        // The drive's trail marker (D144, roadmap F8): a frontier post wearing
+        // a painted bone blaze, laid out by the server as the drive's own
+        // trail from the town's west gate into the open country. The blocks
+        // are how the trail wears in the world — the same grammar the brands
+        // (D143) and the standing badges (D141) landed with.
+        block!(47, "trail_marker", "trail_marker", true, true, Sound::Wood),
     ]
 }
 
