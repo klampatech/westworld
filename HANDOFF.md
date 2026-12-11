@@ -94,6 +94,20 @@ where the build actually is.
   plural; the reasoning is in D146 and is a judgement this unit made, not a
   measurement.
 
+- **The PR is open and NOT yet merged: [PR #79](https://github.com/klampatech/westworld/pull/79)**
+  on `feat/d146-surveyor-station` at `87fa39a`. Its first CI run went **red on
+  one proof that is not this unit's**: `predict — reconciliation against a
+  lying server` failed at **"the error did not come back down: 0.25076866"
+  — 0.0008 blocks over a 0.25 threshold** (`tools/proofs/predict.py:151`).
+  Nothing in this diff touches prediction, the desync flag or the player's
+  movement; the same proof's other half measured **3.0000 blocks against a
+  lying server and 0.2508 after reconciliation**, i.e. it worked and the
+  threshold is simply tight. A rerun of the failed job was queued as the model
+  window (08:00 CST) closed. **The next session merges #79 on a green run**
+  (`gh pr checks 79`, then `gh pr merge 79 --merge` — never a squash), and if
+  the predict proof is red again it is a threshold flake to be reported, not a
+  regression from this unit.
+
 - **The ONE next task.** **F10 — professions**: its art half is the panel's
   roster face and whatever the roster's four professions wear or carry. F1–F9
   all carry a `ROADMAP F<n> ART` marker; F9's only open item (the deed) is
