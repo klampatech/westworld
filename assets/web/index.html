@@ -1125,7 +1125,11 @@ function paintBoard(view, client) {
       metaText += " \u00b7 by day " + p.deadline;
     }
     if (p.status === "taken") {
-      metaText += p.taken_by === client
+      // Phase 2, F2: the taker is the player's name on the server's book,
+      // not this page's client id — the server's read says whose hand it
+      // is (`reader`), and the page compares against that. The client id
+      // is the fallback for a read that never carried one.
+      metaText += p.taken_by === (view.reader ?? client)
         ? " \u00b7 taken by you on day " + (p.taken_day ?? "?")
         : " \u00b7 taken on day " + (p.taken_day ?? "?");
       // The job's progress (Phase 2, F2): the server's own count — the

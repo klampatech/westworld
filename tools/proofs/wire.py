@@ -281,14 +281,14 @@ def run(args, report, failures):
                 )
                 return 1
 
-            # ---- the board before the wire: the town's own six, and no
+            # ---- the board before the wire: the town's own eight, and no
             # card from the railhead. The read is the server's delivery
             # point, and the wire is not early.
             read_before = get(f"http://localhost:{port}/board?client={client}")
             report["board_before"] = {"postings": len(read_before["postings"])}
-            if len(read_before["postings"]) != 6:
+            if len(read_before["postings"]) != 8:
                 failures.append(
-                    f"the board read {len(read_before['postings'])} postings before the wire, not six"
+                    f"the board read {len(read_before['postings'])} postings before the wire, not eight"
                 )
             if any("railhead" in p["place"] for p in read_before["postings"]):
                 failures.append("the wire landed early — a railhead card is up before its hour")
@@ -309,12 +309,12 @@ def run(args, report, failures):
             arrived = None
             while time.time() < deadline:
                 read = get(f"http://localhost:{port}/board?client={client}")
-                if len(read["postings"]) == 8:
+                if len(read["postings"]) == 10:
                     arrived = read
                     break
                 time.sleep(2.0)
             if arrived is None:
-                failures.append("the wire never landed — the board still holds six postings")
+                failures.append("the wire never landed — the board still holds eight postings")
                 return 1
             hour_after = (hud_state(page).get("clock") or {}).get("hour")
             report["clock_while_waiting"] = {"before": hour_before, "after": hour_after}
@@ -344,9 +344,9 @@ def run(args, report, failures):
                 failures.append("the wire's file does not hold the landing")
             with open(board_path) as f:
                 board_disk = json.load(f)
-            if len(board_disk["postings"]) != 8:
+            if len(board_disk["postings"]) != 10:
                 failures.append(
-                    f"the board's file holds {len(board_disk['postings'])} postings, not eight"
+                    f"the board's file holds {len(board_disk['postings'])} postings, not ten"
                 )
 
             # ---- the landing on the page: ten cards, two from the
@@ -363,7 +363,7 @@ def run(args, report, failures):
             }
             if len(rail) != 2:
                 failures.append(
-                    f"{len(rail)} of 8 cards carry the railhead, not two"
+                    f"{len(rail)} of 10 cards carry the railhead, not two"
                 )
             titles = [c["title"] for c in rail]
             if not any("three bits" in t for t in titles):

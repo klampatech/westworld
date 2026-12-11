@@ -2077,13 +2077,22 @@ async fn board_read(State(state): State<Arc<AppState>>, Query(q): Query<BoardQue
     if !state.town {
         return refuse("this country has no town board");
     }
-    let position = {
+    let (position, reader) = {
         let sessions = state
             .sessions
             .lock()
             .expect("the sessions lock is not poisoned");
         match sessions.get(&q.client) {
-            Some(session) => session.published(0.0).position,
+            Some(session) => (
+                session.published(0.0).position,
+                // Phase 2, F2: the read tells the reader whose hand the
+                // taken postings name — the taker is the player's name on
+                // the server's book when the join carried one, and the
+                // client id for an ephemeral join. The server owns the
+                // comparison (D32's rule); the page only draws what the
+                // read said.
+                session.player().unwrap_or(q.client.as_str()).to_string(),
+            ),
             None => return refuse("a client that never joined cannot read the board"),
         }
     };
@@ -2137,6 +2146,7 @@ async fn board_read(State(state): State<Arc<AppState>>, Query(q): Query<BoardQue
         serde_json::json!({
             "board": { "x": bx, "z": bz },
             "day": day,
+            "reader": reader,
             "postings": board.published(),
         })
         .to_string(),

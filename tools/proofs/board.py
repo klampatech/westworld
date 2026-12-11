@@ -269,6 +269,17 @@ def run(args, report, failures):
             client = state["client"]
             report["joined"] = {"client": client, "position": state["position"]}
             edits_before = get(f"http://localhost:{port}/edits")["revision"]
+            # The browser's own player token (Phase 2, F2): the board takes
+            # under the player's name on the server's book, not the page's
+            # client id — the job and its progress outlive the session, the
+            # way the purse does (D35). The read carries the server's own
+            # answer to "whose hand is this?" (`reader`).
+            player = page.evaluate("() => localStorage.getItem('westworld.player')")
+            report["joined"]["player"] = player
+            if not player:
+                failures.append(
+                    "the browser kept no player token — the book cannot answer"
+                )
 
             page.evaluate("() => window.__westworld.teleport(34.5, 64.0, 21.5)")
             time.sleep(0.4)
@@ -372,9 +383,10 @@ def run(args, report, failures):
                 )
             page.screenshot(path=f"{args.out}-02-accepted.png")
 
-            # The server's own answer, read back: taken, by this client, on
-            # this day. And the file on disk holds it — written before the
-            # answer was reported (D35's rule).
+            # The server's own answer, read back: taken, by this player, on
+            # this day — and the read says whose hand it is. And the file on
+            # disk holds it, written before the answer was reported (D35's
+            # rule).
             read_back = get(f"http://localhost:{port}/board?client={client}")
             first = read_back["postings"][0]
             report["read_back"] = {
@@ -382,8 +394,13 @@ def run(args, report, failures):
                 "taken_by": first["taken_by"],
                 "taken_day": first["taken_day"],
                 "day": read_back["day"],
+                "reader": read_back.get("reader"),
             }
-            if first["status"] != "taken" or first["taken_by"] != client:
+            if read_back.get("reader") != player:
+                failures.append(
+                    f"the board's read does not name the reader's hand: {read_back.get('reader')!r} != {player!r}"
+                )
+            if first["status"] != "taken" or first["taken_by"] != player:
                 failures.append(f"the server's board does not hold the take: {first!r}")
             with open(board_path) as f:
                 on_disk = json.load(f)
@@ -392,7 +409,7 @@ def run(args, report, failures):
                 "status": disk_first["status"],
                 "taken_by": disk_first["taken_by"],
             }
-            if disk_first["status"] != "taken" or disk_first["taken_by"] != client:
+            if disk_first["status"] != "taken" or disk_first["taken_by"] != player:
                 failures.append(
                     f"the board's file does not hold the take: {disk_first!r}"
                 )
