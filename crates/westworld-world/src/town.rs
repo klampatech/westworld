@@ -127,6 +127,21 @@ pub const BOARD_FACE: [f32; 2] = [29.5, 21.0];
 /// Where a reader stands: east of the face, on the boardwalk's kerb side.
 pub const BOARD_STAND: [f32; 2] = [31.5, 21.0];
 
+/// The standing board (D141, roadmap F5): the town's ladder of standing, a
+/// second board on the same boardwalk, north of the notice board and clear of
+/// its canopy. F5's art half is "reputation seals/badges in the panel, the
+/// town's notice board showing standing", and this is the half that is visible
+/// the moment it lands: the town publishing how it counts a man, whether or
+/// not the server carries a standing yet.
+pub const STANDING_X: f32 = 29.4;
+/// The standing board's middle, in z — north of the notice board's canopy
+/// (which ends at z 22.7) and on the boardwalk's own span.
+pub const STANDING_Z: f32 = 32.0;
+/// The standing board's street-facing surface, for the same reason
+/// [`BOARD_FACE`] exists (D24): the server publishes where it is, the client
+/// decides nothing.
+pub const STANDING_FACE: [f32; 2] = [29.5, 32.0];
+
 /// The general store (Phase 2, F1): the town's store. Its counter is its
 /// door — the street-facing surface of the general store's front wall, in
 /// the middle of the door. This is the point the server publishes and
@@ -414,6 +429,7 @@ impl Town {
         b.hitching_posts();
         b.telegraph();
         b.bulletin_board();
+        b.standing_board();
         b.water_tower();
         b.props();
         weathering::weather(&mut b.plan, seed);
@@ -1311,6 +1327,73 @@ impl Builder {
         }
     }
 
+    /// The town's ladder of standing (D141, roadmap F5): a second board on
+    /// the same boardwalk, north of the notice board, wearing the five struck
+    /// rank badges the atlas carries (D141's `standing.rs`).
+    ///
+    /// Built, not painted (D18), in the notice board's own vocabulary so the
+    /// two read as a pair — the town's business and the town's judgement:
+    /// bleached-wood posts, a plank face, a canopy deeper on the street side,
+    /// and five plaques nailed across the face, one per rank. Worst standing
+    /// south, best standing north, so the row reads as a **ladder** and not as
+    /// five equals.
+    ///
+    /// The server carries no standing yet — F5's server half is not built — so
+    /// what this publishes is the ladder itself. The panel resolves a standing
+    /// through the same tiles when the server does carry one.
+    fn standing_board(&mut self) {
+        let wood = block_id("bleached_wood");
+        let plank = block_id("plank");
+        let y = (TOWN_GROUND + 1) as f32;
+        // The posts: bleached wood, standing on the boardwalk.
+        for z in [STANDING_Z - 2.9, STANDING_Z + 2.9] {
+            self.span(
+                [STANDING_X - 0.1, y, z - 0.1],
+                [STANDING_X + 0.1, y + 2.5, z + 0.1],
+                wood,
+            );
+        }
+        // The face: six blocks long, so five whole-block plaques fit across it
+        // with gaps. A badge is only as legible as the wall it is struck on —
+        // the first pass wore them at 0.86 of a block and the picture came back
+        // "very small and low-contrast" — so they are a block each.
+        self.span(
+            [STANDING_X - 0.1, y + 0.8, STANDING_Z - 3.1],
+            [STANDING_X + 0.1, y + 2.4, STANDING_Z + 3.1],
+            plank,
+        );
+        // The canopy: a slab over the face, deeper on the street side.
+        self.span(
+            [STANDING_X - 0.3, y + 2.5, STANDING_Z - 3.3],
+            [STANDING_X + 0.5, y + 2.65, STANDING_Z + 3.3],
+            plank,
+        );
+        // The five badges: one per rank, on the face's street side, each a
+        // whole block square so the whole badge reads and not a slice of it.
+        let x0 = STANDING_X + 0.1;
+        let x1 = STANDING_X + 0.17;
+        let span = 6.2f32;
+        let w = 1.0f32;
+        let gap = (span - 5.0 * w) / 6.0;
+        for (i, rank) in [
+            "rank_outlaw",
+            "rank_suspect",
+            "rank_stranger",
+            "rank_citizen",
+            "rank_friend",
+        ]
+        .iter()
+        .enumerate()
+        {
+            let z0 = STANDING_Z - span / 2.0 + gap * (i as f32 + 1.0) + w * i as f32;
+            self.span(
+                [x0, y + 1.15, z0],
+                [x1, y + 1.15 + w, z0 + w],
+                block_id(rank),
+            );
+        }
+    }
+
     /// The telegraph line: a pole on the west boardwalk, a crossarm, two
     /// glass insulators and two wires to the next pole.
     fn telegraph(&mut self) {
@@ -1772,6 +1855,55 @@ mod tests {
 
     fn town() -> TownPlan {
         Town::new(20261207).plan().clone()
+    }
+
+    /// The town's ladder of standing (D141, roadmap F5): the standing board is
+    /// built, and it wears all five struck badges exactly once each. A rank
+    /// worn twice would read as a mistake, and a rank missing would leave a
+    /// hole in the ladder — the one thing a ladder cannot have.
+    #[test]
+    fn the_standing_board_wears_the_whole_ladder() {
+        let plan = town();
+        let ranks = [
+            block_id("rank_outlaw"),
+            block_id("rank_suspect"),
+            block_id("rank_stranger"),
+            block_id("rank_citizen"),
+            block_id("rank_friend"),
+        ];
+        for (i, rank) in ranks.iter().enumerate() {
+            let worn: Vec<&DetailBox> = plan.boxes.iter().filter(|b| b.material == *rank).collect();
+            assert_eq!(worn.len(), 1, "rank {} is worn {} times", i, worn.len());
+            // On the standing board's street side, a whole block square, and
+            // north of the notice board so the two read as a pair.
+            let b = worn[0];
+            assert!(
+                (b.centre[0] - (STANDING_X + 0.135)).abs() < 0.01,
+                "rank {} is not on the standing board's face",
+                i
+            );
+            assert!(
+                (b.size[1] - 1.0).abs() < 0.01 && (b.size[2] - 1.0).abs() < 0.01,
+                "rank {} is not a whole block square",
+                i
+            );
+            assert!(
+                b.centre[2] > BOARD_Z + 2.0,
+                "rank {} sits on the notice board, not beside it",
+                i
+            );
+        }
+        // Worst standing south, best standing north: the row is a ladder and
+        // not five equals. The plan is built in ladder order, so the z of each
+        // rank has to rise with its index.
+        let zs: Vec<f32> = ranks
+            .iter()
+            .map(|r| plan.boxes.iter().find(|b| b.material == *r).unwrap().centre[2])
+            .collect();
+        assert!(
+            zs.windows(2).all(|w| w[0] < w[1]),
+            "the ladder is not in order: {zs:?}"
+        );
     }
 
     fn block_map(plan: &TownPlan) -> HashMap<(i32, i32, i32), BlockId> {

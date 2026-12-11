@@ -142,6 +142,22 @@ pub fn block_table() -> Vec<BlockDef> {
         block!(27, "store_sign_3", "store_sign_3", true, true, Sound::Wood),
         block!(28, "store_sign_4", "store_sign_4", true, true, Sound::Wood),
         block!(29, "store_sign_5", "store_sign_5", true, true, Sound::Wood),
+        // The town's ladder of standing (D141, roadmap F5): five struck town
+        // badges, one per rank, and the blocks are how the town's standing
+        // board wears them. The mesher repeats a tile once per block, so one
+        // badge per box reads as one badge, not as a tile smeared over a face.
+        block!(30, "rank_outlaw", "rank_outlaw", true, true, Sound::Wood),
+        block!(31, "rank_suspect", "rank_suspect", true, true, Sound::Wood),
+        block!(
+            32,
+            "rank_stranger",
+            "rank_stranger",
+            true,
+            true,
+            Sound::Wood
+        ),
+        block!(33, "rank_citizen", "rank_citizen", true, true, Sound::Wood),
+        block!(34, "rank_friend", "rank_friend", true, true, Sound::Wood),
     ]
 }
 

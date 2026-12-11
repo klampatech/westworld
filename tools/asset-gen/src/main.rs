@@ -18,6 +18,7 @@ mod noise;
 mod preview;
 mod sign;
 mod sound;
+mod standing;
 
 use std::path::{Path, PathBuf};
 
