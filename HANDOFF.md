@@ -172,6 +172,141 @@ ROADMAP F28 COMPLETE
   Art half: the prompt's face (sign painter, D80) + a mark over the thing
   in reach — that half is the art track's; the machinery is this track's.
 
+## 2026-12-11 — The town's wire lands on a sounder — and three buried props
+→ come up out of the ground: roadmap F11's art half, first part (D147, D148)
+
+→ **D147 — the telegraph sounder** is built through the general 3D pipeline
+→ (`tools/props/specs/telegraph-sounder.json`, **216 tris, 16 parts,
+→ 1.212 m**, its `lever` travelling **0.115 m** in the pose test) and stands
+→ on the west boardwalk at the middle of the pole line: a plank plinth, a
+→ sun-bleached pedestal, and a japanned-black receiver — base, back plate, two
+→ banded coils, pivot post, hinge boss, armature plate — with the one bright
+→ cap-rock **lever** on top. It rides four existing atlas tiles, so the base
+→ atlas is untouched. **The server sets it up** (`telegraph::place`, D30's rule
+→ a tenth time): one sounder at startup at `POLES[4]` (z 50 — the one span
+→ with no fixture in front of it), half a block east of its pole, facing the
+→ road, deterministic, published on `/entities` as `sounders`, GLB served at
+→ `/models/telegraph-sounder/telegraph-sounder-rigged.glb`, drawn by the
+→ client at its published position and yaw. `--no-town` takes it with the
+→ town. **Five rolls to a read** (the spec records why 1–4 failed); the
+→ committed roll reads 7/10 in the studio and 7/10 in the game.
+
+→ **D148 — the surface convention.** The sounder's first in-game picture was
+→ "a dark box flush with the boardwalk", and the cause was not the material
+→ stack: `ground_height` is the y of the topmost solid block and the surface
+→ a body stands on is **one above it** (`world.spawn` returns `top + 1`, the
+→ herd and the horses are placed at `ground + 1`). The **claim stakes (D145)
+→ and the surveyor's station (D146) were placed at `ground_height` itself —
+→ one block under the surface**: the stake to a 5 cm stub (its placard wholly
+→ underground), the theodolite to 0.46 m, the sounder to 0.21 m. All three
+→ placement sites now publish the surface, and their tests hold each body to
+→ `ground + 1`. **Two committed pictures are named invalid rather than left
+→ standing**: `d145-claim-stake.png` shows the corral and the herd, not the
+→ stake (its camera stood the stake 87° off the sight line — the D145 handoff's
+→ "the picture shows the stake" was never true), and
+→ `d146-surveyor-station.png` shows the buried stub at 8–10% of the frame
+→ height. The valid stake camera was found by **diffing the shot against a
+→ `--no-town` control of the same camera** — the method a static prop's
+→ picture needs.
+
+- **ROADMAP F11 ART** — with the split named: the **telegraph sounder** is in
+  the game, wired and photographed; the **rumour's panel face** stays open for
+  a reason named in D147 — F11's rumour machinery is the features track's
+  column and the panel's face is built where the panel lives
+  (`crates/westworld-client/src/ui`, the features track's). F1–F9 all carry a
+  `ROADMAP F<n> ART` marker; F10 carries none in the roadmap (no art half —
+  the features track's alone, skipped per the contract); F29's art half is
+  blocked on its server half (the server must own what is in reach before a
+  prompt face can be wired to it), like F9's deed.
+
+- **Landed as an art unit** on branch `feat/d147-telegraph-and-rumours`, cut
+  from `origin/main` at `5fec804` (the D146 merge). The unit began as the
+  previous session's interrupted WIP on this branch (the sounder's spec, model
+  and wiring were in the tree uncommitted); this session finished it, found
+  the burial, fixed it, and proved all of it with pictures. At merge time the
+  branch took **origin/main's D149 in** (the features track's F28 easing unit,
+  merged while this PR was open): `HANDOFF.md` and `docs/SPEC.md` conflicted
+  and were resolved to **both sides** — F28's entry/decision block newest,
+  this unit's kept whole beneath them; `game.rs` and `app.rs` auto-merged
+  (F28's easing touches the moving bodies, this unit's the static ones, and
+  neither touches the other's lines). D147/D148 stand: D149 merged and left
+  them open, the gap the runbook asks for.
+
+- **What was run, and what it printed.** `cargo test -p westworld-server
+  telegraph` → **5 passed**; `cargo test -p westworld-server claims` →
+  **6 passed** (the stake test renamed: every stake stands on the **surface**
+  of its own column). `cargo test -p westworld-client --lib sounder` → **1
+  passed** (`the_towns_sounder_is_drawn_where_the_server_put_it`: the committed
+  GLB parses, a country with no town draws nothing, a published sounder is
+  drawn standing about 1.2 m above the surface it is published at).
+  `cargo test --workspace` → **649 passed, 0 failed**. `cargo fmt --all
+  -- --check` → clean. `cargo clippy --workspace --all-targets -- -D
+  warnings` → clean, and the same for `--target wasm32-unknown-unknown`.
+  `cargo build --release` → finished; `tools/build-wasm.sh` →
+  `client_bg.wasm` **2,730,639 bytes**, and `strings` finds
+  `telegraph-sounder` in it. The GLB: **216 tris, 16 parts, 1.212 m**, rig
+  test moves the lever **0.115 m**, block remesh **23,016 verts / 11,508 tris**
+  at voxel 0.02. The server prints **"sounder — the town's wire lands on a
+  sounder at the foot of the line"**; `/entities` answers one sounder at
+  `[31.1, 64.0, 50.5]` yaw `-1.5708` (the **64.0** is the surface — the fix in
+  the published number); the GLB route answers **200, 39,896 bytes**.
+  `tools/proofs/d147-telegraph-sounder.sh` runs the whole set end to end:
+  the daylight showcase (`--hour 11 --day-length 86400`, `--no-world`), the
+  sounder picture, the stake picture, the station picture, and the negative
+  control (**`sounders: []  stakes: []  stations: []` under `--no-town`**).
+
+- **What was looked at, and what it showed.** Every generation and every
+  picture was reviewed with `minimax__understand_image` before anything was
+  committed (D141's rule) — with one delay named honestly: the MiniMax key
+  pool hit its quota wall at 13:00 CST ("all MiniMax API keys are
+  quota-exhausted", reset 14:00) and the reviews ran after the reset; the
+  camera work in between was done by projection arithmetic and a
+  control-diff, never by guessing. The buried sounder: "only a dark
+  rectangular box or bump... flush with or slightly recessed into the
+  boardwalk, the stand not visible". The standing sounder: "a pale wooden
+  pedestal with a dark mechanical unit on top... rests directly on the
+  boardwalk", **7/10**, the pole beside it named as context — a sounder at the
+  foot of a line belongs beside its pole; two further cameras were tried (a
+  close portrait and a south-east angle) and **rejected on the evidence** (the
+  pole merged with the instrument at 6/10 and 4/10). The stake after the fix:
+  "stands on the sandy ground, with its base resting on the surface", 17% of
+  the frame height, dead centre. The station after the fix: "top and tripod
+  feet both inside the frame... planted on the ground", 7/10 — at the D146
+  camera's old pitch the feet were cut by the frame edge, so the committed
+  station picture is pitched −0.20. The committed d145 picture: "**No wooden
+  boundary stake or claim post is visible in the frame**" — the corral and the
+  herd instead. The studio renders: the sounder "readable and... mechanically
+  connected" 7/10, the posed rig's lever "reads as a separate, displaced
+  moving part" 6/10 — the long thick lever, the simplified coils and the
+  dominant pedestal named here rather than hidden.
+
+- **What was NOT verified.** Nothing here was played by a human — the
+  sounder, the stake and the station are proven by the pictures, the triangle
+  counts and the unit tests, not by a hand on a keyboard. **The sounder's
+  mechanism reads soft at street distance**: at three blocks in the boardwalk's
+  shadow (the livery's own shadow covers it — the D103 geometry, not a defect)
+  the japanned black reads as "a small dark box assembly" and the fine
+  mechanical detail is a polish-tier question, named in D147. **The lever does
+  not swing** — the rig moves it, but nothing publishes a click yet (F11's
+  half-life and F13's traffic are the features track's). **The stake and
+  station were not re-shot as before/after pairs** — the sounder pair proves
+  the one-line defect and the three placement sites are the same line; their
+  "before" is the committed d145/d146 pictures named invalid above. The
+  **rumour's panel face is unbuilt** and stays unbuilt until F11's server half
+  exists and the panel lives in the features track's `ui/`. The VLM quota wall
+  cost the session about an hour of review latency — if it bites again, the
+  control-diff method in the proof script is the fallback for framing, but the
+  read quality itself needs the quota.
+
+- **The ONE next task.** The next roadmap feature with an art half and no
+  `ROADMAP F<n> ART` marker is **F12 — strangers on the road, and
+  companions**: the stranger's models (a cowboy, a drifter, a ranch hand)
+  and the campfires — models that can be built through the pipeline ahead of
+  the feature, the way the cast was. Check the features track's position
+  first (the one-feature-ahead rule): F29's art half stays blocked on its
+  server half, F11's panel face on the features track's `ui/`, and F9's deed
+  on F9's claim state.
+
 ## 2026-12-11 — The merge queue no longer waits for a human: a conflicted PR is the agent's to fix
 
 → **Kyle's authorization (2026-12-11)**: both tracks' agents are empowered to

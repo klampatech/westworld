@@ -71,6 +71,7 @@ mod npc;
 mod player_file;
 mod session;
 mod shop;
+mod telegraph;
 mod wire;
 mod world_file;
 
@@ -185,6 +186,11 @@ struct AppState {
     /// standing where he laid the plat out. A static body placed at startup
     /// and published the way the stakes are (D30); empty with no town.
     stations: Vec<claims::Station>,
+    /// The town's telegraph sounder (D147, roadmap F11): the instrument the
+    /// wire lands on, standing at the foot of the town's own line. A static
+    /// body placed at startup and published the same way (D30); empty with no
+    /// town — a country with no town has no boardwalk and no line.
+    sounders: Vec<telegraph::Sounder>,
     /// Where the generated models are on disk.
     models: PathBuf,
     /// Where the synthesised sounds are on disk.
@@ -538,6 +544,14 @@ async fn main() {
     } else {
         Vec::new()
     };
+    // The town's telegraph sounder (D147, roadmap F11): the instrument the
+    // wire lands on, at the foot of the town's own line. It goes down with
+    // `--no-town` the same way the stakes and the station do.
+    let sounders = if town {
+        telegraph::place(&mut world)
+    } else {
+        Vec::new()
+    };
 
     let state = Arc::new(AppState {
         world: Mutex::new(world),
@@ -562,6 +576,7 @@ async fn main() {
         herd: Mutex::new(herd),
         stakes,
         stations,
+        sounders,
         models: root.join("assets/models"),
         sounds: root.join("assets/sounds"),
         desync,
@@ -663,6 +678,10 @@ async fn main() {
         .route(
             "/models/survey-theodolite/survey-theodolite-rigged.glb",
             get(model_survey_theodolite_glb),
+        )
+        .route(
+            "/models/telegraph-sounder/telegraph-sounder-rigged.glb",
+            get(model_telegraph_sounder_glb),
         )
         .route("/sounds.json", get(sounds_json))
         .route("/sounds/{name}", get(sound_file))
@@ -930,6 +949,12 @@ async fn main() {
         match state.stations.is_empty() {
             true => "none: no town, no surveyor — the negative control".to_string(),
             false => "the surveyor's theodolite stands off the plat's corner".to_string(),
+        }
+    });
+    println!("  sounder      {}", {
+        match state.sounders.is_empty() {
+            true => "none: no town, no line — the negative control".to_string(),
+            false => "the town's wire lands on a sounder at the foot of the line".to_string(),
         }
     });
     println!("  dogs         {}", {
@@ -1446,6 +1471,19 @@ async fn entities(State(state): State<Arc<AppState>>) -> Response {
             })
         })
         .collect();
+    // The town's telegraph sounder (D147, roadmap F11): a static body the
+    // server set up at the foot of its own line. No town, no wire, no
+    // instrument — the same negative control as the stakes.
+    let sounder_list: Vec<serde_json::Value> = state
+        .sounders
+        .iter()
+        .map(|s| {
+            serde_json::json!({
+                "position": s.position,
+                "yaw": s.yaw,
+            })
+        })
+        .collect();
     (
         [(header::CONTENT_TYPE, "application/json")],
         serde_json::json!({
@@ -1455,6 +1493,7 @@ async fn entities(State(state): State<Arc<AppState>>) -> Response {
             "dogs": dogs,
             "stakes": stake_list,
             "stations": station_list,
+            "sounders": sounder_list,
             "town": town,
             "board": board,
             "shop": shop,
@@ -1809,6 +1848,20 @@ async fn model_survey_theodolite_glb(State(state): State<Arc<AppState>>) -> Resp
         &state
             .models
             .join("survey-theodolite/survey-theodolite-rigged.glb"),
+        "model/gltf-binary",
+    )
+    .await
+}
+
+/// The town's telegraph sounder (D147, roadmap F11): the instrument the wire
+/// lands on, through the general 3D pipeline, drawn wherever the server put
+/// it. A client that cannot fetch it draws no sounder — the country simply
+/// has no instrument at the foot of its line.
+async fn model_telegraph_sounder_glb(State(state): State<Arc<AppState>>) -> Response {
+    file(
+        &state
+            .models
+            .join("telegraph-sounder/telegraph-sounder-rigged.glb"),
         "model/gltf-binary",
     )
     .await

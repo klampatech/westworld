@@ -7,8 +7,9 @@
 //! pad rectangle every other town system reads (D31), expanded by the pad's
 //! own margin — so the country says, before any claim exists, that the town
 //! stands on ground the town has claimed. Four stakes, one at each corner of
-//! the plat, each standing on the ground height of its own column, each
-//! turned to face the town it marks.
+//! the plat, each standing on the surface of its own column — the top of the
+//! ground block, the way the herd and the player stand (D148) — each turned
+//! to face the town it marks.
 //!
 //! The stakes are **static world state, placed once at startup**: the same
 //! world always wears the same stakes, and a proof can say where one stands
@@ -23,9 +24,11 @@ use westworld_world::town::{PAD_MARGIN, PAD_X0, PAD_X1, PAD_Z0, PAD_Z1};
 use westworld_world::World;
 
 /// One claim stake, as the server publishes it: where it stands and which
-/// way its placard looks. The position is the ground under the stake — the
-/// GLB's origin convention, the same one the herd ox and the dog carry — and
-/// the yaw turns the stake's face (+y in the model) toward the town.
+/// way its placard looks. The position is the **surface** of the stake's
+/// column — the top of the ground block, `ground_height + 1` — because that
+/// is where a body stands: the GLB's origin is its base, and the base rests
+/// on the surface, the way the herd ox and the dog are placed. The yaw turns
+/// the stake's face (+y in the model) toward the town.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Stake {
     pub position: [f32; 3],
@@ -46,15 +49,18 @@ fn plat_corners() -> [(i32, i32); 4] {
 }
 
 /// Stake the town's plat (D145). Returns the four stakes, in `plat_corners`
-/// order. Each stands on the ground height of its own column and faces the
-/// middle of the pad — the town it marks.
+/// order. Each stands on the surface of its own column and faces the middle
+/// of the pad — the town it marks.
 pub fn place(world: &mut World) -> Vec<Stake> {
     let cx = (PAD_X0 + PAD_X1) as f32 / 2.0 + 0.5;
     let cz = (PAD_Z0 + PAD_Z1) as f32 / 2.0 + 0.5;
     plat_corners()
         .into_iter()
         .map(|(x, z)| {
-            let y = world.ground_height(x, z) as f32;
+            // `ground_height` is the y of the topmost solid block; the
+            // surface a body stands on is one above it (D148). Placing a
+            // stake at `ground_height` buries it to its neck.
+            let y = world.ground_height(x, z) as f32 + 1.0;
             let dx = cx - (x as f32 + 0.5);
             let dz = cz - (z as f32 + 0.5);
             Stake {
@@ -85,15 +91,18 @@ mod tests {
     }
 
     #[test]
-    fn every_stake_stands_on_its_own_ground() {
+    fn every_stake_stands_on_the_surface_of_its_own_column() {
         let mut w = world();
         for s in place(&mut w) {
             let x = s.position[0] as i32;
             let z = s.position[2] as i32;
+            // D148: the surface is the top of the ground block plus one —
+            // the y a player or a herd body stands at. A stake at
+            // `ground_height` itself is one block under the surface.
             assert_eq!(
                 s.position[1],
-                w.ground_height(x, z) as f32,
-                "the stake at ({x},{z}) stands on the ground of its column"
+                w.ground_height(x, z) as f32 + 1.0,
+                "the stake at ({x},{z}) stands on the surface of its column"
             );
         }
     }
@@ -135,7 +144,7 @@ pub struct Station {
 }
 
 /// Where the surveyor's station stands: two blocks outside the plat's
-/// south-west corner, on the ground of its own column.
+/// south-west corner, on the surface of its own column.
 fn station_column() -> (i32, i32) {
     (PAD_X0 - PAD_MARGIN - 3, PAD_Z0 - PAD_MARGIN - 2)
 }
@@ -145,7 +154,9 @@ pub fn place_station(world: &mut World) -> Vec<Station> {
     let cx = (PAD_X0 + PAD_X1) as f32 / 2.0 + 0.5;
     let cz = (PAD_Z0 + PAD_Z1) as f32 / 2.0 + 0.5;
     let (x, z) = station_column();
-    let y = world.ground_height(x, z) as f32;
+    // The surface, not the block's y (D148): a tripod published at
+    // `ground_height` stands with its legs in the ground.
+    let y = world.ground_height(x, z) as f32 + 1.0;
     let dx = cx - (x as f32 + 0.5);
     let dz = cz - (z as f32 + 0.5);
     vec![Station {
@@ -168,8 +179,8 @@ mod station_tests {
         assert_eq!(a.len(), 1, "one surveyor, one instrument");
         assert_eq!(
             a[0].position[1],
-            w.ground_height(station_column().0, station_column().1) as f32,
-            "the tripod stands on the ground of its own column"
+            w.ground_height(station_column().0, station_column().1) as f32 + 1.0,
+            "the tripod stands on the surface of its own column (D148)"
         );
     }
 

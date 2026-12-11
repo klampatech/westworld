@@ -204,8 +204,9 @@ pub struct DogEntity {
 /// client to advance.
 #[derive(Clone, Debug, PartialEq)]
 pub struct StakeEntity {
-    /// The ground under the stake, as published. The GLB's origin is the
-    /// ground, the convention the herd ox and the dog carry.
+    /// The surface under the stake, as published (D148): the top of the
+    /// ground block, where a body stands. The GLB's origin is the base of
+    /// the post, and the base rests on that surface.
     pub position: [f32; 3],
     pub yaw: f32,
 }
@@ -216,7 +217,25 @@ pub struct StakeEntity {
 /// where it stands nor which way its scope looks.
 #[derive(Clone, Debug, PartialEq)]
 pub struct StationEntity {
-    /// The ground under the tripod's middle foot, as published.
+    /// The surface under the tripod's middle foot, as published (D148).
+    pub position: [f32; 3],
+    pub yaw: f32,
+}
+
+/// The town's telegraph sounder, as the server published it (`GET
+/// /entities`' `sounders`, D147 roadmap F11): the instrument the town's wire
+/// lands on, standing at the foot of its own line. A static body like a stake
+/// and a station — the client decides neither where it stands nor which way
+/// its face looks, and there is nothing for it to advance.
+///
+/// **The lever does not swing.** The rig moves it (the spec's pose test
+/// measures 0.115 m of travel), and when the server one day publishes a click
+/// — F11's half-life, F13's traffic — this is the channel it would ride.
+/// Today the pose carries gait and stride zero, like every other static body.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SounderEntity {
+    /// The surface under the stand, as published (D148): the top of the
+    /// boardwalk block, where a body stands.
     pub position: [f32; 3],
     pub yaw: f32,
 }
@@ -411,15 +430,22 @@ pub struct Game {
     /// The rigged GLB claim stake, fetched from the server (D145, roadmap
     /// F9). When it is here, the plat's stakes are drawn from it; when it is
     /// not, the plat simply stands unstaked — the same optional the cast's
-    /// GLBs are. Its origin is the ground under the post, because the server
-    /// publishes it the same way.
+    /// GLBs are. Its origin is the base of the post, and the server publishes
+    /// the surface the base rests on (D148).
     pub gltf_stake: Option<GltfModel>,
     /// The rigged GLB surveyor's theodolite, fetched from the server (D146,
     /// roadmap F9). When it is here, the surveyor's station is drawn from it;
     /// when it is not, the plat stands staked and unsurveyed — the same
-    /// optional the cast's GLBs are. Its origin is the ground under the
-    /// tripod, because the server publishes it the same way.
+    /// optional the cast's GLBs are. Its origin is the base of the tripod,
+    /// and the server publishes the surface the base rests on (D148).
     pub gltf_station: Option<GltfModel>,
+    /// The rigged GLB telegraph sounder, fetched from the server (D147,
+    /// roadmap F11). When it is here, the town's instrument is drawn from it;
+    /// when it is not, the country simply has no sounder at the foot of its
+    /// line — the same optional the cast's GLBs are. Its origin is the base
+    /// of the plinth, and the server publishes the surface the base rests on
+    /// (D148).
+    pub gltf_sounder: Option<GltfModel>,
     /// Every horse the server owns, as last published.
     pub entities: Vec<HorseEntity>,
     /// Every usable thing the server published, as last published
@@ -439,6 +465,9 @@ pub struct Game {
     pub stakes: Vec<StakeEntity>,
     /// The surveyor's station the server set up, as last published (D146).
     pub stations: Vec<StationEntity>,
+    /// The town's telegraph sounders the server set up, as last published
+    /// (D147).
+    pub sounders: Vec<SounderEntity>,
     /// Every leaf of every swinging door the server owns, as last published
     /// (D112's mechanism, roadmap F6's instance).
     pub doors: Vec<DoorEntity>,
@@ -489,6 +518,7 @@ impl Game {
             gltf_door: None,
             gltf_stake: None,
             gltf_station: None,
+            gltf_sounder: None,
             player_model: None,
             animal_model: None,
             entities: Vec::new(),
@@ -499,6 +529,7 @@ impl Game {
             dogs: Vec::new(),
             stakes: Vec::new(),
             stations: Vec::new(),
+            sounders: Vec::new(),
             doors: Vec::new(),
             players: Vec::new(),
             clock: WorldClock::default(),
@@ -947,6 +978,16 @@ impl Game {
         self.stations = stations;
     }
 
+    /// The town's telegraph sounders the server set up (D147, roadmap F11).
+    pub fn set_sounders(&mut self, sounders: Vec<SounderEntity>) {
+        self.sounders = sounders;
+    }
+
+    /// The rigged GLB the town's sounder is drawn from (D147).
+    pub fn set_gltf_sounder(&mut self, sounder: GltfModel) {
+        self.gltf_sounder = Some(sounder);
+    }
+
     /// The rigged GLB the surveyor's station is drawn from (D146).
     pub fn set_gltf_station(&mut self, station: GltfModel) {
         self.gltf_station = Some(station);
@@ -1385,6 +1426,27 @@ impl Game {
                     &Pose {
                         position: station.position,
                         yaw: station.yaw,
+                        gait: 0.0,
+                        stride: 0.0,
+                    },
+                    &self.atlas,
+                    &self.store,
+                    &self.sun,
+                ));
+            }
+        }
+
+        // The town's telegraph sounder (D147, roadmap F11): a static body the
+        // server set up at the foot of its own line. The pose carries the
+        // published position and yaw, gait and stride zero — an instrument
+        // does not walk, and its lever does not swing until the server has a
+        // click to publish.
+        if let Some(gltf) = &self.gltf_sounder {
+            for sounder in &self.sounders {
+                out.push(gltf.mesh(
+                    &Pose {
+                        position: sounder.position,
+                        yaw: sounder.yaw,
                         gait: 0.0,
                         stride: 0.0,
                     },
@@ -2165,6 +2227,56 @@ mod tests {
         assert!(
             cy / n > 41.0,
             "the tripod's centroid sits at or below the ground it stands on"
+        );
+    }
+
+    #[test]
+    fn the_towns_sounder_is_drawn_where_the_server_put_it() {
+        // D147, roadmap F11: the sounder is a static body — the committed GLB
+        // parses, a published sounder is drawn at its published position, and
+        // a country with no town draws nothing (the negative control the herd,
+        // the dogs, the stakes and the station all use).
+        let mut game = Game::new(manifest());
+        game.on_chunk(ground_chunk(0, 0, 40));
+        game.set_gltf_sounder(
+            crate::gltf::GltfModel::parse(include_bytes!(
+                "../../../assets/models/telegraph-sounder/telegraph-sounder-rigged.glb"
+            ))
+            .expect("the committed telegraph sounder GLB parses"),
+        );
+        assert!(
+            game.entity_meshes().is_empty(),
+            "a country with no town has no wire and no instrument"
+        );
+        game.set_sounders(vec![SounderEntity {
+            position: [8.5, 41.0, 8.5],
+            yaw: 0.0,
+        }]);
+        let meshes = game.entity_meshes();
+        assert_eq!(meshes.len(), 1, "the published sounder was not drawn");
+        // The stand stands ON the surface it is published at (D148): its
+        // origin is the base of the plinth, and the server publishes the top
+        // of the boardwalk block — the convention the stake and the station
+        // carry.
+        let m = &meshes[0];
+        let n = m.vertices_count() as f32;
+        let mut cy = 0.0f32;
+        for v in 0..m.vertices_count() {
+            cy += m.vertices[v * crate::mesh::VERTEX_FLOATS + 1];
+        }
+        assert!(
+            cy / n > 41.0,
+            "the stand's centroid sits at or below the ground it stands on"
+        );
+        // And the instrument is TALLER than the ground it stands on by about
+        // its own height: 1.212 m of model, so its top is above 42.0.
+        let mut top = f32::MIN;
+        for v in 0..m.vertices_count() {
+            top = top.max(m.vertices[v * crate::mesh::VERTEX_FLOATS + 1]);
+        }
+        assert!(
+            top > 42.0 && top < 42.4,
+            "the sounder's top is at {top}, not about 1.2 m above the stand"
         );
     }
 

@@ -1,0 +1,7 @@
+[telegraph-sounder] height 1.212 m, 216 tris, 16 parts, rigged: True
+  wrote /tmp/sounder-out/telegraph-sounder.png
+  wrote /tmp/sounder-out/telegraph-sounder-side.png
+  [rig] 'lever' travels 0.115 m, whole model 0.115 m
+  the rig moves the mesh
+  wrote /tmp/sounder-out/telegraph-sounder-rigged.glb (skinned, with the armature)
+  remeshed to blocks      23016 verts, 11508 tris, voxel 0.02 m

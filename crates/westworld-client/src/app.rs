@@ -22,8 +22,8 @@ use westworld_sim::{PlayerInput, TICK};
 
 use crate::audio::Audio;
 use crate::game::{
-    AnimalEntity, DogEntity, DoorEntity, Game, HorseEntity, NpcEntity, RemotePlayer, StakeEntity,
-    StationEntity, UsableEntity, UseAction, WorldClock,
+    AnimalEntity, DogEntity, DoorEntity, Game, HorseEntity, NpcEntity, RemotePlayer, SounderEntity,
+    StakeEntity, StationEntity, UsableEntity, UseAction, WorldClock,
 };
 use crate::input::{attach, Input};
 use crate::net::{fetch_bytes, fetch_text, get_json, post_json};
@@ -443,6 +443,24 @@ async fn boot(canvas: HtmlCanvasElement, _canvas_id: &str) -> Result<(), JsValue
             Err(_) => None,
         };
 
+    // The rigged GLB telegraph sounder (D147, roadmap F11): the instrument the
+    // town's wire lands on, drawn where the server put it at the foot of the
+    // line. Optional the same way the cast's are — a server without it leaves
+    // the country with no instrument — and a client that cannot parse it says
+    // so instead of drawing nothing.
+    let gltf_sounder =
+        match fetch_bytes("/models/telegraph-sounder/telegraph-sounder-rigged.glb").await {
+            Ok(bytes) => match crate::gltf::GltfModel::parse(&bytes) {
+                Ok(model) => Some(model),
+                Err(why) => {
+                    return Err(JsValue::from_str(&format!(
+                        "the telegraph sounder is not a GLB this client reads: {why}"
+                    )))
+                }
+            },
+            Err(_) => None,
+        };
+
     let gltf_stake = match fetch_bytes("/models/claim-stake/claim-stake-rigged.glb").await {
         Ok(bytes) => match crate::gltf::GltfModel::parse(&bytes) {
             Ok(model) => Some(model),
@@ -553,6 +571,9 @@ async fn boot(canvas: HtmlCanvasElement, _canvas_id: &str) -> Result<(), JsValue
     }
     if let Some(glb) = gltf_station {
         game.set_gltf_station(glb);
+    }
+    if let Some(glb) = gltf_sounder {
+        game.set_gltf_sounder(glb);
     }
     game.client = client.clone();
     game.teleport(spawn);
@@ -1396,6 +1417,23 @@ fn frame(app: &Rc<RefCell<App>>, now: f64) {
                     })
                 })
                 .collect();
+            // The town's telegraph sounder (D147, roadmap F11): a static body
+            // the server set up at the foot of its own line. No town, no wire,
+            // no instrument.
+            let sounder_list = answer
+                .get("sounders")
+                .and_then(|s| s.as_array())
+                .cloned()
+                .unwrap_or_default();
+            let sounders: Vec<SounderEntity> = sounder_list
+                .iter()
+                .filter_map(|s| {
+                    Some(SounderEntity {
+                        position: vec3(s.get("position"))?,
+                        yaw: s.get("yaw").and_then(|y| y.as_f64()).unwrap_or(0.0) as f32,
+                    })
+                })
+                .collect();
             let door_list = answer
                 .get("doors")
                 .and_then(|d| d.as_array())
@@ -1429,6 +1467,7 @@ fn frame(app: &Rc<RefCell<App>>, now: f64) {
             app.game.set_dogs(dogs);
             app.game.set_stakes(stakes);
             app.game.set_stations(stations);
+            app.game.set_sounders(sounders);
             app.game.set_doors(doors);
         });
     }
