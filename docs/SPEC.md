@@ -1418,6 +1418,60 @@ This spec is ready to be built when:
 
 Each decision is atomic: when, what, why, and what was rejected.
 
+**D146 — 2026-12-11 — The surveyor's tools: roadmap F9's art half, second
+coherent part.** D145 staked the plat and named what was left: the deed hero
+overlay and **the surveyor's tools**. The tools land here, as a world body.
+The instrument is a **theodolite on a tripod**
+(`tools/props/specs/survey-theodolite.json`, **464 tris, 17 parts, 1.460 m**):
+three splayed tar-dipped legs on rounded feet, a sun-bleached head plate with
+a dark rail across it, a leather instrument body, two pale standards carrying
+a pale scope tube with dark rings and a leather eyepiece, and a plumb line
+with a pale bob hung from the plate's centre through the middle of the tripod.
+It rides **five existing atlas tiles** (`horse_dark`, `bleached_wood`,
+`leather`, `cap_rock`, `cloth_light`) — the same borrowing grammar the stake
+and the ox's horns use — so the base atlas is untouched and stays
+byte-reproducible, and no art-direction check moves. The rig is two bones
+(`root` for the legs and the plate, `head` for the whole instrument) because
+the client's GLB parser reads skinned primitives only, and the pose test turns
+`head` twenty-five degrees and measures the scope travelling **0.174 m**: a
+rig that does not move the mesh fails the build (D122), and this one moves it.
+
+**The server sets the station up** (D30's rule a ninth time):
+`claims::place_station` places **one theodolite at startup, two blocks off the
+plat's south-west corner** — the corner the road comes in on and the one
+nearest the country's spawn — standing on the ground height of its own column
+and turned to look down the plat it surveyed, by the same steering grammar the
+stakes ride (D49). It is deterministic, it is published on `/entities` as
+`stations` beside the `stakes`, its GLB is served at
+`/models/survey-theodolite/survey-theodolite-rigged.glb`, and the client draws
+it at its published position and yaw with gait and stride zero — a tripod does
+not walk. `--no-town` takes the station with the town: a country with no town
+has no plat and no surveyor to have stood on it, which is the negative control
+the board, the shop, the herd, the dogs and the stakes use.
+
+**Why one station and not a kit.** The roadmap's F9 art line says "the
+surveyor's tools", plural, and the honest read of a surveyor's day is a kit —
+chain, level, rod, transit. A kit scattered around the plat is four props the
+street-distance camera reads as clutter; **one instrument standing where the
+surveyor worked** is one thing a player can walk up to and see. The station is
+placed off the corner rather than on a stake, so it does not collide with the
+four stakes D145 planted, and it is outside the pad (a test holds it south of
+`PAD_Z0`) so it is not among the buildings.
+
+**What was rejected.** A block for the instrument (a 1.46 m tripod with a
+tube on it is a prop's geometry, and the general pipeline exists for exactly
+that — D122). A generated instrument texture (the instrument is five tiles the
+atlas already serves; a generated image would need the hero-overlay composite
+for a prop that reads at forty metres). A *second* town feature hanging off
+the station (the surveyor's claim, the deed and the tax are F9's server half
+and the features track's column; this is the look of a country that was
+surveyed, not the machinery).
+
+**The number.** D146: `origin/main` ends at D145 (`6ff204c`) and no open
+remote head claims D146 or above (every head on `origin` checked). If the
+features track's next unit claims D146 before this branch merges, this branch
+renumbers.
+
 **D145 — 2026-12-11 — The town's plat is staked: roadmap F9's art half, first
 coherent part.** F9's art list is "the deed as a hero overlay, the claim
 stake, the surveyor's tools", and the **claim stake** lands here — built,

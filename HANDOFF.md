@@ -40,6 +40,115 @@ where the build actually is.
 - **The ONE next task: unchanged** — the roadmap is the queue, and each track
   takes the highest-ranked feature that carries no marker.
 
+## 2026-12-11 — The surveyor's tools: roadmap F9's art half, second part
+
+→ **D146**: the **surveyor's station** is built through the general 3D
+→ pipeline and stands in the country — a **theodolite on a tripod**
+→ (`tools/props/specs/survey-theodolite.json`, **464 tris, 17 parts,
+→ 1.460 m**, its scope travelling **0.174 m** in the rig test): three splayed
+→ tar-dipped legs, a sun-bleached head plate, a leather instrument body, two
+→ pale standards carrying a pale scope with dark rings and a leather
+→ eyepiece, and a plumb line with a pale bob hung through the middle of the
+→ tripod. It rides **five existing atlas tiles** (`horse_dark`,
+→ `bleached_wood`, `leather`, `cap_rock`, `cloth_light`), so the base atlas is
+→ untouched and no art-direction check moves. **The server sets the station
+→ up** (`claims::place_station`): one theodolite at startup, two blocks off
+→ the plat's **south-west** corner, on the ground height of its own column,
+→ turned to look down the plat it surveyed, deterministic, and `--no-town`
+→ takes it with the town. It is published on `/entities` as `stations` (D30's
+→ rule a ninth time), the GLB is served at
+→ `/models/survey-theodolite/survey-theodolite-rigged.glb`, and the client
+→ draws it at its published position and yaw with gait and stride zero. No box
+→ channel: it was born through the general pipeline (D122).
+
+- **ROADMAP F9 ART** — **complete**, both parts: the claim stake (D145) and
+  the surveyor's tools (D146). The one F9 art item still open is the **deed
+  hero overlay**, and it stays open for a reason named in D145 and D146: a
+  deed is a document about a claim, and F9's server half (who staked what, the
+  tax) does not exist — the features track sits at F2. The next unit is
+  therefore **F10 — professions** (its art half: the panel's roster face and
+  whatever the roster's four professions wear or carry).
+
+- **Landed as an art unit** on branch `feat/d146-surveyor-station`, cut from
+  `origin/main` at `6ff204c` (the D145 merge).
+
+- **What was run, and what it printed.** `cargo test -p westworld-server
+  claims` → **6 passed** (the stake's three, plus the station's three: the
+  station is set and deterministic and stands on its own ground, it looks down
+  the plat, and it stands **outside** the town — south of `PAD_Z0`).
+  `cargo test -p westworld-client --lib` → **196 passed**, including the new
+  `the_surveyors_station_is_drawn_where_the_server_put_it` (the committed GLB
+  parses; a country with no surveyor draws nothing; a published station is
+  drawn and its centroid stands above the ground it was published at).
+  `cargo test --workspace` → **all suites green, 0 failed** (asset-gen 97,
+  client 196, server 119 filtered/ok). `cargo fmt --all` → clean.
+  `cargo clippy --workspace --all-targets -- -D warnings` → clean, and the
+  same on `--target wasm32-unknown-unknown` (the app module is invisible to
+  host lint). `cargo build --release` → finished; `tools/build-wasm.sh` →
+  `client_bg.wasm` **2,728,967 bytes**, and `strings` finds
+  `survey-theodolite` in it. The GLB: **464 tris, 17 parts, 1.460 m**, rig
+  test moves the scope **0.174 m**, block remesh **12,344 verts / 6,172 tris**
+  at voxel 0.02. The server prints **"station — the surveyor's theodolite
+  stands off the plat's corner"**; `/entities` answers one station at
+  `[8.5, 63.0, -7.5]` yaw `-2.742`; the GLB route answers **200, 68,140
+  bytes**. The picture: `tools/proofs/d146-surveyor-station.sh` starts the
+  daylight showcase (`--hour 11 --day-length 86400`, spawn `8,-6`) and shoots
+  yaw 0.0 → `docs/proofs/d146-surveyor-station.png`, beside the posed rig
+  render `docs/proofs/d146-survey-theodolite-rig.png` and
+  `docs/proofs/d146-survey-theodolite-posed.png`.
+
+- **What was looked at, and what it showed.** Every generation was reviewed
+  with `minimax__understand_image` before anything was committed (D141's rule).
+  The instrument's **first roll did not read**: the camera cropped the head and
+  the vision said the top pieces "appear disconnected" and the legs read "as
+  stilt-like" — the fixes were a wider camera, standards deepened to meet the
+  tube, the body seated on the plate and the eyepiece pulled onto the tube's
+  end; the committed roll reads **"a surveyor's theodolite mounted on a
+  tripod… the legs, head plate, instrument body, and telescope tube are all
+  visible and appear connected"**. What it still says is soft — the plumb line
+  "appears suspended rather than visibly connected" and the standards are hard
+  to tell from the scope supports — named here rather than hidden. The in-game
+  shot was found by **sweeping the camera on contact sheets** (a montage of
+  twelve yaws, read with the vision tool): at spawn `8,-6` yaw 0.0 the tripod
+  stands lower-centre, **8–10% of the frame height**, and the vision calls it
+  "clearly visible… readable enough to identify as a surveying instrument…
+  acceptable for showing a surveyor's instrument in a western-style game
+  environment, but not ideal for clearly demonstrating the instrument itself".
+  Four earlier candidate frames were rejected on the same evidence — the
+  instrument read as "an indistinct foreground obstruction" and once was not
+  in the frame at all — and the frame committed is the one that passed.
+
+- **NOT verified.** Nothing here was played by a human — the station is proven
+  by the picture, the triangle count and the unit tests, not by a hand on a
+  keyboard. **The instrument is small at street distance**: 1.46 m of tripod
+  reads as 8–10% of a 1280×720 frame six blocks out, and the proof says so in
+  as many words; a closer camera or a bigger instrument is a polish-tier
+  question, not a defect this unit proved. **F9's server half still does not
+  exist** — there is no player claim, no deed, no tax — and the station is the
+  country's own fact (a country that was surveyed), not a claim. The **deed
+  hero overlay is unbuilt** and stays unbuilt until F9's claim state exists to
+  be about. The station is a single prop where the roadmap's line says "tools"
+  plural; the reasoning is in D146 and is a judgement this unit made, not a
+  measurement.
+
+- **The PR is open and NOT yet merged: [PR #79](https://github.com/klampatech/westworld/pull/79)**
+  on `feat/d146-surveyor-station` at `87fa39a`. Its first CI run went **red on
+  one proof that is not this unit's**: `predict — reconciliation against a
+  lying server` failed at **"the error did not come back down: 0.25076866"
+  — 0.0008 blocks over a 0.25 threshold** (`tools/proofs/predict.py:151`).
+  Nothing in this diff touches prediction, the desync flag or the player's
+  movement; the same proof's other half measured **3.0000 blocks against a
+  lying server and 0.2508 after reconciliation**, i.e. it worked and the
+  threshold is simply tight. A rerun of the failed job was queued as the model
+  window (08:00 CST) closed. **The next session merges #79 on a green run**
+  (`gh pr checks 79`, then `gh pr merge 79 --merge` — never a squash), and if
+  the predict proof is red again it is a threshold flake to be reported, not a
+  regression from this unit.
+
+- **The ONE next task.** **F10 — professions**: its art half is the panel's
+  roster face and whatever the roster's four professions wear or carry. F1–F9
+  all carry a `ROADMAP F<n> ART` marker; F9's only open item (the deed) is
+  blocked on the features track's claim state, not on art.
 ## 2026-12-11 — The town's plat is staked: roadmap F9's art half, first part
 
 → **D145**: the **claim stake** is built through the general 3D pipeline

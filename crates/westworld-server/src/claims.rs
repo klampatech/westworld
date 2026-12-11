@@ -116,3 +116,84 @@ mod tests {
         }
     }
 }
+
+/// The surveyor's station (D146, roadmap F9): the instrument he left standing
+/// where he laid the plat out. One theodolite on a tripod, a few blocks off
+/// the plat's **south-west** corner — the corner the road comes in on, and the
+/// corner nearest the country's spawn — turned to look down the plat it
+/// surveyed.
+///
+/// It is a static body placed once at startup from the town's own facts, and
+/// published the way the stakes are (D30): the same world always wears the
+/// same station, and a proof can name where it stands without being told
+/// twice. `--no-town` takes it with the town — a country with no town has no
+/// plat, and no surveyor to have stood there.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Station {
+    pub position: [f32; 3],
+    pub yaw: f32,
+}
+
+/// Where the surveyor's station stands: two blocks outside the plat's
+/// south-west corner, on the ground of its own column.
+fn station_column() -> (i32, i32) {
+    (PAD_X0 - PAD_MARGIN - 3, PAD_Z0 - PAD_MARGIN - 2)
+}
+
+/// Set the surveyor's station up (D146). Returns the one station.
+pub fn place_station(world: &mut World) -> Vec<Station> {
+    let cx = (PAD_X0 + PAD_X1) as f32 / 2.0 + 0.5;
+    let cz = (PAD_Z0 + PAD_Z1) as f32 / 2.0 + 0.5;
+    let (x, z) = station_column();
+    let y = world.ground_height(x, z) as f32;
+    let dx = cx - (x as f32 + 0.5);
+    let dz = cz - (z as f32 + 0.5);
+    vec![Station {
+        position: [x as f32 + 0.5, y, z as f32 + 0.5],
+        // The same steering grammar the herd and the stakes ride (D49).
+        yaw: (-dx).atan2(-dz),
+    }]
+}
+
+#[cfg(test)]
+mod station_tests {
+    use super::*;
+
+    #[test]
+    fn the_surveyors_station_is_set_and_deterministic() {
+        let mut w = World::new(7);
+        let a = place_station(&mut w);
+        let b = place_station(&mut w);
+        assert_eq!(a, b, "the same country sets the same station");
+        assert_eq!(a.len(), 1, "one surveyor, one instrument");
+        assert_eq!(
+            a[0].position[1],
+            w.ground_height(station_column().0, station_column().1) as f32,
+            "the tripod stands on the ground of its own column"
+        );
+    }
+
+    #[test]
+    fn the_station_looks_down_the_plat_it_surveyed() {
+        let mut w = World::new(7);
+        let s = place_station(&mut w).remove(0);
+        let cx = (PAD_X0 + PAD_X1) as f32 / 2.0 + 0.5;
+        let cz = (PAD_Z0 + PAD_Z1) as f32 / 2.0 + 0.5;
+        let dx = cx - s.position[0];
+        let dz = cz - s.position[2];
+        assert!(
+            (s.yaw - (-dx).atan2(-dz)).abs() < 1e-6,
+            "the scope looks along the plat"
+        );
+    }
+
+    #[test]
+    fn the_station_stands_outside_the_town() {
+        let mut w = World::new(7);
+        let s = place_station(&mut w).remove(0);
+        assert!(
+            s.position[2] < PAD_Z0 as f32,
+            "the station is off the plat's south edge, not among the buildings"
+        );
+    }
+}

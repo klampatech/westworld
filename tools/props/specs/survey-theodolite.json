@@ -1,0 +1,394 @@
+{
+  "name": "survey-theodolite",
+  "_comment": "The surveyor's tools (D146, roadmap F9): the instrument the surveyor who staked the plat left standing while he worked \u2014 a three-legged wood tripods, a pale head plate, a leather instrument body, a pale glass-and-brass scope on two standards, and a plumb bob hung from the plate's centre. STATIC-by-purpose prop but rigged so the pipeline can prove it moves: the legs and the plate ride `root`, the whole instrument rides `head`. Blender space: +y forward (the scope looks out along +y), +z up. The origin is the ground under the middle of the three feet, the convention every published body carries. The read the eye wants from a surveyor's instrument: three splayed dark legs, a pale wooden plate, and something pale and cylindrical on top \u2014 a theodolite, not a stool.",
+  "_materials_comment": "Five materials, all already in the atlas, all passing through the client's atlas_material() unchanged, so the atlas is untouched and no art-direction check moves: horse_dark #2b1d16 (the tar-dipped legs \u2014 the same dark the claim stake's post rides, D145), bleached_wood #c9b79a (the sun-bleached head plate and the standards), leather #5a3b26 (the instrument's leather body and case), cap_rock #e6c08a (the pale brass of the scope tube and its rings \u2014 the bone-pale metal the ox's horns ride, D130), cloth_light #9a8f7c (the plumb line's undyed cord). Borrowing tiles is the established grammar (the stake borrows four, D145).",
+  "materials": {
+    "horse_dark": [
+      0.169,
+      0.114,
+      0.086
+    ],
+    "bleached_wood": [
+      0.788,
+      0.718,
+      0.604
+    ],
+    "leather": [
+      0.353,
+      0.231,
+      0.149
+    ],
+    "cap_rock": [
+      0.902,
+      0.753,
+      0.541
+    ],
+    "cloth_light": [
+      0.604,
+      0.561,
+      0.486
+    ]
+  },
+  "parts": [
+    {
+      "name": "leg_front",
+      "prim": "cone",
+      "r1": 0.022,
+      "r2": 0.034,
+      "depth": 1.16,
+      "loc": [
+        0.0,
+        0.115,
+        0.545
+      ],
+      "rot": [
+        -12,
+        0,
+        0
+      ],
+      "segments": 6,
+      "mat": "horse_dark",
+      "bone": "root"
+    },
+    {
+      "name": "leg_left",
+      "prim": "cone",
+      "r1": 0.022,
+      "r2": 0.034,
+      "depth": 1.16,
+      "loc": [
+        -0.1,
+        -0.058,
+        0.545
+      ],
+      "rot": [
+        6,
+        -10,
+        0
+      ],
+      "segments": 6,
+      "mat": "horse_dark",
+      "bone": "root"
+    },
+    {
+      "name": "leg_right",
+      "prim": "cone",
+      "r1": 0.022,
+      "r2": 0.034,
+      "depth": 1.16,
+      "loc": [
+        0.1,
+        -0.058,
+        0.545
+      ],
+      "rot": [
+        6,
+        10,
+        0
+      ],
+      "segments": 6,
+      "mat": "horse_dark",
+      "bone": "root"
+    },
+    {
+      "name": "foot_front",
+      "prim": "sphere",
+      "scale": [
+        0.03,
+        0.03,
+        0.05
+      ],
+      "loc": [
+        0.0,
+        0.243,
+        0.03
+      ],
+      "segments": 8,
+      "rings": 5,
+      "mat": "horse_dark",
+      "bone": "root"
+    },
+    {
+      "name": "foot_left",
+      "prim": "sphere",
+      "scale": [
+        0.03,
+        0.03,
+        0.05
+      ],
+      "loc": [
+        -0.211,
+        -0.122,
+        0.03
+      ],
+      "segments": 8,
+      "rings": 5,
+      "mat": "horse_dark",
+      "bone": "root"
+    },
+    {
+      "name": "foot_right",
+      "prim": "sphere",
+      "scale": [
+        0.03,
+        0.03,
+        0.05
+      ],
+      "loc": [
+        0.211,
+        -0.122,
+        0.03
+      ],
+      "segments": 8,
+      "rings": 5,
+      "mat": "horse_dark",
+      "bone": "root"
+    },
+    {
+      "name": "plate",
+      "prim": "cube",
+      "size": [
+        0.3,
+        0.3,
+        0.035
+      ],
+      "loc": [
+        0.0,
+        0.0,
+        1.1
+      ],
+      "mat": "bleached_wood",
+      "bone": "root"
+    },
+    {
+      "name": "plate_rail",
+      "prim": "cube",
+      "size": [
+        0.26,
+        0.05,
+        0.03
+      ],
+      "loc": [
+        0.0,
+        0.0,
+        1.13
+      ],
+      "mat": "horse_dark",
+      "bone": "root"
+    },
+    {
+      "name": "body",
+      "prim": "cube",
+      "size": [
+        0.15,
+        0.17,
+        0.14
+      ],
+      "loc": [
+        0.0,
+        0.0,
+        1.17
+      ],
+      "mat": "leather",
+      "bone": "head"
+    },
+    {
+      "name": "standard_l",
+      "prim": "cone",
+      "r1": 0.022,
+      "r2": 0.018,
+      "depth": 0.22,
+      "loc": [
+        -0.055,
+        0.0,
+        1.32
+      ],
+      "segments": 6,
+      "mat": "bleached_wood",
+      "bone": "head"
+    },
+    {
+      "name": "standard_r",
+      "prim": "cone",
+      "r1": 0.022,
+      "r2": 0.018,
+      "depth": 0.22,
+      "loc": [
+        0.055,
+        0.0,
+        1.32
+      ],
+      "segments": 6,
+      "mat": "bleached_wood",
+      "bone": "head"
+    },
+    {
+      "name": "scope",
+      "prim": "cone",
+      "r1": 0.032,
+      "r2": 0.032,
+      "depth": 0.3,
+      "loc": [
+        0.0,
+        0.0,
+        1.39
+      ],
+      "rot": [
+        90,
+        0,
+        0
+      ],
+      "segments": 8,
+      "mat": "cap_rock",
+      "smooth": true,
+      "bone": "head"
+    },
+    {
+      "name": "scope_ring_f",
+      "prim": "cone",
+      "r1": 0.042,
+      "r2": 0.042,
+      "depth": 0.03,
+      "loc": [
+        0.0,
+        0.1,
+        1.39
+      ],
+      "rot": [
+        90,
+        0,
+        0
+      ],
+      "segments": 8,
+      "mat": "horse_dark",
+      "bone": "head"
+    },
+    {
+      "name": "scope_ring_b",
+      "prim": "cone",
+      "r1": 0.042,
+      "r2": 0.042,
+      "depth": 0.03,
+      "loc": [
+        0.0,
+        -0.1,
+        1.39
+      ],
+      "rot": [
+        90,
+        0,
+        0
+      ],
+      "segments": 8,
+      "mat": "horse_dark",
+      "bone": "head"
+    },
+    {
+      "name": "eye",
+      "prim": "cone",
+      "r1": 0.02,
+      "r2": 0.026,
+      "depth": 0.06,
+      "loc": [
+        0.0,
+        -0.165,
+        1.39
+      ],
+      "rot": [
+        90,
+        0,
+        0
+      ],
+      "segments": 6,
+      "mat": "leather",
+      "bone": "head"
+    },
+    {
+      "name": "plumb_line",
+      "prim": "cone",
+      "r1": 0.004,
+      "r2": 0.004,
+      "depth": 0.6,
+      "loc": [
+        0.0,
+        0.0,
+        0.79
+      ],
+      "segments": 4,
+      "mat": "cloth_light",
+      "bone": "root"
+    },
+    {
+      "name": "plumb_bob",
+      "prim": "cone",
+      "r1": 0.001,
+      "r2": 0.026,
+      "depth": 0.09,
+      "loc": [
+        0.0,
+        0.0,
+        0.45
+      ],
+      "segments": 6,
+      "mat": "cap_rock",
+      "bone": "root"
+    }
+  ],
+  "voxel": 0.02,
+  "render": {
+    "cam_loc": [
+      1.9,
+      2.6,
+      1.35
+    ],
+    "cam_target": [
+      0,
+      0,
+      0.85
+    ],
+    "lens": 50
+  },
+  "bones": [
+    {
+      "name": "root",
+      "head": [
+        0,
+        0,
+        0
+      ],
+      "tail": [
+        0,
+        0,
+        0.5
+      ]
+    },
+    {
+      "name": "head",
+      "head": [
+        0,
+        0,
+        1.05
+      ],
+      "tail": [
+        0,
+        0,
+        1.45
+      ],
+      "parent": "root"
+    }
+  ],
+  "pose_test": {
+    "bones": [
+      {
+        "bone": "head",
+        "axis": [
+          1,
+          0,
+          0
+        ],
+        "degrees": 25
+      }
+    ],
+    "measure": "scope"
+  }
+}

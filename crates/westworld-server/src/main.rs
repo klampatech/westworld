@@ -181,6 +181,10 @@ struct AppState {
     /// and the dogs are published (D30). Empty when the country has no town —
     /// the negative control, not a missing feature.
     stakes: Vec<claims::Stake>,
+    /// The surveyor's station (D146, roadmap F9): the theodolite he left
+    /// standing where he laid the plat out. A static body placed at startup
+    /// and published the way the stakes are (D30); empty with no town.
+    stations: Vec<claims::Station>,
     /// Where the generated models are on disk.
     models: PathBuf,
     /// Where the synthesised sounds are on disk.
@@ -526,6 +530,14 @@ async fn main() {
     } else {
         Vec::new()
     };
+    // The surveyor's station (D146, roadmap F9): the instrument he left
+    // standing off the plat's corner. It goes down with `--no-town` the same
+    // way the stakes do.
+    let stations = if town {
+        claims::place_station(&mut world)
+    } else {
+        Vec::new()
+    };
 
     let state = Arc::new(AppState {
         world: Mutex::new(world),
@@ -549,6 +561,7 @@ async fn main() {
         players_file: Mutex::new(players_file),
         herd: Mutex::new(herd),
         stakes,
+        stations,
         models: root.join("assets/models"),
         sounds: root.join("assets/sounds"),
         desync,
@@ -646,6 +659,10 @@ async fn main() {
         .route(
             "/models/claim-stake/claim-stake-rigged.glb",
             get(model_claim_stake_glb),
+        )
+        .route(
+            "/models/survey-theodolite/survey-theodolite-rigged.glb",
+            get(model_survey_theodolite_glb),
         )
         .route("/sounds.json", get(sounds_json))
         .route("/sounds/{name}", get(sound_file))
@@ -907,6 +924,12 @@ async fn main() {
         match state.stakes.is_empty() {
             true => "none: no town, no plat — the negative control".to_string(),
             false => format!("the plat is staked — {} corner stakes", state.stakes.len()),
+        }
+    });
+    println!("  station      {}", {
+        match state.stations.is_empty() {
+            true => "none: no town, no surveyor — the negative control".to_string(),
+            false => "the surveyor's theodolite stands off the plat's corner".to_string(),
         }
     });
     println!("  dogs         {}", {
@@ -1403,6 +1426,18 @@ async fn entities(State(state): State<Arc<AppState>>) -> Response {
             })
         })
         .collect();
+    // The surveyor's station (D146, roadmap F9): a static body the server
+    // set up at startup, published beside the stakes. No town, no station.
+    let station_list: Vec<serde_json::Value> = state
+        .stations
+        .iter()
+        .map(|s| {
+            serde_json::json!({
+                "position": s.position,
+                "yaw": s.yaw,
+            })
+        })
+        .collect();
     (
         [(header::CONTENT_TYPE, "application/json")],
         serde_json::json!({
@@ -1411,6 +1446,7 @@ async fn entities(State(state): State<Arc<AppState>>) -> Response {
             "animals": animals,
             "dogs": dogs,
             "stakes": stake_list,
+            "stations": station_list,
             "town": town,
             "board": board,
             "shop": shop,
@@ -1749,6 +1785,20 @@ async fn model_cattle_dog_glb(State(state): State<Arc<AppState>>) -> Response {
 async fn model_claim_stake_glb(State(state): State<Arc<AppState>>) -> Response {
     file(
         &state.models.join("claim-stake/claim-stake-rigged.glb"),
+        "model/gltf-binary",
+    )
+    .await
+}
+
+/// The surveyor's station (D146, roadmap F9): the theodolite on its tripod,
+/// served from the general 3D pipeline's export. Optional the same way the
+/// cast's are — a server without the file 404s and the client draws no
+/// station.
+async fn model_survey_theodolite_glb(State(state): State<Arc<AppState>>) -> Response {
+    file(
+        &state
+            .models
+            .join("survey-theodolite/survey-theodolite-rigged.glb"),
         "model/gltf-binary",
     )
     .await
