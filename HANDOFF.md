@@ -3,6 +3,108 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+## 2026-12-10 — The bounty wears a wanted poster, the board wears the town's
+→ star: roadmap F3's art half
+→ (D138): the wanted poster — the single most western image in this game — is
+→ generated, committed as an overlay, sliced content-aware by asset-gen into
+→ the `poster_bounty` tile and nailed into the bounty's card on the running
+→ board; the sheriff's star is sliced into `badge_sheriff` and worn beside the
+→ board's title. Measured on the composite: 231 checks, 0 failures.
+
+- **Landed as an art unit** on branch `feat/d138-wanted-poster`, cut from
+  `origin/main` at `8b4cbab` (the D137 merge). **D138** is the number —
+  `origin/main` ends at D137 and no open branch claims D138+ (the features
+  worktree's `feat/phase-1c-wire` latest is D134, spoken for).
+
+- **The unit.** The roadmap is the queue. F1's art half carried its marker
+  (D136) and F2's (D137), so this unit is the **highest-ranked unmarked
+  feature's art half: F3 — law, witnesses, and bounties**. Of F3's art list —
+  "the wanted poster as a hero overlay, the sheriff's badge, the gallows or the
+  jail door, the town's alarm bell" — the poster and the badge are what can
+  exist before F3's server code; the jail door and the alarm bell are world
+  objects that need F3's server state (a jail the server owns, a bell that rings
+  when the law acts), so like D137's objective icons they wait, and the split is
+  named below.
+
+- **The mechanism (D138).** D137's hero-overlay pipeline, extended. Two
+  committed overlays (`assets/overlays/wanted-poster.png`, 768×1024; 
+  `assets/overlays/sheriff-badge.png`, 512×512), sliced by `icons.rs`. The
+  poster does **not** wear the seal's square crop: it is a portrait document, and
+  squaring it cropped the WANTED line or dragged in the plank wall (the first
+  contact sheet did both — the reviewer read "a cow/bull skull", not an outlaw).
+  So `poster_tile()` letterboxes it instead: content box measured against the
+  wall's border-ring tone, padded 3%, fit to the tile's **height**, the wall's
+  measured brown filling the sides. The badge wears the seal's square crop
+  exactly. The base atlas stays byte-reproducible (116 painted tiles unchanged);
+  tiles 131 → 133; the rule checks run on the composite: **231 checks, 0
+  failures** (221 → 231 with the two tiles plus their gutter measurements).
+
+- **The 32px tile is a ceiling, stated not hidden.** The poster is a detailed
+  charcoal source downscaled to 32×32; in-game it reads as a sepia wanted-poster
+  **thumbnail** — WANTED as a title block, the face as a hat-and-beard
+  silhouette, the reward as a word-block. The card's own text carries the
+  detail. A pixelated 2× render of the noisy tile read as "broken"; a smooth
+  larger render stayed a thumbnail. The atlas tile is the contract's resolution
+  (every tile is 32×32), so the poster ships at the resolution the atlas gives
+  it; a higher-res poster is a 2×2-stitch change to the packer, the client's icon
+  contract and the page, and is named in D138 so it is not re-litigated by
+  accident. Three review passes went into the poster's read; the contract warns
+  three is a failure of planning, so this entry stops at the honest thumbnail.
+
+- **The wiring.** `board_view()` (client `app.rs`) attaches each posting a
+  `poster` tile when its kind names a poster material (`poster_<kind>` — today
+  only `poster_bounty`, so only the bounty wears a picture), and attaches the
+  board's `badge` from `badge_sheriff` — the town's official notice wears the
+  town's star. Every tile resolves through the atlas manifest the server shipped
+  (D18's resolution), and the page (`assets/web/index.html`, served from disk)
+  crops `/atlas.png` with those numbers: the poster at 56px in the card body (the
+  bounty card grows to hold it; the list scrolls), the badge at 20px beside the
+  board's title. The numbers are the page's own and named as such — `ui_spec()`
+  carries no poster or badge, and the spec module is the features track's column.
+
+- **Verified, and what each command printed.** `tools/proofs/d138-wanted-
+  poster.py` (new): daylight server on 8440, title dismissed through Play, board
+  opened — **exactly one** card wears a poster (the bounty's), its background
+  position is the manifest's `poster_bounty` tile at the rendered scale
+  (sub-pixel tolerance); every non-bounty card wears none; the board wears a
+  `.pbadge` cropped from `badge_sheriff`; edit log unchanged; console clean;
+  prints **D138 PROOF PASSED**. The standing board proof (`tools/proofs/board.
+  py`, re-shot on the current tree) — **OK, failures []** (one transient
+  second-server timeout on the first run, clean on retry). The town render is
+  unchanged: the new tiles sit at the atlas's end, no existing tile moved, and
+  the re-shot world frame differs from the committed one by a mean **0.27/channel**
+  (render noise). `cargo test --workspace`: **587 passed, 0 failed** (asset-gen
+  80, with the icon module's tests re-based for eleven tiles). `cargo fmt --all`
+  clean. `cargo clippy --workspace --all-targets -- -D warnings` clean and
+  `cargo clippy -p westworld-client --target wasm32-unknown-unknown --all-targets
+  -- -D warnings` clean (app.rs is wasm-only, invisible to the host lint).
+  `cargo build --release` Finished; `cargo build --release -p westworld-client
+  --target wasm32-unknown-unknown` Finished; `tools/build-wasm.sh` rebuilt the
+  served client. `asset-gen build` + `asset-gen check`: 231 checks, 0 failures.
+
+- **Not verified:** a human has not run it — the reads are the MiniMax vision
+  API's and the proof's own pixel assertions; the poster is a thumbnail at panel
+  size, not a legible document (the 32px ceiling above); the badge was shot only
+  in the board header close-up and the full-panel frames, not at pixel-peep size;
+  the jail door and alarm bell are **not** built (they need F3's server state);
+  only the seeded bounty kind wears a poster — the other five kinds wear no
+  picture by design.
+
+- **ROADMAP F3 ART** — with the split named: the wanted poster and the
+  sheriff's badge are in the game and photographed; the jail door and the alarm
+  bell wait on F3's server state (the features track's column — when the server
+  owns a jail and a bell that rings, the art half is a block and a sound, not a
+  new pipeline).
+
+- **The ONE next task: roadmap F4's art half — the revolver GLB**, the first
+  real prop through the 3D pipeline (`tools/props/build.py`, D122) since the
+  cast, plus the holster, the muzzle flash and Dead Eye's grade. It is the
+  highest-ranked feature with no `ROADMAP F<n> ART` marker after F3. Note the
+  art track's "one feature ahead" rule: the features track has landed F1 and is
+  working the board/wire, so check where it actually is before opening F4's art;
+  the revolver can be built and posed in the pipeline independent of F4's server
+  code, the way the cast was.
+
 ## 2026-12-10 — The board's cards wear the town's seal: roadmap F2's art half
 → (D137): six wax seals — one per posting kind — and three objective
 → pictograms are generated, committed as overlays, sliced by asset-gen into
