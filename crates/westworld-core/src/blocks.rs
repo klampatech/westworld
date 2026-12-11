@@ -158,6 +158,19 @@ pub fn block_table() -> Vec<BlockDef> {
         ),
         block!(33, "rank_citizen", "rank_citizen", true, true, Sound::Wood),
         block!(34, "rank_friend", "rank_friend", true, true, Sound::Wood),
+        // The saloon's back bar (D142, roadmap F6): the hero overlay behind
+        // the bar — shelves, bottles, the mirror — sliced eight ways, one
+        // tile per bay of the panel, and the blocks are how the panel's
+        // boxes wear them. The mesher repeats a tile once per block, so one
+        // bay per box reads as one bay, not as a tile smeared over a face.
+        block!(35, "backbar_0", "backbar_0", true, true, Sound::Wood),
+        block!(36, "backbar_1", "backbar_1", true, true, Sound::Wood),
+        block!(37, "backbar_2", "backbar_2", true, true, Sound::Wood),
+        block!(38, "backbar_3", "backbar_3", true, true, Sound::Wood),
+        block!(39, "backbar_4", "backbar_4", true, true, Sound::Wood),
+        block!(40, "backbar_5", "backbar_5", true, true, Sound::Wood),
+        block!(41, "backbar_6", "backbar_6", true, true, Sound::Wood),
+        block!(42, "backbar_7", "backbar_7", true, true, Sound::Wood),
     ]
 }
 

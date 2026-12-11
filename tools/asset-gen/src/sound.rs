@@ -502,6 +502,39 @@ fn gunshot() -> Vec<f32> {
     normalise(&fade_edges(&out, 0.0005, 0.25), 0.9)
 }
 
+/// A hinge's complaint (D112, roadmap F6): the dry creak of a saloon door's
+/// pin, short enough to sit under a flap and dry enough to read as wood on
+/// iron. Stick-slip: the pitch climbs as the leaf speeds away from the stop
+/// and the grit rides on top of it, broken into a few slips — a creak that
+/// is one clean tone is a whistle, and a door does not whistle. The client
+/// scales this by the leaf's angular speed: a nudge is a whisper, a shove is
+/// a flap (D112's level-tracks-speed rule).
+fn door_squeak() -> Vec<f32> {
+    let mut rng = SplitMix64::new(0xD011_0000);
+    let n = seconds(0.24);
+    // The pitch climbs through the creak: the leaf accelerates away from the
+    // stop, and the hinge answers with a rising complaint.
+    let pitch = |t: f32| 240.0 + 340.0 * (t / 0.24);
+    let voice = tone(n, pitch);
+    let octave = tone(n, |t| pitch(t) * 2.01);
+    let grit = band_pass(&noise(&mut rng, n), 700.0, 2_800.0);
+    // Stick-slip: the amplitude is broken into slips, several per creak.
+    let slips: Vec<f32> = (0..n)
+        .map(|i| {
+            let u = i as f32 / n as f32;
+            let env = (u * 8.0).min(1.0) * (1.0 - u).powf(0.7);
+            let slip = 0.6 + 0.4 * (TAU * 45.0 * u).sin().abs();
+            env * slip
+        })
+        .collect();
+    let voice = mix(&[
+        voice,
+        shape(&octave, &vec![0.35; n]),
+        shape(&grit, &vec![0.5; n]),
+    ]);
+    normalise(&fade_edges(&shape(&voice, &slips), 0.008, 0.06), 0.5)
+}
+
 /// Landing: a thud with a little grit, and nothing else.
 fn land() -> Vec<f32> {
     let mut rng = SplitMix64::new(0x1A4D_0000);
@@ -576,6 +609,12 @@ pub fn all() -> Vec<Sound> {
         kind: "oneshot",
         looping: false,
         samples: gunshot(),
+    });
+    out.push(Sound {
+        name: "door_squeak".to_string(),
+        kind: "oneshot",
+        looping: false,
+        samples: door_squeak(),
     });
     out.push(Sound {
         name: "wind".to_string(),

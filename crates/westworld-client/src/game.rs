@@ -91,6 +91,32 @@ pub struct AnimalEntity {
     pub distance: f32,
 }
 
+/// One leaf of one swinging door, as the server published it (`GET
+/// /entities`' `doors`).
+///
+/// D112's rule, a fifth time: the server owns the angle, the spring and the
+/// flap, and this client draws the angle it is told and predicts nothing
+/// about the door. The hinge is the leaf's pivot; the leaf's GLB is built in
+/// its closed orientation with the pin at the model origin, so the composite
+/// is the hinge's position at the published yaw — no other placement exists.
+/// The squeak tracks `vel`: a door nudged open is a quiet creak, one shoved
+/// through is a proper flap.
+pub struct DoorEntity {
+    pub id: u32,
+    /// Which leaf of the door: 0 hangs on the south jamb and reaches across
+    /// the opening; 1 hangs on the north jamb and reaches back. The second
+    /// leaf is the same GLB turned half a circle, because the leaf is
+    /// symmetric front to back.
+    pub leaf: u32,
+    /// The pin's place in the world, at floor level.
+    pub hinge: [f32; 3],
+    /// The swing, radians, signed: positive toward the room, negative toward
+    /// the street. Zero is closed.
+    pub angle: f32,
+    /// The angular velocity, radians per second — what the squeak tracks.
+    pub vel: f32,
+}
+
 /// One **other** player, as the server published it (`GET /players`).
 ///
 /// A remote player is a body the server owns and publishes, exactly as a
@@ -202,12 +228,24 @@ pub struct Game {
     /// chest, the same origin the box animal is drawn at, so the swap does
     /// not move the herd.
     pub gltf_animal: Option<GltfModel>,
+    /// The rigged GLB saloon door leaf, fetched from the server (D142,
+    /// roadmap F6). When it is here, the server's published door leaves are
+    /// drawn from it at their published angles; when it is not, the doors
+    /// simply are not drawn, the way a missing GLB leaves a figure unarmed.
+    /// The leaf is built in its closed orientation with the pin at the model
+    /// origin, so the composite is the hinge's position at the published
+    /// yaw — the pose carries yaw only, and a door that needed pitch would
+    /// need a different channel.
+    pub gltf_door: Option<GltfModel>,
     /// Every horse the server owns, as last published.
     pub entities: Vec<HorseEntity>,
     /// Every NPC the server owns, as last published.
     pub npcs: Vec<NpcEntity>,
     /// Every animal of the herd the server owns, as last published.
     pub animals: Vec<AnimalEntity>,
+    /// Every leaf of every swinging door the server owns, as last published
+    /// (D112's mechanism, roadmap F6's instance).
+    pub doors: Vec<DoorEntity>,
     /// Every **other** player the server owns, as last published.
     pub players: Vec<RemotePlayer>,
     /// The time of day, as the server last published it.
@@ -240,11 +278,13 @@ impl Game {
             gltf_townsman: None,
             gltf_revolver: None,
             gltf_animal: None,
+            gltf_door: None,
             player_model: None,
             animal_model: None,
             entities: Vec::new(),
             npcs: Vec::new(),
             animals: Vec::new(),
+            doors: Vec::new(),
             players: Vec::new(),
             clock: WorldClock::default(),
             client: String::new(),
@@ -276,6 +316,16 @@ impl Game {
     /// The rigged GLB revolver arrived from the server (D140).
     pub fn set_gltf_revolver(&mut self, revolver: GltfModel) {
         self.gltf_revolver = Some(revolver);
+    }
+
+    /// The rigged GLB saloon door leaf arrived from the server (D142).
+    pub fn set_gltf_door(&mut self, door: GltfModel) {
+        self.gltf_door = Some(door);
+    }
+
+    /// The swinging door leaves the server published (D112's mechanism).
+    pub fn set_doors(&mut self, doors: Vec<DoorEntity>) {
+        self.doors = doors;
     }
 
     /// D140: where the revolver hangs. Its origin is the frame — where the
@@ -582,6 +632,41 @@ impl Game {
                         }
                     }
                 }
+            }
+        }
+
+        // The saloon's swinging doors (D112's mechanism, roadmap F6). The
+        // server owns the angle and the flap; this client draws the angle it
+        // is told at the hinge it is told, and predicts nothing (D24, D30).
+        //
+        // The yaw is derived, not published: the leaf's GLB is built in its
+        // closed orientation with the pin at the model origin and the leaf
+        // running out along +x, and the pose carries yaw only. Leaf 0 hangs
+        // on the south jamb and reaches across the opening (+z when closed),
+        // so closed is -π/2 and the server's positive angle — swung toward
+        // the room — carries it past that; leaf 1 hangs on the north jamb and
+        // reaches back (-z when closed), so closed is +π/2 and the same
+        // angle carries it the other way round the pin. Both leaves are the
+        // same GLB: the leaf is symmetric front to back, and a second model
+        // for the second leaf would be a second thing to keep in step.
+        if let Some(door) = &self.gltf_door {
+            for d in &self.doors {
+                let yaw = if d.leaf == 0 {
+                    -std::f32::consts::FRAC_PI_2 - d.angle
+                } else {
+                    std::f32::consts::FRAC_PI_2 + d.angle
+                };
+                out.push(door.mesh(
+                    &Pose {
+                        position: d.hinge,
+                        yaw,
+                        gait: 0.0,
+                        stride: 0.0,
+                    },
+                    &self.atlas,
+                    &self.store,
+                    &self.sun,
+                ));
             }
         }
 

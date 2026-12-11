@@ -6,6 +6,7 @@
 //! player is asking for.
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::atomic::AtomicBool;
 
@@ -20,7 +21,9 @@ use westworld_core::Chunk;
 use westworld_sim::{PlayerInput, TICK};
 
 use crate::audio::Audio;
-use crate::game::{AnimalEntity, Game, HorseEntity, NpcEntity, RemotePlayer, WorldClock};
+use crate::game::{
+    AnimalEntity, DoorEntity, Game, HorseEntity, NpcEntity, RemotePlayer, WorldClock,
+};
 use crate::input::{attach, Input};
 use crate::net::{fetch_bytes, fetch_text, get_json, post_json};
 use crate::predict::{Answer, Predictor};
@@ -137,6 +140,10 @@ struct App {
     /// How fast the body was falling last frame, so a landing is as loud as
     /// the fall was.
     fall_speed: f32,
+    /// When each door last squeaked (D112): the squeak tracks the leaf's
+    /// angular speed, and a cooldown keeps a long flap from ringing every
+    /// frame of it.
+    door_squeak_at: HashMap<u32, f64>,
     /// Where the town is, as the server published it. `None` in a country
     /// with no town, which is the negative control for the town's ambience.
     town: Option<[f32; 2]>,
@@ -340,6 +347,24 @@ async fn boot(canvas: HtmlCanvasElement, _canvas_id: &str) -> Result<(), JsValue
         Err(_) => None,
     };
 
+    // The rigged GLB saloon door leaf (D142, roadmap F6): the batwing leaf
+    // the 3D pipeline built in its closed orientation with the pin at the
+    // model origin, composited at the server's published hinge and angle.
+    // Optional the same way the cast's are — a server without it leaves the
+    // doors undrawn — and a client that cannot parse it says so instead of
+    // drawing nothing.
+    let gltf_door = match fetch_bytes("/models/saloon-door/saloon-door-rigged.glb").await {
+        Ok(bytes) => match crate::gltf::GltfModel::parse(&bytes) {
+            Ok(model) => Some(model),
+            Err(why) => {
+                return Err(JsValue::from_str(&format!(
+                    "the saloon door is not a GLB this client reads: {why}"
+                )))
+            }
+        },
+        Err(_) => None,
+    };
+
     // The sounds. They are fetched and decoded before the first frame, so a
     // game that starts silently because a file 404'd says so instead.
     let audio = Audio::new()?;
@@ -406,6 +431,9 @@ async fn boot(canvas: HtmlCanvasElement, _canvas_id: &str) -> Result<(), JsValue
     if let Some(glb) = gltf_animal {
         game.set_gltf_animal(glb);
     }
+    if let Some(glb) = gltf_door {
+        game.set_gltf_door(glb);
+    }
     game.client = client.clone();
     game.teleport(spawn);
 
@@ -452,6 +480,7 @@ async fn boot(canvas: HtmlCanvasElement, _canvas_id: &str) -> Result<(), JsValue
         steps: 0,
         was_grounded: true,
         fall_speed: 0.0,
+        door_squeak_at: HashMap::new(),
         town: None,
         board_pos: None,
         board_answer: None,
@@ -706,6 +735,28 @@ fn frame(app: &Rc<RefCell<App>>, now: f64) {
         };
         audio.start_bed("town", town);
         audio.set_bed_gain("town", town);
+
+        // The saloon's doors (D112): the squeak tracks the leaf's angular
+        // speed — a door nudged open is a quiet creak, one shoved through is
+        // a proper flap — and the cooldown keeps a long flap from ringing
+        // every frame of it. The server owns the angle; the ear reads it.
+        let squeaks: Vec<(u32, [f32; 3], f32)> = app
+            .game
+            .doors
+            .iter()
+            .filter(|d| d.vel.abs() > SQUEAK_SPEED)
+            .filter(|d| {
+                app.door_squeak_at
+                    .get(&d.id)
+                    .map(|t| now - *t > SQUEAK_COOLDOWN)
+                    .unwrap_or(true)
+            })
+            .map(|d| (d.id, d.hinge, (d.vel.abs() * SQUEAK_GAIN).clamp(0.08, 0.4)))
+            .collect();
+        for (id, hinge, gain) in squeaks {
+            app.door_squeak_at.insert(id, now);
+            play_at(&app, "door_squeak", gain, hinge);
+        }
     }
 
     // The camera catches up with a body the server moved.
@@ -1091,6 +1142,28 @@ fn frame(app: &Rc<RefCell<App>>, now: f64) {
                     })
                 })
                 .collect();
+            // The saloon's doors (D112's mechanism, roadmap F6): the server
+            // owns the angle, the spring and the flap, and publishes them
+            // like every other server-owned fact. A country with no town
+            // publishes no doors, and this client draws none — the negative
+            // control the board and the shop use, not a missing feature.
+            let door_list = answer
+                .get("doors")
+                .and_then(|d| d.as_array())
+                .cloned()
+                .unwrap_or_default();
+            let doors: Vec<DoorEntity> = door_list
+                .iter()
+                .filter_map(|d| {
+                    Some(DoorEntity {
+                        id: d.get("id")?.as_u64()? as u32,
+                        leaf: d.get("leaf")?.as_u64()? as u32,
+                        hinge: vec3(d.get("hinge"))?,
+                        angle: d.get("angle").and_then(|a| a.as_f64()).unwrap_or(0.0) as f32,
+                        vel: d.get("vel").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32,
+                    })
+                })
+                .collect();
             let mut app = app.borrow_mut();
             app.town = town;
             app.board_pos = board;
@@ -1098,6 +1171,7 @@ fn frame(app: &Rc<RefCell<App>>, now: f64) {
             app.game.set_entities(entities);
             app.game.set_world_state(npcs, clock);
             app.game.set_animals(animals);
+            app.game.set_doors(doors);
         });
     }
 
@@ -1537,6 +1611,17 @@ pub const REACH: f32 = 6.0;
 /// server refuses costs one refused request, while a swing the client hides
 /// costs the hunt.
 pub const HIT_REACH_GUESS: f32 = 4.5;
+
+/// The saloon door's squeak (D112): the leaf must be moving at least this
+/// fast, in radians per second, for the hinge to complain — a door hanging
+/// still is silent, and a door the spring is carrying home quietly is not.
+const SQUEAK_SPEED: f32 = 1.1;
+/// How long after one squeak the next is allowed, milliseconds: a long flap
+/// creaks a time or two, not sixty times a second.
+const SQUEAK_COOLDOWN: f64 = 450.0;
+/// How loud the squeak is per radian per second of leaf speed, before the
+/// clamp: a shove is louder than a nudge, the way D112 specced it.
+const SQUEAK_GAIN: f32 = 0.09;
 
 /// The hotbar, for the page to draw. The ids and names are the server's.
 #[wasm_bindgen]
@@ -2305,6 +2390,7 @@ pub fn hud() -> String {
             }),
             "npcs": app.game.npcs.len(),
             "players": app.game.players.len(),
+            "doors": app.game.doors.len(),
             "audio": app.audio.as_ref().map(|a| a.stats()),
             "town": app.town,
             "board_refusal": app.board_refusal,

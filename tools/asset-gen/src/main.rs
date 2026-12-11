@@ -10,6 +10,7 @@
 //! ```
 
 mod atlas;
+mod backbar;
 mod check;
 mod icons;
 mod materials;
