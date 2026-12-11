@@ -67,7 +67,9 @@ where the build actually is.
 
 → **F28 has no art half** (roadmap: "F28, F30, F31 and F33 have no art
 → half — they are the features track's alone"). This unit is the whole
-→ feature. **ROADMAP F28 COMPLETE**
+→ feature.
+
+ROADMAP F28 COMPLETE
 
 - **The ONE next task: F29 — Walk up and use it.** Open the board, the
   store, the saloon, the bench and every other place-bound panel by walking
