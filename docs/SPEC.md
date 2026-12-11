@@ -1520,7 +1520,12 @@ no ears; the panner's count is the proof, D65's rule). The before/after pair
 holds the camera equal across the old and new server: an empty room with the
 generic counter becomes the full kit, and the dim purple interior tint is present
 in **both** — the interior ambient the renderer has always had, not a regression
-this unit made.
+this unit made. A door pair is also a **new entity class — 272 entity triangles
+in any town** — and two older proofs measure entity triangles as a number with
+exactly one possible cause (`horse.sh`'s control, `players.sh`'s second-tab
+draw); the same thing happened when the townsman landed (D49), and the doors get
+the same treatment — `--no-town` on those controls, each runner's comment
+recording the precedent.
 
 **What waits, and is named rather than pretended.** F6's server half is not
 built: there is no drink ordered at this bar, no poker played with F1's purse,

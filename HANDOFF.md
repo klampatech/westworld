@@ -75,6 +75,16 @@ where the build actually is.
   panner's count is the proof — D65's rule), and the `--no-town` negative
   control publishes no doors.
 
+- **Two older proofs needed the town taken away, by their own precedent.**
+  The doors are a new entity class — **272 entity triangles** in any town — and
+  two proofs measure entity triangles as a number with *exactly one possible
+  cause*: `horse.sh`'s control (no horse → zero triangles) and `players.sh`
+  (the second tab draws exactly the player body). The same thing happened when
+  the townsman landed (D49, 228 triangles) and the control took the townsman
+  away; the doors get the same treatment — `--no-town` on the horse control and
+  on the players server — each runner's comment recording the precedent. Both
+  proofs re-run green locally (`horse.sh`, `players.sh`, rc 0).
+
 - **NOT verified.** Nothing here was played by a human — the squeak is proven
   by the panner's count, not by ears, and the door flap is proven by the
   server's own published angle, not by a hand on a keyboard. F6's server half

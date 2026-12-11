@@ -10,6 +10,12 @@
 # number with exactly one possible cause. It runs on its own port, so a
 # server left running by an earlier session cannot answer instead of the one
 # this script started.
+#
+# `--no-town` keeps that one-cause rule true: the saloon's doors landed
+# (D142) as 272 entity triangles in any town, a second possible cause for a
+# count this proof measures as exactly the player body. The town is not the
+# subject of this proof — the second tab drawing the first one's body is —
+# so the town goes, and the count keeps its single cause.
 set -uo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -33,7 +39,7 @@ fi
 
 # 34,27 is the middle of the street, the cell the townsman proof uses: the
 # sight line north along the street is clear of porch posts and rails.
-"$server" --port "$port" --no-world --spawn 34,27 --no-horse --no-npc --no-animals \
+"$server" --port "$port" --no-world --spawn 34,27 --no-horse --no-npc --no-animals --no-town \
   >/tmp/westworld-$port.log 2>&1 &
 pid=$!
 
