@@ -1418,6 +1418,59 @@ This spec is ready to be built when:
 
 Each decision is atomic: when, what, why, and what was rejected.
 
+**D145 — 2026-12-11 — The town's plat is staked: roadmap F9's art half, first
+coherent part.** F9's art list is "the deed as a hero overlay, the claim
+stake, the surveyor's tools", and the **claim stake** lands here — built,
+wired into the running game, and photographed. The stake is the first static
+prop through the general 3D pipeline (`tools/props/specs/claim-stake.json`,
+**76 tris, 5 parts, 1.353 m**): a hand-driven tar-dipped post leaning three
+degrees (the tilt is built into the geometry, because the client's pose
+carries yaw only), a sun-bleached placard, a leather collar, and two strips
+of undyed cloth — the surveyor's ribbon. It rides four existing atlas tiles
+(`horse_dark`, `bleached_wood`, `cloth_light`, `leather`), so the base atlas
+is untouched and stays byte-reproducible. Its rig is two bones (`root` and
+`crown`) because the client's GLB parser reads skinned primitives only; the
+pipeline's pose test turns `root` twelve degrees and measures the placard
+travelling **0.200 m** — the rig that does not move the mesh would have
+failed the build, and this one moves it.
+
+The **server owns the stakes** (D30's rule an eighth time): a new module,
+`crates/westworld-server/src/claims.rs`, places **four stakes at startup on
+the corners of the town's plat** — the pad rectangle every other town system
+reads (D31), expanded by the pad's own margin and one block further out, so
+the stake stands in the country and not on the kerb. Each stake stands on the
+ground height of its own column and faces the middle of the town it marks,
+by the herd's own steering grammar (D49). The placement is deterministic —
+the same world always stakes the plat the same way round — and `--no-town`
+takes the stakes with the town: a country with no town has no plat to stake,
+and publishes no stakes, the negative control the board, the shop, the herd
+and the dogs use. They are published on `/entities` as `stakes`, the GLB is
+served at `/models/claim-stake/claim-stake-rigged.glb`, and the client draws
+each published stake at its published position and yaw with gait and stride
+zero — a stake is static, and there is nothing for the client to advance.
+There is no box channel for the stake: it was born through the general
+pipeline (D122).
+
+**The split, named.** The deed hero overlay and the surveyor's tools wait:
+the deed is a document that needs F9's claim state to be about (a deed of a
+claim that does not exist is a blank form), and the tools are a second prop
+that the model window (08:00 CST) left no room for. The unit is the
+highest-ranked feature with no `ROADMAP F<n> ART` marker after F8.
+
+**What was rejected.** A block for the stake (blocks are the atlas's grammar;
+a 1.35 m leaning post with a placard is a prop's geometry, and the pipeline
+exists for exactly this). A claim placed by the art unit (F9's server half —
+who staked what, the tax, the deed — is the features track's column; the
+stakes mark the town's plat, which is the town's own fact, not a player
+claim). A generated placard texture (the placard is a board in the hand's
+palette; a generated image would need the hero-overlay composite for a
+prop the atlas already serves).
+
+**The number.** D145: `origin/main` ends at D144 (`9659797`) and no open
+remote head claims D145 or above (every head on `origin` checked). If the
+features track's next unit claims D145 before this branch merges, this
+branch renumbers.
+
 **D144 — 2026-12-11 — The drive gets its dust, its dog and its trail: roadmap
 F8's art half.** F8's art list is "the drive's dust, the cattle dog's model,
 the trail markers", and all three land here. The **cattle dog** is built

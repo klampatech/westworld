@@ -1,0 +1,6 @@
+[claim-stake] height 1.353 m, 76 tris, 5 parts, rigged: True
+  wrote /tmp/stake-out/claim-stake.png
+  [rig] 'placard' travels 0.200 m, whole model 0.220 m
+  the rig moves the mesh
+  wrote /tmp/stake-out/claim-stake-rigged.glb (skinned, with the armature)
+  remeshed to blocks      3984 verts, 1992 tris, voxel 0.025 m

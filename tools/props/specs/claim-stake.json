@@ -1,0 +1,186 @@
+{
+  "name": "claim-stake",
+  "_comment": "The claim stake (D145, roadmap F9): the surveyor's stake that marks a claim on the land \u2014 a hand-driven post, a pale placard nailed near the top, and a strip of undyed cloth tied at the waist. STATIC prop: no bones, no pose test; the origin is the ground under the post, the convention every published body carries, and the stake is driven INTO the ground (the post's foot runs below the origin, so the top of the post reads planted, not perched). Blender space: +y forward (the face the placard looks out along), +z up. The read the eye wants from a claim stake: a slightly leaning dark wooden post (tar-dipped, hand-driven \u2014 no two stakes stand true), a sun-bleached placard for the town's name, and ONE soft strip of cloth (the surveyor's ribbon, or the claimant's bandana). Tilt is built into the geometry (3 degrees about x) so the client's pose \u2014 which carries yaw only \u2014 still shows a stake that was driven by hand.",
+  "_materials_comment": "Four materials, all already in the atlas and all passing through the client's atlas_material() unchanged, so the atlas is untouched and no art-direction check moves: horse_dark #2b1d16 (the tar-dipped post \u2014 the same dark the cast's hooves and the dog's grizzle ride), bleached_wood #c9b79a (the sun-bleached placard \u2014 the post's own pale face, the tile that reads 'sun-bleached boards and posts'), cloth_light #9a8f7c (the undyed ribbon \u2014 the tile that reads 'an undyed shirt, sun-faded'), leather #5a3b26 (the collar band under the placard, the nail-washer grammar). Borrowing tiles is the established grammar (the ox's horns ride cap_rock D130, the dog rides horse_dark D144).",
+  "materials": {
+    "horse_dark": [
+      0.169,
+      0.114,
+      0.086
+    ],
+    "bleached_wood": [
+      0.788,
+      0.718,
+      0.604
+    ],
+    "cloth_light": [
+      0.604,
+      0.561,
+      0.486
+    ],
+    "leather": [
+      0.353,
+      0.231,
+      0.149
+    ]
+  },
+  "parts": [
+    {
+      "name": "post",
+      "prim": "cone",
+      "r1": 0.042,
+      "r2": 0.055,
+      "depth": 1.35,
+      "loc": [
+        0,
+        0,
+        0.375
+      ],
+      "rot": [
+        3,
+        0,
+        0
+      ],
+      "segments": 8,
+      "mat": "horse_dark",
+      "smooth": false
+    },
+    {
+      "name": "placard",
+      "prim": "cube",
+      "size": [
+        0.26,
+        0.022,
+        0.11
+      ],
+      "loc": [
+        0,
+        -0.02,
+        0.9
+      ],
+      "rot": [
+        3,
+        0,
+        0
+      ],
+      "mat": "bleached_wood"
+    },
+    {
+      "name": "collar",
+      "prim": "cube",
+      "size": [
+        0.12,
+        0.12,
+        0.04
+      ],
+      "loc": [
+        0,
+        -0.012,
+        0.78
+      ],
+      "rot": [
+        3,
+        0,
+        0
+      ],
+      "mat": "leather"
+    },
+    {
+      "name": "ribbon",
+      "prim": "cube",
+      "size": [
+        0.035,
+        0.16,
+        0.05
+      ],
+      "loc": [
+        0.07,
+        -0.005,
+        0.585
+      ],
+      "rot": [
+        8,
+        0,
+        -12
+      ],
+      "mat": "cloth_light"
+    },
+    {
+      "name": "ribbon_tail",
+      "prim": "cube",
+      "size": [
+        0.03,
+        0.12,
+        0.04
+      ],
+      "loc": [
+        -0.06,
+        -0.03,
+        0.545
+      ],
+      "rot": [
+        -6,
+        0,
+        10
+      ],
+      "mat": "cloth_light"
+    }
+  ],
+  "voxel": 0.025,
+  "render": {
+    "cam_loc": [
+      1.5,
+      2.6,
+      1.05
+    ],
+    "cam_target": [
+      0,
+      0,
+      0.55
+    ],
+    "lens": 50
+  },
+  "bones": [
+    {
+      "name": "root",
+      "head": [
+        0,
+        0,
+        0
+      ],
+      "tail": [
+        0,
+        0,
+        0.35
+      ]
+    },
+    {
+      "name": "crown",
+      "head": [
+        0,
+        0,
+        0.7
+      ],
+      "tail": [
+        0,
+        0,
+        1.05
+      ],
+      "parent": "root"
+    }
+  ],
+  "pose_test": {
+    "bones": [
+      {
+        "bone": "root",
+        "axis": [
+          1,
+          0,
+          0
+        ],
+        "degrees": 12
+      }
+    ],
+    "measure": "placard"
+  }
+}

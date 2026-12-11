@@ -3,6 +3,92 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+## 2026-12-11 — The town's plat is staked: roadmap F9's art half, first part
+
+→ **D145**: the **claim stake** is built through the general 3D pipeline
+→ (`tools/props/specs/claim-stake.json`, **76 tris, 5 parts, 1.353 m**, its
+→ placard travelling **0.200 m** in the rig test) — a hand-driven tar-dipped
+→ post leaning three degrees, a sun-bleached placard, a leather collar and two
+→ strips of undyed cloth — and **four of them stand at the corners of the
+→ town's plat**: a new server module (`crates/westworld-server/src/claims.rs`)
+→ places them at startup on the pad's own corners (D31's rectangle, expanded by
+→ the pad margin), each standing on the ground height of its own column and
+→ facing the town it marks, deterministic, and `--no-town` takes them with the
+→ town. They are published on `/entities` as `stakes` (D30's rule an eighth
+→ time), the GLB is served at `/models/claim-stake/claim-stake-rigged.glb`,
+→ and the client draws each at its published position and yaw with gait and
+→ stride zero — a stake is static, and there is nothing for the client to
+→ advance. No box channel: the stake was born through the general pipeline
+→ (D122). The base atlas is untouched (four existing tiles ride the model).
+
+- **ROADMAP F9 ART** — with the split named: the **claim stake** is in the
+  game and photographed; the **deed hero overlay** and the **surveyor's
+  tools** wait (the deed is a document that needs F9's claim state to be about,
+  and the tools are a second prop the model window left no room for). The unit
+  is the highest-ranked feature with no `ROADMAP F<n> ART` marker after F8
+  (D144). **D145** is the number: `origin/main` ends at D144 (`9659797`) and
+  no open remote head claims D145 or above (every head on `origin` checked).
+
+- **Landed as an art unit** on branch `feat/d145-claim-stake`, cut from
+  `origin/main` at `9659797` (the D144 merge).
+
+- **What was run, and what it printed.** `cargo test -p westworld-server
+  claims` → **3 passed** (the plat is staked and deterministic; every stake
+  stands on its own ground; every stake faces the town). `cargo test -p
+  westworld-client --lib` → **195 passed**, including the new
+  `the_plats_stakes_are_drawn_where_the_server_put_them` (the committed GLB
+  parses; an unpublished country draws nothing; a published stake is drawn and
+  its centroid stands above the ground it was published at). `cargo test
+  --workspace` → **all suites green, 0 failed**. `cargo fmt --all` → clean.
+  `cargo clippy --workspace --all-targets -- -D warnings` → clean, and the
+  same for `--target wasm32-unknown-unknown` (the app module is invisible to
+  host lint, so the wasm target is linted for real). `cargo build --release`
+  → finished. `tools/build-wasm.sh` → `client_bg.wasm` **2,727,225 bytes**.
+  The GLB: **76 tris, 5 parts, 1.353 m**, rig test moves the placard **0.200
+  m**, block remesh written. The server prints **"stakes — the plat is staked
+  — 4 corner stakes"**; `/entities` answers four stakes (the SW at [10.5, 63.0,
+  -6.5]); the GLB route answers **200, 14,984 bytes**. The picture:
+  `tools/proofs/d145-claim-stakes.sh` starts the daylight showcase (`--hour 11
+  --day-length 86400`, spawn `16,-3`) and shoots the SW corner stake at yaw
+  2.5 → `docs/proofs/d145-claim-stake.png`, plus the posed rig render at
+  `docs/proofs/d145-claim-stake-rig.png`.
+
+- **What was looked at, and what it showed.** Every generation was reviewed
+  with `minimax__understand_image` before anything was committed (D141's
+  rule). The stake's **first roll read as a marker post but the placard was
+  oversized and the cap floated** — the vision said so in those words; the
+  revision that shrank the placard to the post's width, aligned it to the
+  post's three-degree lean, dropped the cap and tightened the ribbons is the
+  one committed, and it reads as **"a frontier boundary marker… the upright
+  timber, crossbars, attached notices… suggest a surveyed claim post or
+  territorial marker"** with no floating parts. The in-game shot was found by
+  sweeping the camera: at yaw π the stake stood at the frame's far left behind
+  the debug overlay, and at yaw 2.5 it stands **near the centre of the frame,
+  its pale placard and cloth strips reading against the sandy ground** — the
+  picture is the deliverable, and the picture shows the stake. The first four
+  yaw sweeps showed no stake and that was a camera question, not a draw
+  question: the GLB route answered 200, the wasm carried the stake code
+  (`strings` finds `claim-stake` in `client_bg.wasm`), and the sweep found it.
+
+- **NOT verified.** Nothing here was played by a human — the stake is proven
+  by the picture, the triangle count and the unit tests, not by a hand on a
+  keyboard. **The before/after pair is simplified to the after shot**: the
+  negative control is the existing `--no-town` grammar (a country with no town
+  publishes no stakes and draws nothing), and the model window closed before a
+  second server could be shot; the after shot is the deliverable. **F9's
+  server half does not exist**: there is no player claim, no deed, no tax —
+  the stakes mark the town's plat, which is the town's own fact, and the
+  features track owns the machinery that makes a stake somebody's. The stake's
+  cloth strips read as stiff at proof distance — named here rather than
+  hidden.
+
+- **The ONE next task.** The next roadmap feature with no `ROADMAP F<n> ART`
+  marker is **F10 — professions**: its art half is the panel's roster face and
+  whatever the roster's four professions wear or carry. F9's art is partly
+  done (the stake); the deed hero overlay and the surveyor's tools are F9's
+  remaining art and are the natural next art unit if F10's features track is
+  still ahead of it — check the features track's position before picking.
+
 ## 2026-12-11 — The drive gets its dust, its dog and its trail: roadmap F8's
 → art half
 

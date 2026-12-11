@@ -60,6 +60,7 @@
 
 mod animals;
 mod board;
+mod claims;
 mod climate;
 mod clock;
 mod doors;
@@ -175,6 +176,11 @@ struct AppState {
     /// A country feature — `--no-town` takes them with the town, the way
     /// every proof that counts entity triangles exactly stays exact.
     herd: Mutex<Herd>,
+    /// The town's claim stakes (D145, roadmap F9): static bodies the server
+    /// placed at startup on the plat's corners and publishes the way the herd
+    /// and the dogs are published (D30). Empty when the country has no town —
+    /// the negative control, not a missing feature.
+    stakes: Vec<claims::Stake>,
     /// Where the generated models are on disk.
     models: PathBuf,
     /// Where the synthesised sounds are on disk.
@@ -512,6 +518,14 @@ async fn main() {
     } else {
         0
     };
+    // The town's claim stakes (D145, roadmap F9): the plat, staked at the
+    // pad's own corners. The stakes are the country's own — they go down with
+    // `--no-town`, the way the herd and the trail do.
+    let stakes = if town {
+        claims::place(&mut world)
+    } else {
+        Vec::new()
+    };
 
     let state = Arc::new(AppState {
         world: Mutex::new(world),
@@ -534,6 +548,7 @@ async fn main() {
         players: Mutex::new(player_book),
         players_file: Mutex::new(players_file),
         herd: Mutex::new(herd),
+        stakes,
         models: root.join("assets/models"),
         sounds: root.join("assets/sounds"),
         desync,
@@ -627,6 +642,10 @@ async fn main() {
         .route(
             "/models/cattle-dog/cattle-dog-rigged.glb",
             get(model_cattle_dog_glb),
+        )
+        .route(
+            "/models/claim-stake/claim-stake-rigged.glb",
+            get(model_claim_stake_glb),
         )
         .route("/sounds.json", get(sounds_json))
         .route("/sounds/{name}", get(sound_file))
@@ -799,6 +818,12 @@ async fn main() {
             "none: this country has no herd".to_string()
         } else {
             format!("{} wandering the country", herd.published().len())
+        }
+    });
+    println!("  stakes       {}", {
+        match state.stakes.is_empty() {
+            true => "none: no town, no plat — the negative control".to_string(),
+            false => format!("the plat is staked — {} corner stakes", state.stakes.len()),
         }
     });
     println!("  dogs         {}", {
@@ -1282,6 +1307,19 @@ async fn entities(State(state): State<Arc<AppState>>) -> Response {
             })
         })
         .collect();
+    // The town's claim stakes (D145, roadmap F9): static bodies the server
+    // placed at startup, published the way the herd and the dogs are (D30).
+    // A country with no town publishes no stakes — the negative control.
+    let stake_list: Vec<serde_json::Value> = state
+        .stakes
+        .iter()
+        .map(|s| {
+            serde_json::json!({
+                "position": s.position,
+                "yaw": s.yaw,
+            })
+        })
+        .collect();
     (
         [(header::CONTENT_TYPE, "application/json")],
         serde_json::json!({
@@ -1289,6 +1327,7 @@ async fn entities(State(state): State<Arc<AppState>>) -> Response {
             "npcs": npcs,
             "animals": animals,
             "dogs": dogs,
+            "stakes": stake_list,
             "town": town,
             "board": board,
             "shop": shop,
@@ -1615,6 +1654,18 @@ async fn dogs(State(state): State<Arc<AppState>>) -> Response {
 async fn model_cattle_dog_glb(State(state): State<Arc<AppState>>) -> Response {
     file(
         &state.models.join("cattle-dog/cattle-dog-rigged.glb"),
+        "model/gltf-binary",
+    )
+    .await
+}
+
+/// The town's claim stake (D145, roadmap F9): the surveyor's post through
+/// the general 3D pipeline, drawn at every stake the server published.
+/// Optional the same way the cast's are — a server without the file 404s and
+/// the client draws the plat unstaked.
+async fn model_claim_stake_glb(State(state): State<Arc<AppState>>) -> Response {
+    file(
+        &state.models.join("claim-stake/claim-stake-rigged.glb"),
         "model/gltf-binary",
     )
     .await
