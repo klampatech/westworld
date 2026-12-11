@@ -1,0 +1,350 @@
+{
+ "name": "telegraph-sounder",
+ "_comment": "ROLL 5. A sounder is the RECEIVING instrument \u2014 the armature lever that clicks when current arrives. Rolls 1-4 failed the read for two reasons, both found by looking at the render and then at the game: the mechanism was too small and too evenly detailed to read (roll 4 fixed that \u2014 the close render reads 9/10), and the STAND was two 5 cm legs of mid-brown timber standing on a mid-brown boardwalk, which the in-game shot showed as 'a dark box at the base of a pole' with the legs simply not there. Roll 5 replaces the legs with a solid sun-bleached PEDESTAL on a plank plinth: one pale mass the eye can hold, with the japanned-black instrument and its one bright lever sitting on top. The value stack is pale column / dark instrument / bright lever against a brown boardwalk. The lever is pinned to a `lever` bone so the pose test proves the rig moves the mesh, and so a future click (F13's sounder at the wire) has something to swing. Blender space: +y forward (the face the instrument looks out along \u2014 the street, when the server publishes it), +z up, origin the ground under the pedestal.",
+ "_materials_comment": "Five materials, every one already in the atlas and every one passing through the client's atlas_material() unchanged, so the base atlas is untouched and no art-direction check moves. weathered_planks #8a6a4a the stand's sawn uprights and stretcher; bleached_wood #c9b79a the sun-bleached shelf; horse_dark #2b1d16 the japanned black of the WHOLE instrument \u2014 base, two coils, pivot post, back plate, hinge boss, armature plate; cap_rock #e6c08a the one bright line (the armature lever), the two coil bands and the two binding posts; dark_stone #5a4a44 is NOT used here \u2014 the hinge rides horse_dark so the boss reads as part of the casting.",
+ "materials": {
+  "weathered_planks": [
+   0.541,
+   0.416,
+   0.29
+  ],
+  "bleached_wood": [
+   0.788,
+   0.718,
+   0.604
+  ],
+  "horse_dark": [
+   0.169,
+   0.114,
+   0.086
+  ],
+  "cap_rock": [
+   0.902,
+   0.753,
+   0.541
+  ]
+ },
+ "parts": [
+  {
+   "name": "plinth",
+   "prim": "cube",
+   "size": [
+    0.4,
+    0.4,
+    0.07
+   ],
+   "loc": [
+    0.0,
+    0.0,
+    0.035
+   ],
+   "mat": "weathered_planks"
+  },
+  {
+   "name": "pedestal",
+   "prim": "cube",
+   "size": [
+    0.24,
+    0.24,
+    0.83
+   ],
+   "loc": [
+    0.0,
+    0.0,
+    0.45
+   ],
+   "mat": "bleached_wood"
+  },
+  {
+   "name": "brace",
+   "prim": "cube",
+   "size": [
+    0.36,
+    0.05,
+    0.05
+   ],
+   "loc": [
+    0.0,
+    0.0,
+    0.3
+   ],
+   "mat": "weathered_planks"
+  },
+  {
+   "name": "shelf",
+   "prim": "cube",
+   "size": [
+    0.5,
+    0.34,
+    0.04
+   ],
+   "loc": [
+    0.0,
+    0.0,
+    0.88
+   ],
+   "mat": "bleached_wood"
+  },
+  {
+   "name": "back_plate",
+   "prim": "cube",
+   "size": [
+    0.5,
+    0.032,
+    0.3
+   ],
+   "loc": [
+    0.0,
+    -0.15,
+    1.062
+   ],
+   "mat": "horse_dark"
+  },
+  {
+   "name": "base",
+   "prim": "cube",
+   "size": [
+    0.47,
+    0.28,
+    0.038
+   ],
+   "loc": [
+    0.0,
+    -0.01,
+    0.946
+   ],
+   "mat": "horse_dark"
+  },
+  {
+   "name": "coil_west",
+   "prim": "cube",
+   "size": [
+    0.11,
+    0.11,
+    0.1
+   ],
+   "loc": [
+    -0.055,
+    -0.02,
+    1.015
+   ],
+   "mat": "horse_dark"
+  },
+  {
+   "name": "band_west",
+   "prim": "cube",
+   "size": [
+    0.118,
+    0.118,
+    0.038
+   ],
+   "loc": [
+    -0.055,
+    -0.02,
+    1.015
+   ],
+   "mat": "cap_rock"
+  },
+  {
+   "name": "coil_east",
+   "prim": "cube",
+   "size": [
+    0.11,
+    0.11,
+    0.1
+   ],
+   "loc": [
+    0.105,
+    -0.02,
+    1.015
+   ],
+   "mat": "horse_dark"
+  },
+  {
+   "name": "band_east",
+   "prim": "cube",
+   "size": [
+    0.118,
+    0.118,
+    0.038
+   ],
+   "loc": [
+    0.105,
+    -0.02,
+    1.015
+   ],
+   "mat": "cap_rock"
+  },
+  {
+   "name": "pivot_post",
+   "prim": "cube",
+   "size": [
+    0.034,
+    0.034,
+    0.15
+   ],
+   "loc": [
+    -0.19,
+    -0.02,
+    1.008
+   ],
+   "mat": "horse_dark"
+  },
+  {
+   "name": "hinge_boss",
+   "prim": "cone",
+   "r1": 0.034,
+   "r2": 0.034,
+   "depth": 0.07,
+   "loc": [
+    -0.19,
+    -0.02,
+    1.078
+   ],
+   "rot": [
+    90,
+    0,
+    0
+   ],
+   "segments": 10,
+   "mat": "horse_dark"
+  },
+  {
+   "name": "lever",
+   "prim": "cube",
+   "size": [
+    0.52,
+    0.04,
+    0.032
+   ],
+   "loc": [
+    0.02,
+    -0.02,
+    1.08
+   ],
+   "rot": [
+    0,
+    0,
+    4.0
+   ],
+   "mat": "cap_rock",
+   "bone": "lever"
+  },
+  {
+   "name": "armature_plate",
+   "prim": "cube",
+   "size": [
+    0.07,
+    0.07,
+    0.024
+   ],
+   "loc": [
+    0.105,
+    -0.02,
+    1.052
+   ],
+   "mat": "horse_dark",
+   "bone": "lever"
+  },
+  {
+   "name": "post_west",
+   "prim": "cube",
+   "size": [
+    0.032,
+    0.032,
+    0.055
+   ],
+   "loc": [
+    -0.185,
+    0.095,
+    0.9925
+   ],
+   "mat": "cap_rock"
+  },
+  {
+   "name": "post_east",
+   "prim": "cube",
+   "size": [
+    0.032,
+    0.032,
+    0.055
+   ],
+   "loc": [
+    0.185,
+    0.095,
+    0.9925
+   ],
+   "mat": "cap_rock"
+  }
+ ],
+ "bones": [
+  {
+   "name": "root",
+   "head": [
+    0,
+    0,
+    0
+   ],
+   "tail": [
+    0,
+    0,
+    0.5
+   ]
+  },
+  {
+   "name": "lever",
+   "head": [
+    -0.19,
+    -0.02,
+    1.078
+   ],
+   "tail": [
+    0.22,
+    -0.02,
+    1.107
+   ],
+   "parent": "root"
+  }
+ ],
+ "pose_test": {
+  "bones": [
+   {
+    "bone": "lever",
+    "axis": [
+     0,
+     1,
+     0
+    ],
+    "degrees": -14
+   }
+  ],
+  "measure": "lever"
+ },
+ "voxel": 0.02,
+ "render": {
+  "cam_loc": [
+   1.55,
+   2.15,
+   1.35
+  ],
+  "cam_target": [
+   0,
+   0,
+   0.7
+  ],
+  "lens": 45
+ },
+ "render_alt": {
+  "cam_loc": [
+   0.62,
+   1.05,
+   1.22
+  ],
+  "cam_target": [
+   0.01,
+   -0.02,
+   1.0
+  ],
+  "lens": 50
+ }
+}
