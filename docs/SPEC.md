@@ -1418,6 +1418,106 @@ This spec is ready to be built when:
 
 Each decision is atomic: when, what, why, and what was rejected.
 
+**D139 — 2026-12-10 — Phase 2, F2 lands: jobs that pay. The board's postings
+become contracts: a posting can carry an **objective** — kill N of a thing,
+deliver N of an item, reach a place — the server tracks the taker's progress
+against where *it* says they are, and a job whose count is met pays its wage
+into the purse on the sixty-hertz tick, the books written down before the
+next answer reports them. The board is the game loop's menu: read it, take a
+job, do the thing, get paid, spend it at the store (F1).**
+
+Claimed D139; **D138 already merged** (PR #71, F3's art half) — checked at
+claim time against `origin/main` (D138 is the last merged number) and every
+remote branch: none claims D139+.
+
+The roadmap's F2 is the game loop itself — read the board, take a job, do
+the thing, get paid, spend it — and the board already existed and already
+refused a taken posting; this is what makes a posting **mean** something.
+The machinery that ships:
+
+- **The objective kind is the seam.** `Objective` has three variants —
+  `Kill { animal, count }`, `Deliver { item, count }`,
+  `Reach { place, x, z, radius }` — and the progress check is a match on
+  them: **a new kind is a new entry, not new code elsewhere** (the
+  roadmap's own note: F3's hide bounty, F8's lost herd). `as_json` carries
+  the kind and the fields the progress line needs, every name resolved from
+  the server's own registry; the page draws the kind's icon from the
+  manifest the way it draws the seal (D137), so the art half needs no new
+  machinery per kind.
+- **The seed is eight postings** — the spec's six kinds, three of them
+  jobs, one per objective kind: the Bar-X ranch wants two oxen head (20
+  coins, by day +3), the smokehouse wants two sides of raw meat (16 coins,
+  by day +2), the marshal wants eyes on the water tower (10 coins, by day
+  +2). The words and the numbers are **decision #4's default voice, shipped
+  with the question in the handoff** — Kyle's numbers to move, not withheld
+  for. The deliver job pays its wage *on top of* the store's own price for
+  the meat it buys back — the economy's two hands, not one — and the proof
+  holds the arithmetic: 10 coins at the start, +20 for the kill, +4 from
+  the counter and +16 from the job for the deliver, +10 for the reach, 60
+  at the end.
+- **The server owns progress and pay.** `note_kill` (the hit handler notes
+  the herd's kill — `HERD_KIND` is the kind a kill objective matches,
+  published so a proof reads it the way it reads the rest, D24; F17's
+  predators will be other kinds — a new entry, not new code at the kill),
+  `note_deliver` (the shop's sell handler notes the delivery — a sale is
+  the primary transaction, and a failed note is logged, not unmade),
+  `note_reached` (the settle measures every body against where the
+  *server* says it is, D32). `due()` settles a count-met job and
+  `mark_paid()` stamps it **Completed**; a completed job stays on the board
+  as a paid record — the stamp is the board's own record of the world
+  changing — and can never be taken again.
+- **The settle rides the sixty-hertz tick.** Reach is measured per body per
+  tick; a job whose count is met pays into the purse and both books are
+  written down before the next answer reports them (D35's rule). **A job
+  whose pay does not fit the purse waits for room** — the settle never pays
+  into a full purse; spend makes room.
+- **One job at a time, refused by name.** `take()` refuses a second
+  objective job while one is open — "you are already working \"The Bar-X
+  wants two head\" for the Bar-X ranch" — and the notices and the prices
+  are not jobs: they do not block a job, and a job does not block them.
+  Multiple simultaneous jobs is a proposal for Kyle, not a shipped default.
+- **The taker is the player's name, not the page's client id.** `take()`
+  records the join's player token (or the client id for an ephemeral join)
+  so the job and its progress outlive the session the way the purse does
+  (D35); the board's read answers **`reader`** — whose hand the taken
+  postings name — so the page can say "taken by you" without deciding
+  anything, and the server's read-back is the server's own answer (D32).
+  The job rides every server restart under the browser's own token, as the
+  proof holds it.
+- **The town holds the reach job's place.** `TOWER_CENTER` is the water
+  tower's own column, held to the built tower by a test the way the board's
+  face is held to the boardwalk — the place cannot drift from the landmark
+  it names.
+- **The old board file still loads.** `objective`, `pay` and `progress`
+  are defaulted on the record, so a pre-F2 `.world/` opens with its
+  postings intact and no job on any of them — an additive field does not
+  move the file's version.
+- **The page draws the server's progress and the paid stamp and decides
+  nothing.** A taken job's card wears the server's own count — "progress 1
+  / 2 ox" — and a paid job's card wears "paid 20 coins"; the client
+  computes no progress and mints no coin (D24/D30).
+- **Rejected: client-decided progress.** A progress bar the client fills
+  is a client that decides its own pay, and the server's answer is the
+  only answer that can be trusted with money (D30/D32).
+- **Rejected: a separate contract field beside the board.** A job is a
+  posting with an objective; a second book of contracts is a second source
+  of truth for the same noun, and it can drift from the first (D24's rule
+  applied to jobs).
+- **Rejected: multiple simultaneous jobs shipped now.** One job at a time
+  is the proposal; a contract system with no limit is a wish list, and the
+  refusal-by-name is the shape that keeps the board's menu readable.
+- **Rejected: paying into a full purse.** A wage clipped by the coin's
+  stack cap is a wage the server silently kept; the settle waits for room
+  instead, and the cap is F3's number to move (D135 left it there).
+- **What stays open — Kyle's (decision #4's default, shipped):** the
+  reward table (20 / 16 / 10 coins), the deadlines (day +3 / +2 / +2), the
+  one-job-at-a-time limit, the reach radius (4.0 — close enough to look up
+  at the tank), whether a completed job stays as a paid record or leaves
+  the board (the ship: it stays, stamped), and the three seed bodies'
+  voice. F3's bounty rides this machinery — one new posting kind or
+  objective, no new UI — and the wanted poster's art half is already in
+  (D138).
+
 **D138 — 2026-12-10 — The bounty wears a wanted poster and the board wears
 the town's star: roadmap F3's art half. The wanted poster — the single most
 western image in this game — is generated (`assets/overlays/wanted-poster.png`,

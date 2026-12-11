@@ -276,9 +276,10 @@ def run(args, report, failures):
     server = Server(port, root, BOARD_SPAWN)
     servers = [server]
     # The restart windows: the page is open across each swap, and its own
-    # polls answer ERR_CONNECTION_REFUSED for the gap — by design, the 400
-    # convention's shape. The console check fails on anything the windows
-    # do not explain.
+    # polls answer ERR_CONNECTION_REFUSED — or ERR_CONNECTION_RESET, the
+    # other shape of the same gap, when the close lands mid-poll — for the
+    # gap: by design, the 400 convention's shape. The console check fails
+    # on anything the windows do not explain.
     windows: list[tuple[float, float]] = []
 
     try:
@@ -414,6 +415,7 @@ def run(args, report, failures):
                 time.sleep(0.1)
             kills = 0
             deadline = time.time() + 120.0
+            last_nearest = None
             while time.time() < deadline and kills < 2:
                 published = json.loads(page.evaluate("() => window.__westworld.animals()"))
                 if not published:
@@ -424,6 +426,7 @@ def run(args, report, failures):
                     key=lambda a: (a["position"][0] - s["position"][0]) ** 2
                     + (a["position"][2] - s["position"][2]) ** 2,
                 )
+                last_nearest = nearest
                 dx = nearest["position"][0] - s["position"][0]
                 dz = nearest["position"][2] - s["position"][2]
                 yaw = math.atan2(-dx, -dz)
@@ -444,8 +447,13 @@ def run(args, report, failures):
                 code, body = post(f"http://localhost:{port}/hit", {"client": client})
                 if code == 200:
                     kills += 1
+                else:
+                    report["phases"]["phase2_herd"].setdefault(
+                        "hit_refusals", []
+                    ).append({"code": code, "why": body})
                 time.sleep(0.3)
             report["phases"]["phase2_herd"]["kills"] = kills
+            report["phases"]["phase2_herd"]["last_nearest"] = last_nearest
             if kills < 2:
                 failures.append(f"only {kills} kills landed — the job needs two")
             # The settle pays: the purse holds 20 more, the board holds the
@@ -630,7 +638,11 @@ def run(args, report, failures):
             real_errors = [
                 text for (t, text) in console
                 if not any(
-                    "ERR_CONNECTION_REFUSED" in text and t0 - 1.0 <= t <= t1 + 2.0
+                    any(
+                        shape in text
+                        for shape in ("ERR_CONNECTION_REFUSED", "ERR_CONNECTION_RESET")
+                    )
+                    and t0 - 1.0 <= t <= t1 + 2.0
                     for (t0, t1) in windows
                 )
             ]
