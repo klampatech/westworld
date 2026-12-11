@@ -127,6 +127,15 @@ pub const BOARD_FACE: [f32; 2] = [29.5, 21.0];
 /// Where a reader stands: east of the face, on the boardwalk's kerb side.
 pub const BOARD_STAND: [f32; 2] = [31.5, 21.0];
 
+/// The water tower's middle, in x and z (Phase 2, F2): the point the
+/// board's reach job measures a rider's arrival against, and the tower's
+/// own builder stands on — `water_tower()` puts the tank's middle here,
+/// and a test holds the constant to the built tower the way the board's
+/// face is held to the boardwalk. The tower closes the north end of the
+/// street: `STREET_X0..STREET_X0+3` across, `STREET_Z1+1..STREET_Z1+4`
+/// up the road.
+pub const TOWER_CENTER: [f32; 2] = [34.0, 93.0];
+
 /// The general store (Phase 2, F1): the town's store. Its counter is its
 /// door — the street-facing surface of the general store's front wall, in
 /// the middle of the door. This is the point the server publishes and
@@ -2401,6 +2410,30 @@ mod tests {
             })
             .count();
         assert_eq!(legs, 4, "the tower stands on {legs} legs");
+    }
+
+    #[test]
+    fn the_tower_center_is_the_water_tower_middle() {
+        // Phase 2, F2: the board's reach job measures a rider's arrival
+        // against TOWER_CENTER. The constant is held to the built tower —
+        // the tank's own middle, cell-wise — so the job can never point at
+        // a place the tower does not stand.
+        let plan = town();
+        let t = plan.tower.expect("the town has a water tower");
+        let cx = (t.x0 + t.x1 + 1) as f32 / 2.0;
+        let cz = (t.z0 + t.z1 + 1) as f32 / 2.0;
+        assert_eq!(
+            TOWER_CENTER[0], cx,
+            "the center is not the tower's middle in x"
+        );
+        assert_eq!(
+            TOWER_CENTER[1], cz,
+            "the center is not the tower's middle in z"
+        );
+        // And it is on the pad's own flat ground, inside the town: a reach
+        // job is a walk, and a walk has to exist.
+        assert!((PAD_X0..=PAD_X1).contains(&(TOWER_CENTER[0] as i32)));
+        assert!((PAD_Z0..=PAD_Z1).contains(&(TOWER_CENTER[1] as i32)));
     }
 
     #[test]

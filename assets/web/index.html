@@ -1080,8 +1080,29 @@ function paintBoard(view, client) {
       metaText += p.taken_by === client
         ? " \u00b7 taken by you on day " + (p.taken_day ?? "?")
         : " \u00b7 taken on day " + (p.taken_day ?? "?");
+      // The job's progress (Phase 2, F2): the server's own count — the
+      // page draws it and decides nothing. A kill counts animals, a
+      // delivery counts items by the registry's name, a reach is a road.
+      if (p.objective) {
+        const o = p.objective;
+        const prog = p.progress ?? 0;
+        if (o.kind === "kill") {
+          metaText += " \u00b7 progress " + prog + " / " + o.count + " " + o.animal;
+        } else if (o.kind === "deliver") {
+          metaText += " \u00b7 progress " + prog + " / " + o.count + " " +
+            String(o.item_name).replace(/_/g, " ");
+        } else {
+          metaText += " \u00b7 on the way to " + o.place;
+        }
+      }
     } else if (p.status === "expired") {
       metaText += " \u00b7 run out";
+    } else if (p.status === "completed") {
+      // The job is done and paid: the board's own record of the world
+      // changing (Phase 2, F2).
+      metaText += (p.pay !== null && p.pay !== undefined)
+        ? " \u00b7 paid " + p.pay + " coins"
+        : " \u00b7 paid";
     }
     meta.textContent = metaText;
     el.appendChild(meta);
@@ -1100,7 +1121,9 @@ function paintBoard(view, client) {
     } else {
       const stamp = document.createElement("div");
       stamp.className = "pstamp";
-      stamp.textContent = p.status === "taken" ? "taken" : "run out";
+      stamp.textContent = p.status === "taken"
+        ? "taken"
+        : (p.status === "completed" ? "paid" : "run out");
       el.appendChild(stamp);
     }
     boardListEl.appendChild(el);
