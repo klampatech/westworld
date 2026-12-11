@@ -9,13 +9,13 @@ One town, one body at the board, the whole sentence played in a browser:
   * the wire is seeded: `.world/wire.json` holds two messages — a price
     that has moved and a rumour that is travelling — in flight, with the
     times that own their journey (sent now, landing six hours later);
-  * the board before the wire: six postings, the town's own, and no card
+  * the board before the wire: eight postings, the town's own, and no card
     from the railhead — the picture;
   * the world keeps running: the server's clock advances (a fast day, so
     the six hours are minutes of real time), and the wire's arrival is the
     server's event, not the client's;
   * the landing: a board read after the arrival hour lands both messages
-    on the board — eight postings, two of them carrying "the railhead" as
+    on the board — ten postings, two of them carrying "the railhead" as
     their place — the price moved (three bits, up from two) and the rumour
     arrived, and both files are written down before the answer (D35);
   * the memory: the server restarts, and the landing is not posted twice —
@@ -281,18 +281,18 @@ def run(args, report, failures):
                 )
                 return 1
 
-            # ---- the board before the wire: the town's own six, and no
+            # ---- the board before the wire: the town's own eight, and no
             # card from the railhead. The read is the server's delivery
             # point, and the wire is not early.
             read_before = get(f"http://localhost:{port}/board?client={client}")
             report["board_before"] = {"postings": len(read_before["postings"])}
-            if len(read_before["postings"]) != 6:
+            if len(read_before["postings"]) != 8:
                 failures.append(
-                    f"the board read {len(read_before['postings'])} postings before the wire, not six"
+                    f"the board read {len(read_before['postings'])} postings before the wire, not eight"
                 )
             if any("railhead" in p["place"] for p in read_before["postings"]):
                 failures.append("the wire landed early — a railhead card is up before its hour")
-            state, dom = open_board_and_wait(page, 6)
+            state, dom = open_board_and_wait(page, 8)
             if dom is None:
                 failures.append(f"the board did not open: refusal {state.get('board_refusal')!r}")
                 return 1
@@ -309,12 +309,12 @@ def run(args, report, failures):
             arrived = None
             while time.time() < deadline:
                 read = get(f"http://localhost:{port}/board?client={client}")
-                if len(read["postings"]) == 8:
+                if len(read["postings"]) == 10:
                     arrived = read
                     break
                 time.sleep(2.0)
             if arrived is None:
-                failures.append("the wire never landed — the board still holds six postings")
+                failures.append("the wire never landed — the board still holds eight postings")
                 return 1
             hour_after = (hud_state(page).get("clock") or {}).get("hour")
             report["clock_while_waiting"] = {"before": hour_before, "after": hour_after}
@@ -344,15 +344,15 @@ def run(args, report, failures):
                 failures.append("the wire's file does not hold the landing")
             with open(board_path) as f:
                 board_disk = json.load(f)
-            if len(board_disk["postings"]) != 8:
+            if len(board_disk["postings"]) != 10:
                 failures.append(
-                    f"the board's file holds {len(board_disk['postings'])} postings, not eight"
+                    f"the board's file holds {len(board_disk['postings'])} postings, not ten"
                 )
 
-            # ---- the landing on the page: eight cards, two from the
+            # ---- the landing on the page: ten cards, two from the
             # railhead, every word the server's.
             page.keyboard.press("n")
-            state, dom = open_board_and_wait(page, 8)
+            state, dom = open_board_and_wait(page, 10)
             if dom is None:
                 failures.append(f"the board did not reopen: refusal {state.get('board_refusal')!r}")
                 return 1
@@ -363,7 +363,7 @@ def run(args, report, failures):
             }
             if len(rail) != 2:
                 failures.append(
-                    f"{len(rail)} of 8 cards carry the railhead, not two"
+                    f"{len(rail)} of 10 cards carry the railhead, not two"
                 )
             titles = [c["title"] for c in rail]
             if not any("three bits" in t for t in titles):
@@ -395,8 +395,8 @@ def run(args, report, failures):
             state3 = wait_ready(page3)
             page3.click("#play")
             time.sleep(0.2)
-            _, dom3 = open_board_and_wait(page3, 8)
-            if dom3 is None or len(dom3["cards"]) != 8:
+            _, dom3 = open_board_and_wait(page3, 10)
+            if dom3 is None or len(dom3["cards"]) != 10:
                 got = len(dom3["cards"]) if dom3 else "no panel"
                 failures.append(
                     f"the board after the restart holds {got} cards — the landing was "

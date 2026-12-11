@@ -42,6 +42,39 @@ to hit, not results you inherited.
   required here, and no human tap is needed.** Never park a green PR as
   "awaiting Kyle's merge" — merge it, then say what you merged. (Every
   other repo still needs Kyle's hand on the merge.)
+- **A conflicted PR is yours to fix — resolve it and land it.**
+  Kyle's authorization (2026-12-11): if your PR conflicts with `main`, you
+  are empowered to resolve the conflict and land the PR yourself. **Never
+  park a conflicted PR for a human** — that is exactly how the merge queue
+  backs up. `main` moves under you while you work (another agent may be
+  working in this repo at the same time, in a separate worktree), and every
+  branch touches `HANDOFF.md` and `docs/SPEC.md`, so a conflict here is
+  **normal**, not a wall.
+  - Bring `main` in by **merging**, not rebasing: `git merge origin/main`.
+    A rebase rewrites the commit history; a merge keeps it, and the repo's
+    own history is full of "merge: origin/main into feat/…" commits.
+  - **Resolve to BOTH sides.** These conflicts are almost always additive:
+    your branch added a thing, `main` added a *different* thing to the same
+    file. Keep both — never take a side wholesale, and never drop the other
+    branch's constant, method, decision or handoff entry. A blunt "take
+    theirs" on `HANDOFF.md` or `docs/SPEC.md` silently deletes the other
+    branch's work and the merge still reads clean.
+  - `docs/SPEC.md` — keep BOTH decision blocks, newest first. A D-number
+    belongs to the MERGED log: if a number is duplicated, the merged log's
+    number wins and yours takes the next free one.
+  - `HANDOFF.md` — keep BOTH entries, newest first, and leave no stray
+    `<<<<<<<`/`=======`/`>>>>>>>` markers and no duplicated paragraph.
+  - A conflict in a file **another agent owns**: their side wins the
+    content — keep their file as `main` has it and re-apply only your own
+    change on top. Never `git checkout` a file out from under another
+    session.
+  - **Prove it still builds before you push** — `cargo fmt --all`,
+    `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D
+    warnings`. A conflict resolution that breaks the build is worse than
+    the conflict it replaced.
+  - Then `git push --force-with-lease` and read the **new** CI run's
+    conclusion — the push cancels the old run, and a cancelled run is not a
+    failure. Merge it with a merge commit once the new run is green.
 - **You still never approve.** Approving is a separate act and it is not
   yours: never write an approval review in Kyle's name, and never submit
   one under your own identity to satisfy a ruleset. The permission above is
