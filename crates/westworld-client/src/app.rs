@@ -22,7 +22,8 @@ use westworld_sim::{PlayerInput, TICK};
 
 use crate::audio::Audio;
 use crate::game::{
-    AnimalEntity, DogEntity, DoorEntity, Game, HorseEntity, NpcEntity, RemotePlayer, WorldClock,
+    AnimalEntity, DogEntity, DoorEntity, Game, HorseEntity, NpcEntity, RemotePlayer, StakeEntity,
+    WorldClock,
 };
 use crate::input::{attach, Input};
 use crate::net::{fetch_bytes, fetch_text, get_json, post_json};
@@ -415,6 +416,23 @@ async fn boot(canvas: HtmlCanvasElement, _canvas_id: &str) -> Result<(), JsValue
     // Optional the same way the cast's are — a server without it leaves the
     // doors undrawn — and a client that cannot parse it says so instead of
     // drawing nothing.
+    // The rigged GLB claim stake (D145, roadmap F9): the surveyor's post the
+    // 3D pipeline built, drawn at every stake the server publishes. Optional
+    // the same way the cast's are — a server without it leaves the plat
+    // unstaked — and a client that cannot parse it says so instead of drawing
+    // nothing.
+    let gltf_stake = match fetch_bytes("/models/claim-stake/claim-stake-rigged.glb").await {
+        Ok(bytes) => match crate::gltf::GltfModel::parse(&bytes) {
+            Ok(model) => Some(model),
+            Err(why) => {
+                return Err(JsValue::from_str(&format!(
+                    "the claim stake is not a GLB this client reads: {why}"
+                )))
+            }
+        },
+        Err(_) => None,
+    };
+
     let gltf_door = match fetch_bytes("/models/saloon-door/saloon-door-rigged.glb").await {
         Ok(bytes) => match crate::gltf::GltfModel::parse(&bytes) {
             Ok(model) => Some(model),
@@ -507,6 +525,9 @@ async fn boot(canvas: HtmlCanvasElement, _canvas_id: &str) -> Result<(), JsValue
     }
     if let Some(glb) = gltf_door {
         game.set_gltf_door(glb);
+    }
+    if let Some(glb) = gltf_stake {
+        game.set_gltf_stake(glb);
     }
     game.client = client.clone();
     game.teleport(spawn);
@@ -1249,6 +1270,24 @@ fn frame(app: &Rc<RefCell<App>>, now: f64) {
                     })
                 })
                 .collect();
+            // The town's claim stakes (D145, roadmap F9): static bodies the
+            // server placed at startup and publishes like every other
+            // server-owned body. A country with no town publishes no stakes,
+            // which is the negative control the herd and the dogs use.
+            let stake_list = answer
+                .get("stakes")
+                .and_then(|s| s.as_array())
+                .cloned()
+                .unwrap_or_default();
+            let stakes: Vec<StakeEntity> = stake_list
+                .iter()
+                .filter_map(|s| {
+                    Some(StakeEntity {
+                        position: vec3(s.get("position"))?,
+                        yaw: s.get("yaw").and_then(|y| y.as_f64()).unwrap_or(0.0) as f32,
+                    })
+                })
+                .collect();
             let door_list = answer
                 .get("doors")
                 .and_then(|d| d.as_array())
@@ -1274,6 +1313,7 @@ fn frame(app: &Rc<RefCell<App>>, now: f64) {
             app.game.set_world_state(npcs, clock);
             app.game.set_animals(animals);
             app.game.set_dogs(dogs);
+            app.game.set_stakes(stakes);
             app.game.set_doors(doors);
         });
     }

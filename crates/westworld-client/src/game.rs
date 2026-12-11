@@ -119,6 +119,23 @@ pub struct DogEntity {
     pub distance: f32,
 }
 
+/// One of the town's claim stakes, as the server published it (`GET
+/// /entities`' `stakes`, D145 roadmap F9).
+///
+/// A stake is a body the server owns and places, exactly as the herd and the
+/// dogs are (D30's rule an eighth time): this client decides neither where it
+/// stands nor which way it looks. The stake is static — the server placed it
+/// at startup on the plat's corner — so the pose carries the published
+/// position and yaw and nothing else: no gait, no stride, nothing for the
+/// client to advance.
+#[derive(Clone, Debug, PartialEq)]
+pub struct StakeEntity {
+    /// The ground under the stake, as published. The GLB's origin is the
+    /// ground, the convention the herd ox and the dog carry.
+    pub position: [f32; 3],
+    pub yaw: f32,
+}
+
 /// One leaf of one swinging door, as the server published it (`GET
 /// /entities`' `doors`).
 ///
@@ -297,6 +314,12 @@ pub struct Game {
     /// yaw — the pose carries yaw only, and a door that needed pitch would
     /// need a different channel.
     pub gltf_door: Option<GltfModel>,
+    /// The rigged GLB claim stake, fetched from the server (D145, roadmap
+    /// F9). When it is here, the plat's stakes are drawn from it; when it is
+    /// not, the plat simply stands unstaked — the same optional the cast's
+    /// GLBs are. Its origin is the ground under the post, because the server
+    /// publishes it the same way.
+    pub gltf_stake: Option<GltfModel>,
     /// Every horse the server owns, as last published.
     pub entities: Vec<HorseEntity>,
     /// Every NPC the server owns, as last published.
@@ -305,6 +328,8 @@ pub struct Game {
     pub animals: Vec<AnimalEntity>,
     /// Every dog of the drive the server owns, as last published (D144).
     pub dogs: Vec<DogEntity>,
+    /// Every claim stake the server owns, as last published (D145).
+    pub stakes: Vec<StakeEntity>,
     /// Every leaf of every swinging door the server owns, as last published
     /// (D112's mechanism, roadmap F6's instance).
     pub doors: Vec<DoorEntity>,
@@ -345,12 +370,14 @@ impl Game {
             gltf_animal: None,
             gltf_dog: None,
             gltf_door: None,
+            gltf_stake: None,
             player_model: None,
             animal_model: None,
             entities: Vec::new(),
             npcs: Vec::new(),
             animals: Vec::new(),
             dogs: Vec::new(),
+            stakes: Vec::new(),
             doors: Vec::new(),
             players: Vec::new(),
             clock: WorldClock::default(),
@@ -568,6 +595,16 @@ impl Game {
     /// The rigged GLB cattle dog arrived from the server (D144).
     pub fn set_gltf_dog(&mut self, dog: GltfModel) {
         self.gltf_dog = Some(dog);
+    }
+
+    /// The town's claim stakes the server published (D145, roadmap F9).
+    pub fn set_stakes(&mut self, stakes: Vec<StakeEntity>) {
+        self.stakes = stakes;
+    }
+
+    /// The rigged GLB claim stake arrived from the server (D145).
+    pub fn set_gltf_stake(&mut self, stake: GltfModel) {
+        self.gltf_stake = Some(stake);
     }
 
     /// The generated animal model arrived from the server.
@@ -860,6 +897,28 @@ impl Game {
                     stride: (speed / WALK_SPEED).clamp(0.0, 1.0),
                 };
                 out.push(gltf.mesh(&pose, &self.atlas, &self.store, &self.sun));
+            }
+        }
+
+        // The town's claim stakes (D145, roadmap F9): bodies the server
+        // placed at startup and publishes the way the herd and the dogs are
+        // (D30). A stake is static — the pose carries the published position
+        // and yaw, gait and stride zero, and there is nothing for the client
+        // to advance. There is no box channel for the stake: it was born
+        // through the general pipeline (D122).
+        if let Some(gltf) = &self.gltf_stake {
+            for stake in &self.stakes {
+                out.push(gltf.mesh(
+                    &Pose {
+                        position: stake.position,
+                        yaw: stake.yaw,
+                        gait: 0.0,
+                        stride: 0.0,
+                    },
+                    &self.atlas,
+                    &self.store,
+                    &self.sun,
+                ));
             }
         }
 
@@ -1596,6 +1655,46 @@ mod tests {
         assert!(
             d1 < 0.12,
             "the revolver's centre is {d1:.3} m from the hip it should hang from at yaw pi/2"
+        );
+    }
+
+    #[test]
+    fn the_plats_stakes_are_drawn_where_the_server_put_them() {
+        // D145, roadmap F9: the stakes are static bodies — the committed
+        // GLB parses, a published stake is drawn at its published position
+        // and yaw, and an unpublished country draws nothing (the negative
+        // control the herd and the dogs use).
+        let mut game = Game::new(manifest());
+        game.on_chunk(ground_chunk(0, 0, 40));
+        game.set_gltf_stake(
+            crate::gltf::GltfModel::parse(include_bytes!(
+                "../../../assets/models/claim-stake/claim-stake-rigged.glb"
+            ))
+            .expect("the committed claim stake GLB parses"),
+        );
+        assert!(
+            game.entity_meshes().is_empty(),
+            "a country with no stakes must draw nothing"
+        );
+        game.set_stakes(vec![StakeEntity {
+            position: [8.5, 41.0, 8.5],
+            yaw: 0.0,
+        }]);
+        let meshes = game.entity_meshes();
+        assert_eq!(meshes.len(), 1, "the published stake was not drawn");
+        // The stake stands ON the ground it is published at: its origin is
+        // the ground under the post and the post runs a little below it into
+        // the soil, but the body of the stake — its centroid — stands above
+        // the ground, not sunk in it and not floating over it.
+        let m = &meshes[0];
+        let n = m.vertices_count() as f32;
+        let mut cy = 0.0f32;
+        for v in 0..m.vertices_count() {
+            cy += m.vertices[v * crate::mesh::VERTEX_FLOATS + 1];
+        }
+        assert!(
+            cy / n > 41.0,
+            "the stake's centroid sits at or below the ground it stands on"
         );
     }
 
