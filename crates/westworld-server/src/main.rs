@@ -718,6 +718,89 @@ async fn main() {
             if let Some(npc) = npc.as_mut() {
                 npc.tick(&mut world, &clock, &horse_positions);
             }
+            // The jobs settle on the same sixty-hertz clock (Phase 2, F2):
+            // a reach measured against where the *server* says the body is
+            // (D32), and a job whose count is met paid into the purse —
+            // both books written down before the next answer reports them
+            // (D35's rule). The locks ride the canonical order: the board
+            // after the clock, the players last. A job whose pay does not
+            // fit the purse waits for room — the next tick retries, and a
+            // spend makes room; the settle never pays into a full purse.
+            if ticker.town {
+                let mut board = ticker.board.lock().expect("the board lock is not poisoned");
+                let mut changed = false;
+                // The reach: every body measured against its own job's
+                // place — the objective's own point and radius.
+                for (cid, session) in sessions.iter() {
+                    let who = session.player().unwrap_or(cid.as_str());
+                    if let Some((x, z, radius)) = board.reach_target(who) {
+                        let pos = session.sim.state().position;
+                        let dx = pos[0] - x;
+                        let dz = pos[2] - z;
+                        if (dx * dx + dz * dz).sqrt() <= radius && board.note_reached(who) {
+                            changed = true;
+                        }
+                    }
+                }
+                // The settle: a job whose count is met pays.
+                let mut dues: Vec<(String, u32, u32)> = Vec::new();
+                for (cid, session) in sessions.iter() {
+                    let who = session.player().unwrap_or(cid.as_str());
+                    if let Some((pid, pay)) = board.due(who) {
+                        dues.push((who.to_string(), pid, pay));
+                    }
+                }
+                let mut paid: Vec<String> = Vec::new();
+                for (who, pid, pay) in dues {
+                    let fits = sessions.iter_mut().any(|(cid, s)| {
+                        let k = s.player().unwrap_or(cid.as_str());
+                        k == who && s.inventory_mut().add(westworld_core::COIN, pay).is_some()
+                    });
+                    if fits {
+                        board.mark_paid(pid);
+                        changed = true;
+                        paid.push(who);
+                    }
+                }
+                if changed {
+                    if let Some(file) = ticker
+                        .board_file
+                        .lock()
+                        .expect("the board file lock is not poisoned")
+                        .as_ref()
+                    {
+                        if let Err(e) = file.save(&board) {
+                            eprintln!("the board could not be written down: {e}");
+                        }
+                    }
+                }
+                if !paid.is_empty() {
+                    // The purse changed: the book is written down before the
+                    // next answer reports it (D35's rule).
+                    let mut book = ticker
+                        .players
+                        .lock()
+                        .expect("the players lock is not poisoned");
+                    for who in &paid {
+                        if let Some((_, s)) = sessions
+                            .iter()
+                            .find(|(cid, s)| s.player().unwrap_or(cid.as_str()) == who.as_str())
+                        {
+                            book.put(who.clone(), s.inventory().clone());
+                        }
+                    }
+                    if let Some(file) = ticker
+                        .players_file
+                        .lock()
+                        .expect("the players file lock is not poisoned")
+                        .as_ref()
+                    {
+                        if let Err(e) = file.save(&book) {
+                            eprintln!("the purse could not be written down: {e}");
+                        }
+                    }
+                }
+            }
             // The saloon's doors (D112's mechanism, roadmap F6): the bodies
             // that can walk — the players and the townsman — are the doors'
             // pushers, and the doors are ticked last of all, the way the
@@ -1712,6 +1795,30 @@ async fn hit(State(state): State<Arc<AppState>>, body: Bytes) -> Response {
     );
     let meat = crate::inventory::hunted_meat();
     let carried = session.inventory_mut().add(meat, 1);
+    // The kill the server just witnessed notes the taker's job (Phase 2,
+    // F2): the herd's ox for a kill objective, matched on the animal's own
+    // kind — and the board file is written down before the answer is
+    // reported (D35's rule). The board rides after the world, the canonical
+    // order holding.
+    let who = session
+        .player()
+        .unwrap_or(request.client.as_str())
+        .to_string();
+    if let Some(kind) = herd.kind(id) {
+        let mut board = state.board.lock().expect("the board lock is not poisoned");
+        if board.note_kill(&who, kind, 1) {
+            if let Some(file) = state
+                .board_file
+                .lock()
+                .expect("the board file lock is not poisoned")
+                .as_ref()
+            {
+                if let Err(e) = file.save(&board) {
+                    return refuse(&format!("the board could not be written down: {e}"));
+                }
+            }
+        }
+    }
     // Write the pack down before the kill is reported (D35's rule, for the
     // purse): the meat a hunt leaves is earned, and earned things are
     // remembered across the restart.
@@ -2284,13 +2391,22 @@ async fn board_read(State(state): State<Arc<AppState>>, Query(q): Query<BoardQue
     if !state.town {
         return refuse("this country has no town board");
     }
-    let position = {
+    let (position, reader) = {
         let sessions = state
             .sessions
             .lock()
             .expect("the sessions lock is not poisoned");
         match sessions.get(&q.client) {
-            Some(session) => session.published(0.0).position,
+            Some(session) => (
+                session.published(0.0).position,
+                // Phase 2, F2: the read tells the reader whose hand the
+                // taken postings name — the taker is the player's name on
+                // the server's book when the join carried one, and the
+                // client id for an ephemeral join. The server owns the
+                // comparison (D32's rule); the page only draws what the
+                // read said.
+                session.player().unwrap_or(q.client.as_str()).to_string(),
+            ),
             None => return refuse("a client that never joined cannot read the board"),
         }
     };
@@ -2344,6 +2460,7 @@ async fn board_read(State(state): State<Arc<AppState>>, Query(q): Query<BoardQue
         serde_json::json!({
             "board": { "x": bx, "z": bz },
             "day": day,
+            "reader": reader,
             "postings": board.published(),
         })
         .to_string(),
@@ -2371,13 +2488,23 @@ async fn board_accept(State(state): State<Arc<AppState>>, body: Bytes) -> Respon
     if !state.town {
         return refuse("this country has no town board");
     }
-    let position = {
+    let (position, who) = {
         let sessions = state
             .sessions
             .lock()
             .expect("the sessions lock is not poisoned");
         match sessions.get(&request.client) {
-            Some(session) => session.published(0.0).position,
+            Some(session) => (
+                session.published(0.0).position,
+                // Phase 2, F2: the taker is the player's name on the
+                // server's book when the join carried one — the job and its
+                // progress must outlive the session, the way the purse does
+                // (D35). An ephemeral join takes with its client id.
+                session
+                    .player()
+                    .unwrap_or(request.client.as_str())
+                    .to_string(),
+            ),
             None => return refuse("this client has no player"),
         }
     };
@@ -2395,7 +2522,7 @@ async fn board_accept(State(state): State<Arc<AppState>>, body: Bytes) -> Respon
             "the board is {distance:.0} blocks away — walk to it"
         ));
     }
-    let taken = match board.take(request.posting, &request.client, day) {
+    let taken = match board.take(request.posting, &who, day) {
         Ok(p) => p,
         Err(why) => return refuse(&why),
     };
@@ -2803,6 +2930,28 @@ async fn shop_sell(State(state): State<Arc<AppState>>, body: Bytes) -> Response 
                 .expect("the rollback fits");
             let _ = shop.take_stock(request.item, n);
             return refuse(&format!("the store could not be written down: {e}"));
+        }
+    }
+    // The sale the server just witnessed notes the taker's job (Phase 2,
+    // F2): a delivery is a hand-in at the town's counter — the store is the
+    // town's trade — and the note rides after the shop's own book. A sale
+    // that cannot be noted is logged, not unmade: the sale is the primary
+    // transaction, written down twice above, and the job answers the next
+    // sale the taker makes.
+    let who = pid.clone().unwrap_or_else(|| request.client.clone());
+    {
+        let mut board = state.board.lock().expect("the board lock is not poisoned");
+        if board.note_deliver(&who, request.item, n) {
+            if let Some(file) = state
+                .board_file
+                .lock()
+                .expect("the board file lock is not poisoned")
+                .as_ref()
+            {
+                if let Err(e) = file.save(&board) {
+                    eprintln!("the board could not be written down: {e}");
+                }
+            }
         }
     }
     let purse = inv.count(westworld_core::COIN);

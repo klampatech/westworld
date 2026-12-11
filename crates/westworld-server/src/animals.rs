@@ -24,6 +24,11 @@ use crate::session::{InputMessage, Session};
 
 /// How many animals the herd holds.
 pub const HERD: usize = 8;
+/// What the herd is: the country's ox (Phase 2, F2). The kind is the seam
+/// a kill objective matches against — and where F17's predators (cougar,
+/// wolf, coyote) will enter as other kinds: a new entry here, and not new
+/// code at the kill.
+pub const HERD_KIND: &str = "ox";
 /// How many brands the herd is branded with (D143, roadmap F7). The count
 /// is the atlas's own: four brand tiles (`brand_ring`, `brand_bar`,
 /// `brand_star`, `brand_cross`, blocks 43–46), four decal GLBs, and the
@@ -49,6 +54,11 @@ pub struct PublishedAnimal {
     pub position: [f32; 3],
     pub yaw: f32,
     pub velocity: [f32; 3],
+    /// What the animal is (Phase 2, F2): the herd's ox today. The client
+    /// draws one body for the herd; the kind is for the server's own
+    /// objectives, published so a proof can read it the way it reads the
+    /// rest (D24).
+    pub kind: &'static str,
     /// The distance this animal has travelled, so the client's gait is
     /// distance over stride (D47) and a paused animal is not marching on the
     /// spot.
@@ -104,6 +114,9 @@ struct Dog {
 
 struct Animal {
     id: u32,
+    /// What the animal is (Phase 2, F2): `HERD_KIND` for the whole herd
+    /// today; F17's predators will be other kinds.
+    kind: &'static str,
     /// The body is a session's capsule, and the session is what loads the
     /// ground under it (D49's pattern): an animal with no chunks falls
     /// through the world.
@@ -173,6 +186,7 @@ impl Herd {
             session.sim.set_speed_scale(WANDER_SPEED_SCALE);
             let mut animal = Animal {
                 id,
+                kind: HERD_KIND,
                 session,
                 yaw: (rng.next_f64() * (std::f32::consts::TAU as f64)) as f32,
                 phase: (rng.next_f64() * WALK_TICKS as f64) as usize,
@@ -265,11 +279,18 @@ impl Herd {
                     position: state.position,
                     yaw: a.yaw,
                     velocity: state.velocity,
+                    kind: a.kind,
                     distance: a.distance,
                     brand: a.brand,
                 }
             })
             .collect()
+    }
+
+    /// What the animal with this id is (Phase 2, F2): the kind a kill
+    /// objective matches against. `None` when the herd has no such animal.
+    pub fn kind(&self, id: u32) -> Option<&'static str> {
+        self.animals.iter().find(|a| a.id == id).map(|a| a.kind)
     }
 
     /// Advance the whole herd one tick, and the dogs with it (D144).

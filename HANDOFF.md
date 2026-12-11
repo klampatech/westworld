@@ -559,6 +559,99 @@ where the build actually is.
   D137/D138 pipeline, cheap once F1–F3 exist as the roadmap says. Check the
   roadmap's F5 section first, and check the features worktree's claimed
   numbers before taking a decision number.
+## 2026-12-10 — Phase 2, F2 lands: jobs that pay (D139) — the board's
+→ postings become contracts: the server tracks the objective, the settle
+→ pays on the sixty-hertz tick, and the job rides every restart
+
+- **Landed as a feature unit** on branch `feat/f2-jobs-that-pay`, cut from
+  `origin/main`. **D139** is the number — checked at claim time against
+  `origin/main` (D138, PR #71, is the last merged number) and every remote
+  branch: none claims D139+. `origin/main` (D137's seals, D138's wanted
+  poster) is merged into the branch, so the board panel carries both art
+  halves and the feature's progress line in one picture.
+
+- **The machinery (D139).** A posting can carry an `Objective` —
+  `Kill { animal, count }`, `Deliver { item, count }`,
+  `Reach { place, x, z, radius }` — and the kind is the seam: a new kind is
+  a new entry, not new code elsewhere. The seed is eight postings — the
+  spec's six kinds, three jobs, one per objective kind: Bar-X kill 2 ox →
+  20 coins (day +3); smokehouse deliver 2 raw meat → 16 coins on top of the
+  store's own price (day +2); marshal reach the water tower within 4.0 →
+  10 coins (day +2). Progress is the server's: the hit handler notes the
+  kill (`HERD_KIND`, published, D24), the shop's sell handler notes the
+  delivery (a failed note is logged, not unmade), the settle measures reach
+  against where the *server* says the body is (D32). The settle rides the
+  sixty-hertz tick; a count-met job pays into the purse with both books
+  written down before the next answer (D35); a job whose pay does not fit
+  the purse waits for room. One job at a time, refused by name. The taker
+  is the join's player token, so the job outlives the session; the board's
+  read answers `reader` — whose hand the taken postings name — so the page
+  says "taken by you" without deciding anything. Old-shape board files load
+  with defaults.
+
+- **Verified, with the numbers.** `cargo fmt --all -- --check` clean;
+  `cargo clippy --workspace --all-targets -- -D warnings` clean;
+  `cargo test --workspace` **595 passed, 0 failed**; release and
+  `wasm32-unknown-unknown` builds clean; `tools/build-wasm.sh` clean;
+  `cargo run --release -p asset-gen -- check` → **231 checks, 0 failures**
+  (221 → 231 is D138's two tiles). Proofs on the merged branch, every one
+  `"failures": []`: **jobs.sh 8470** — the whole game loop: purse 10 → +20
+  kill → +4 counter and +16 job for the deliver → +10 reach = **60**, the
+  job riding **six server restarts** on the browser's own player token,
+  refusal by name, paid stamps, edit log 0 → 0 across every capture;
+  **board.sh 8390**, **wire.sh 8410** (eight postings, ten after the wire
+  lands), **shop.sh 8460**, **hunt.sh 8270** — the last three re-run
+  against the merged code because D138 changed the client's board view.
+  Screenshots under `docs/proofs/` (jobs-01…06 new; board/wire/shop
+  regenerated against the merged code) read with the MiniMax vision API:
+  "taken by you on day 1", the paid stamp and the purse count, the herd and
+  the raw meat, the tower, the sheriff's star by the board's title.
+
+- **The jobs proof's two false alarms, named.** Post-merge, the first run
+  landed only 1 of the 2 needed kills (the headless box renders at ~10 fps
+  and the herd scatters — a load-flake, the brief's own pattern); the
+  second run's game maths all passed but the console carried
+  `ERR_CONNECTION_RESET` from a restart window — the harness whitelisted
+  only `ERR_CONNECTION_REFUSED`, though the swap's gap shows either shape.
+  The window filter now accepts both, and the kill loop records hit
+  refusals and the last nearest animal so a repeat failure carries numbers.
+  After that: **two consecutive clean runs** (failures [], kills 2, purse
+  60). No server or game code changed between the false alarms and the
+  clean runs — the proofs are the bar, and they are clean now.
+
+- **A proof script that changed hands, named.** `tools/proofs/board.py`
+  is nominally the look track's column (an existing script), but F2 changed
+  its premise — `taken_by` is now the player's name, not the page's client
+  id — so its two read-back assertions and the "taken by you" DOM check
+  were re-based on the browser's own localStorage token, with a new
+  assertion that the read's `reader` is that token. `wire.py`'s counts
+  (6 → 8, 8 → 10) land with the rest of F2's re-basing. No other
+  look-track file was touched; `jobs.py`/`jobs.sh` are new scripts in this
+  track's column.
+
+- **Not verified:** a human has not run it — the reads are the MiniMax
+  vision API's and the proofs' own assertions; "compiles" is not "works".
+  The reward table (20/16/10), the deadlines (day +3/+2/+2), the
+  one-job-at-a-time limit, the reach radius (4.0) and the three seed
+  bodies' voice are decision #4's defaults, shipped with the question in
+  D139 — Kyle's numbers to move, including whether a completed job stays
+  as a paid record (the ship) or leaves the board. The seeded bounty card
+  is not a job, so jobs.sh does not exercise D138's poster — its own proof
+  (`tools/proofs/d138-wanted-poster.py`) covers it.
+
+- **ROADMAP F2 COMPLETE**
+
+- **The ONE next task: roadmap F3 — law, witnesses, and bounties**
+  (features half): harming an NPC or stealing is **witnessed**; the witness
+  reports it; the law's attention becomes a **bounty posting on the board**
+  — F2's machinery, one new posting kind or objective, no new UI; a bounty
+  can be **claimed and paid**; the player's standing with the law is
+  visible. Its art half is partially in (D138: wanted poster, sheriff's
+  badge); the **jail door and the alarm bell wait on F3's server state** —
+  when the server owns a jail and a bell that rings, the art half is a
+  block and a sound, not a new pipeline (the split D138's entry named).
+  Decision needed (ship a default and ask): what counts as a crime — the
+  default list is assault, theft, murder.
 
 ## 2026-12-10 — The bounty wears a wanted poster, the board wears the town's
 → star: roadmap F3's art half
