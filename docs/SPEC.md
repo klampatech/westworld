@@ -1418,6 +1418,126 @@ This spec is ready to be built when:
 
 Each decision is atomic: when, what, why, and what was rejected.
 
+**D143 — 2026-12-11 — The herd gets branded and the ranch hand carries the
+iron: roadmap F7's art half.** F7's art list is "the branding iron, the brand
+mark, the cattleman's hat", and all three land here. The brand mark is four
+classic ranch brands — circle, bar, star, cross — generated as whole-frame
+overlays and sliced into **four atlas tiles** worn as four new blocks, ids
+**43–46** (atlas 146 → **150 tiles**, still inside the 196-cell grid); the
+branding iron and the cattleman's hat are built through the general 3D
+pipeline and composited onto the townsman — the iron into his left hand,
+the hat onto his head — and the herd ox wears the brand the server publishes
+on `/animals`, drawn from its flank at the animal's own position and yaw.
+
+**The brand is composited over the coat, not over the hide it was burned
+into.** A tile whose background were the generation's own mottled hide would
+sit on the ox's barrel — and on any block that wore it — as a square of a
+different brown: a patch, not a brand. So `brands.rs` takes only the symbol
+from the generation — the char's box, found by the same content crop the
+standing badges use (D141), inverted because a badge is bright metal struck
+on a plank while a brand is dark char burned into a hide — and the background
+every pixel that is not char keeps is the `horse_coat` tile's own. Ink is the
+linear ramp between the crop's border tone and its deepest char, so the burn's
+feathered edges and halo survive as partial ink instead of dying at a
+threshold. The composite's border is therefore the coat's own pixels by
+construction, and a test holds it: the decal on the flank reads as the coat
+with a brand burned into it from any distance, and the same tile worn as a
+block reads as a branded hide. The base atlas stays byte-reproducible from
+`materials.rs`, the rule checks run on the composite, and the four tiles
+measure mean saturation 0.15–0.22 under the 0.80 cap (**316 checks, 0
+failures**).
+
+**The bar brand took three rolls, and the record is the rolls.** Every
+generation was reviewed with `minimax__understand_image` before anything was
+committed (D141's rule). The ring (seed 7), star (seed 23) and cross (seed
+42) came back first-roll: one centered burned symbol on a plain hide. The bar
+came back seed 11 as "a stretched animal hide or carcass" and seed 99 as an
+"irregular elongated blotch" — the model reads "burned brand on leather" as
+organic shape — before seed 55 came back a rectangle with straight parallel
+edges and charred feathering, which is the one committed. All six rolls stand
+in `concept-art/brands/`. One pipeline fact the rolls taught: **mmx writes
+JPEG under a `.png` name**, and the overlay decoder asserts a PNG signature —
+each committed roll is converted to PNG24 with ImageMagick before it lands in
+`assets/overlays/`.
+
+**The iron and the hat are props, not paint — and the iron rides a posed
+bone frame.** The iron is built in its carrying orientation: grip at the model
+origin, shaft down the model's −z, plate at the bottom — because the client
+composites it into the townsman's left fist through `GltfModel::attach_frame`,
+the posed joint matrix of the forearm bone that carries the hand, times the
+grip's offset. At rest the glTF bind pose cancels out and the frame is the
+identity's own, so the iron hangs straight down from the fist the way it is
+built to hang; mid-stride the frame swings and the iron rides the arm. The hat
+is a static head offset, because the head bone is not in the client's swing
+table and the hat rides the figure untouched — the same rule the revolver's
+hip offset is built on (D140). The GLB townsman's own box hat **comes off the
+spec** (2340 → 2284 triangles): one figure never wears two hats, and the box
+channel's townsman keeps its own hat because it is a different model, drawn
+without props. The offsets are in the figure's own frame — right, up,
+forward — the way HIP is: the spec's hand at x −0.21, 0.87 up and 0.14 ahead
+becomes the −0.14 z of the exported model, the way the holster's −0.06 becomes
+the +0.06 of HIP (the exported model's forward is its −z).
+
+**`mesh` grows a matrix door, and the two doors are one rule.** `mesh_at`
+takes the placement as a whole 4×4; `mesh` builds that matrix from the pose
+and delegates, so a cast figure and a prop riding its hand are placed by one
+rule and the two can never drift. A regression test holds it vertex for
+vertex: the same pose through either door is the same geometry. The attach
+frame rides the gait (a frame that never moved would pin the iron to a fist
+that swings past it), and a bone the model does not carry is refused, not
+invented.
+
+**The server owns the brand.** Each animal's brand is drawn from the world's
+own seed at spawn — the same rule the herd's positions are placed by — and
+published with the body on `/animals` and the `/players` snapshot, the way
+every server-owned fact is (D24, D30). The client draws the brand it is told
+and never invents one: a brand past the decals the client fetched wears none,
+and a **gap never shifts the herd's brands along** — brand 1 is the bar
+whether or not the server had a ring. `BRAND_COUNT` is held to the block
+table by a test at the one place both ends meet: a brand the client has no
+tile for would draw nothing, and a tile no animal wears would be art for the
+museum. The four brands are the four most readable at game scale; the count
+is small on purpose — each brand is a generation, a roll, a tile, a block and
+a GLB, and four cover the herd's read with a number a test can hold.
+
+**The proof holds five cameras, and the triangle count is the numerical
+proof.** `tools/proofs/d143-ranching-kit.sh` runs the before (origin/main's
+client and assets) and the after (this tree) at the same daylight showcase and
+spawn: **before** is a box-hatted townsman with no iron and an unbranded herd —
+**28,776 entity triangles**; **after** is the cattleman's hat, the iron hanging
+from the left hand, and animal #3 wearing **brand 3, the cross** — **29,348
+triangles**, and the flank shot reads a cross/plus on a lighter, coat-coloured
+patch, matching the brand the server published. The delta is arithmetic: **+572
+= hat 268 + iron 168 − box hat 56 + 8 × 24 decal triangles** — one townsman
+and eight branded oxen, exactly what was fetched. The proof also borrowed a
+lesson from D140's mistake: D140's hip shot aimed from the player's *feet*, so
+its positive pitch looked up at the ceiling; this script aims from the *eye*
+(`EYE_HEIGHT`, the sim's own constant) — looking down is negative — and its
+herd walk re-draws the nearest animal at every check, because the herd wanders
+and a fixed target walks out from under the camera.
+
+**What waits, and is named rather than pretended.** F7's server half is not
+built: brands are drawn from the seed at spawn, and there is no buying, no
+selling, no re-branding, no persisted registry — the field and the drawing are
+the half that exists now, and the registry is the next half's to build. The
+decal slab is a flat slab on a curved barrel: at proof distances it reads as a
+brand burned into the coat, but its edges stand a few millimetres proud at the
+patch's corners — the voxel grammar's answer to a curved surface, named here
+rather than hidden. The hat's crown reads tall at two metres; the cattleman's
+crease is a sculptor's detail the pipeline's primitives do not carve, and the
+silhouette carries the read.
+
+**Rejected:** compositing the brand over the generation's own hide (a patch of
+a different brown on the barrel, not a brand on the coat); keeping the box hat
+in the townsman's spec alongside the prop (two hats on one figure); assigning
+brands client-side (the server owns the fact, D30); skinning the iron into the
+townsman's spec as a hand-pinned part (the iron is a prop a ranch hand holds,
+drops and lends — the composite is D140's mechanism and the spec stays one
+figure); a curved decal that followed the barrel (the primitives have no
+curved-surface decal, and the flat slab is the voxel answer); and a fourth or
+fifth brand (four is the herd's read with a number a test can hold against the
+block table).
+
 **D142 — 2026-12-11 — The saloon wears its own room, and its doors swing on
 a body: roadmap F6's art half.** F6's art list is "the saloon interior kit —
 the bar, the bottles, the poker table, the back bar as **hero overlay**, the

@@ -1,0 +1,8 @@
+[townsman] height 1.855 m, 2284 tris, 50 parts, rigged: True
+  wrote assets/models/townsman/townsman.png
+  wrote assets/models/townsman/townsman-side.png
+  wrote assets/models/townsman/townsman-face.png
+  [rig] 'boot.L' travels 0.595 m, whole model 0.595 m
+  the rig moves the mesh
+  wrote assets/models/townsman/townsman-rigged.glb (skinned, with the armature)
+  remeshed to blocks      1632 verts, 816 tris, voxel 0.08 m

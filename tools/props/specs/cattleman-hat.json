@@ -1,0 +1,141 @@
+{
+  "name": "cattleman-hat",
+  "_comment": "The cattleman's hat (D143, roadmap F7): the town's working man's hat, built through the general pipeline with its brim centred on the model origin and the crown up the model's +z, because the client composites it onto the townsman's head at a static offset \u2014 the head bone is not in the client's swing table, so the hat rides the figure untouched. The read is the silhouette the box townsman's hat does not have: a WIDE round brim (the box's is a 0.42 m square slab) and a TALL tapered crown (the box's is a 0.17 m stub) \u2014 a cattleman's hat, not a miner's. The band is the hat's own leather, one shade off the crown, the way a real band reads at a distance.",
+  "_materials_comment": "Two atlas tiles the hat is drawn with, at the atlas palette's own hexes (materials.rs: horse_dark #2b1d16 for the brim and crown \u2014 the same tile the cast's hats already wear, D128 \u2014 and leather #5a3b26 for the band). They pass through the client's atlas_material() unchanged, so the GLB lands on atlas tiles that already exist and the base atlas is untouched.",
+  "materials": {
+    "horse_dark": [
+      0.169,
+      0.114,
+      0.086
+    ],
+    "leather": [
+      0.353,
+      0.231,
+      0.149
+    ]
+  },
+  "bones": [
+    {
+      "name": "root",
+      "head": [
+        0,
+        0,
+        -0.02
+      ],
+      "tail": [
+        0,
+        0,
+        0.22
+      ]
+    }
+  ],
+  "_bones_comment": "One bone up the crown's own axis. Every part pins to it. The client's SWING table does not know this name, so the gait never touches it; the hat is composited at a static head offset, and a rig that does not move the mesh fails the build.",
+  "parts": [
+    {
+      "name": "brim",
+      "prim": "cone",
+      "r1": 0.235,
+      "r2": 0.225,
+      "depth": 0.022,
+      "loc": [
+        0,
+        0,
+        0.0
+      ],
+      "segments": 16,
+      "mat": "horse_dark",
+      "bone": "root"
+    },
+    {
+      "name": "crown",
+      "prim": "cone",
+      "r1": 0.135,
+      "r2": 0.102,
+      "depth": 0.19,
+      "loc": [
+        0,
+        0,
+        0.1
+      ],
+      "segments": 12,
+      "mat": "horse_dark",
+      "bone": "root"
+    },
+    {
+      "name": "crown_top",
+      "prim": "sphere",
+      "scale": [
+        0.102,
+        0.102,
+        0.028
+      ],
+      "loc": [
+        0,
+        0,
+        0.192
+      ],
+      "segments": 12,
+      "rings": 6,
+      "mat": "horse_dark",
+      "bone": "root"
+    },
+    {
+      "name": "band",
+      "prim": "cone",
+      "r1": 0.142,
+      "r2": 0.14,
+      "depth": 0.028,
+      "loc": [
+        0,
+        0,
+        0.03
+      ],
+      "segments": 12,
+      "mat": "leather",
+      "bone": "root"
+    }
+  ],
+  "_parts_comment": "The brim is a 0.47 m disc, a hand's breadth wider than the box hat's square, and barely tapered so it reads flat. The crown is 0.19 m of taper \u2014 wide at the band, narrowed at the top \u2014 with a soft dome closing it; the cattleman's crease is a sculptor's detail and the pipeline's primitives do not carve, so the silhouette carries the read. The band sits at the crown's root, 2 mm proud of it, the one light note on a dark hat. Total height 0.24 m: the crown alone is taller than the box hat's whole headwear.",
+  "pose_test": {
+    "bones": [
+      {
+        "bone": "root",
+        "axis": [
+          1,
+          0,
+          0
+        ],
+        "degrees": 40
+      }
+    ],
+    "measure": "brim"
+  },
+  "_pose_test_comment": "Tip the hat about the world's x through the bone's own head: the brim's rim is 0.235 m from the pivot and must travel past 2 cm \u2014 a rig that does not move the mesh fails the build.",
+  "render": {
+    "cam_loc": [
+      0.7,
+      0.7,
+      0.42
+    ],
+    "cam_target": [
+      0,
+      0,
+      0.1
+    ],
+    "lens": 35
+  },
+  "render_alt": {
+    "cam_loc": [
+      0.0,
+      1.05,
+      0.55
+    ],
+    "cam_target": [
+      0,
+      0,
+      0.1
+    ],
+    "lens": 35
+  },
+  "voxel": 0.02
+}

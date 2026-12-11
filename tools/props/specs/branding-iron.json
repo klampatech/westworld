@@ -1,0 +1,147 @@
+{
+  "name": "branding-iron",
+  "_comment": "The branding iron (D143, roadmap F7): a ranch hand's iron, built through the general pipeline in its CARRYING orientation \u2014 the grip at the model origin, the shaft hanging down the model's -z, the brand plate at the bottom \u2014 because the client composites it into the townsman's left hand (the hand opposite the revolver's hip) at the posed bone frame, and at rest the bone frame is the identity, so the iron hangs straight down from the fist exactly as a carried iron hangs. The plate is plain dark iron on purpose: the brand it carries is the herd's business (F7's server half stamps brands), and a symbol forged into a 14 cm plate would be a smear at the distance a man is seen from \u2014 the iron reads by its silhouette: shaft, fist, plate.",
+  "_materials_comment": "Three atlas tiles the iron is drawn with, at the atlas palette's own hexes (materials.rs: leather #5a3b26 for the grip wrap, weathered_planks #8a6a4a for the shaft, dark_stone #5a4a44 for the iron plate). They pass through the client's atlas_material() unchanged, so the GLB lands on atlas tiles that already exist and the base atlas is untouched.",
+  "materials": {
+    "leather": [
+      0.353,
+      0.231,
+      0.149
+    ],
+    "weathered_planks": [
+      0.541,
+      0.416,
+      0.29
+    ],
+    "dark_stone": [
+      0.353,
+      0.29,
+      0.267
+    ]
+  },
+  "bones": [
+    {
+      "name": "root",
+      "head": [
+        0,
+        0,
+        0.05
+      ],
+      "tail": [
+        0,
+        0,
+        -0.66
+      ]
+    }
+  ],
+  "_bones_comment": "One bone down the shaft's own axis, head at the grip \u2014 the pivot the pose test swings about, and the pivot a carried iron swings about when the hand moves it. Every part pins to it. The client's SWING table does not know this name, so the gait never touches it; the iron rides the townsman's arm through the attach frame instead, and a rig that does not move the mesh fails the build.",
+  "parts": [
+    {
+      "name": "grip",
+      "prim": "sphere",
+      "scale": [
+        0.028,
+        0.028,
+        0.055
+      ],
+      "loc": [
+        0,
+        0,
+        0.0
+      ],
+      "segments": 10,
+      "rings": 6,
+      "mat": "leather",
+      "bone": "root"
+    },
+    {
+      "name": "shaft",
+      "prim": "cone",
+      "r1": 0.013,
+      "r2": 0.019,
+      "depth": 0.56,
+      "loc": [
+        0,
+        0,
+        -0.3
+      ],
+      "segments": 8,
+      "mat": "weathered_planks",
+      "bone": "root"
+    },
+    {
+      "name": "neck",
+      "prim": "cone",
+      "r1": 0.019,
+      "r2": 0.011,
+      "depth": 0.05,
+      "loc": [
+        0,
+        0,
+        -0.6
+      ],
+      "segments": 8,
+      "mat": "dark_stone",
+      "bone": "root"
+    },
+    {
+      "name": "plate",
+      "prim": "cube",
+      "size": [
+        0.014,
+        0.15,
+        0.15
+      ],
+      "loc": [
+        0,
+        0,
+        -0.665
+      ],
+      "mat": "dark_stone",
+      "bone": "root"
+    }
+  ],
+  "_parts_comment": "The grip is the fist's own volume (a leather-wrapped ball the hand closes on); the shaft tapers from the grip's 1.9 cm to the plate's 1.3 cm \u2014 thick at the hand, thin at the work, the cone trap read the other way from a limb. The neck is the iron's shoulder where the forge tapered it. The plate is the brand itself: a 15 cm square of dark iron, thin across the shaft's axis so it reads as a plate, not a block. Total 0.72 m from grip to plate's far edge \u2014 a man's iron, hung from a man's hand.",
+  "pose_test": {
+    "bones": [
+      {
+        "bone": "root",
+        "axis": [
+          1,
+          0,
+          0
+        ],
+        "degrees": 35
+      }
+    ],
+    "measure": "plate"
+  },
+  "_pose_test_comment": "Swing the shaft about the grip's own head, across the camera's line: the plate is 0.71 m from the pivot and must travel well past 2 cm \u2014 a rig that does not swing about its own grip is not this iron.",
+  "render": {
+    "cam_loc": [
+      0.9,
+      1.3,
+      -0.15
+    ],
+    "cam_target": [
+      0,
+      0,
+      -0.33
+    ],
+    "lens": 35
+  },
+  "render_alt": {
+    "cam_loc": [
+      0.02,
+      1.6,
+      -0.33
+    ],
+    "cam_target": [
+      0,
+      0,
+      -0.33
+    ],
+    "lens": 35
+  },
+  "voxel": 0.02
+}

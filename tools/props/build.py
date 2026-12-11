@@ -225,6 +225,33 @@ def canonicalize_mesh(me):
     me.update()
 
 
+def full_face_uvs(me):
+    """Give every face the whole 0..1 tile: one decal face wears one symbol.
+
+    Blender's primitives ship a cross-layout UV map, so a cube's faces sample
+    different sub-rectangles of the tile — fine for a flat-coloured part, wrong
+    for a decal whose brand must read whole on its outward face (D143). The
+    remap is geometric, not per-loop-index: each loop's UV comes from its
+    position in its face's own edge frame — the canonicalised ring's first two
+    edge directions — so the result does not depend on the process's loop
+    order, and the same geometry always maps the same way.
+    """
+    layer = me.uv_layers.active
+    if layer is None:
+        layer = me.uv_layers.new(name="UVMap")
+    for poly in me.polygons:
+        verts = list(poly.vertices)
+        centre = sum((me.vertices[v].co for v in verts), Vector()) / len(verts)
+        e1 = (me.vertices[verts[1]].co - me.vertices[verts[0]].co).normalized()
+        e2 = (me.vertices[verts[2]].co - me.vertices[verts[1]].co).normalized()
+        for li in poly.loop_indices:
+            d = me.vertices[me.loops[li].vertex_index].co - centre
+            u = 0.5 * (1.0 + (1.0 if d.dot(e1) >= 0.0 else -1.0))
+            v = 0.5 * (1.0 + (1.0 if d.dot(e2) >= 0.0 else -1.0))
+            layer.data[li].uv = (u, v)
+    me.update()
+
+
 def _finish(obj, name, loc, rot, scale, mat, smooth):
     canonicalize_mesh(obj.data)
     obj.name = name
@@ -251,27 +278,32 @@ def make_part(p, mats):
     mat = mats[p["mat"]]
     smooth = p.get("smooth", False)  # faceted by default — the D76 read
     prim = p["prim"]
+    full = p.get("uv") == "full"
     if prim == "cone":
         # radius1 is the BOTTOM, radius2 the TOP (trap: the sausage one).
         bpy.ops.mesh.primitive_cone_add(
             radius1=p["r1"], radius2=p["r2"], depth=p["depth"],
             vertices=int(p.get("segments", 12)), location=loc)
         obj = bpy.context.object
-        return _finish(obj, name, loc, rot, p.get("scale", [1, 1, 1]),
-                       mat, smooth)
-    if prim == "sphere":
+        out = _finish(obj, name, loc, rot, p.get("scale", [1, 1, 1]),
+                      mat, smooth)
+    elif prim == "sphere":
         bpy.ops.mesh.primitive_uv_sphere_add(
             radius=1.0, segments=int(p.get("segments", 12)),
             ring_count=int(p.get("rings", 7)), location=loc)
         obj = bpy.context.object
-        return _finish(obj, name, loc, rot, p["scale"], mat, smooth)
-    if prim == "cube":
+        out = _finish(obj, name, loc, rot, p["scale"], mat, smooth)
+    elif prim == "cube":
         bpy.ops.mesh.primitive_cube_add(size=1.0, location=loc)
         obj = bpy.context.object
-        return _finish(obj, name, loc, rot, p.get("size", [1, 1, 1]),
-                       mat, smooth)
-    raise SystemExit(f"build.py: part '{name}' has unknown prim '{prim}' "
-                     f"(cone | sphere | cube)")
+        out = _finish(obj, name, loc, rot, p.get("size", [1, 1, 1]),
+                      mat, smooth)
+    else:
+        raise SystemExit(f"build.py: part '{name}' has unknown prim '{prim}' "
+                         f"(cone | sphere | cube)")
+    if full:
+        full_face_uvs(out.data)
+    return out
 
 
 # ── the world ──────────────────────────────────────────────────────────────

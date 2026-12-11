@@ -12,6 +12,7 @@ use sha2::{Digest, Sha256};
 use westworld_core::atlas::{AtlasManifest, MaterialTiles, Tile};
 
 use crate::backbar;
+use crate::brands;
 use crate::icons;
 use crate::materials::{paint, MATERIALS, TILE, VARIANTS};
 use crate::sign;
@@ -159,6 +160,30 @@ impl Atlas {
             slot += 1;
         }
 
+        // The herd's brands (D143, roadmap F7): one tile per brand, sliced
+        // from the four committed whole-frame generations by `brands.rs` and
+        // composited over the horse coat's own tile, so the decal the server's
+        // herd wears reads as the coat with a brand burned into it. Measured
+        // by `check_atlas` like every other tile.
+        for (name, tile_px) in brands::BRANDS.iter().zip(brands::brand_tiles()) {
+            let (cx, cy) = (slot % GRID, slot / GRID);
+            let inner_x = cx * CELL + GUTTER;
+            let inner_y = cy * CELL + GUTTER;
+            blit_with_gutter(&mut pixels, inner_x, inner_y, &tile_px);
+            materials.push(MaterialTiles {
+                name: name.0.to_string(),
+                allows_green: false,
+                tiles: vec![Tile {
+                    index: slot as u32,
+                    x: inner_x as u32,
+                    y: inner_y as u32,
+                    w: TILE as u32,
+                    h: TILE as u32,
+                }],
+            });
+            slot += 1;
+        }
+
         let manifest = AtlasManifest {
             width: ATLAS as u32,
             height: ATLAS as u32,
@@ -243,8 +268,9 @@ mod tests {
                 + icons::COUNT
                 + standing::COUNT
                 + backbar::SLICES
+                + brands::COUNT
         );
-        assert_eq!(atlas.tile_count(), 146);
+        assert_eq!(atlas.tile_count(), 150);
     }
 
     #[test]

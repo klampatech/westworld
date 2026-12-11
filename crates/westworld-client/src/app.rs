@@ -330,6 +330,46 @@ async fn boot(canvas: HtmlCanvasElement, _canvas_id: &str) -> Result<(), JsValue
         Err(_) => None,
     };
 
+    // The ranching kit (D143, roadmap F7): the branding iron that rides the
+    // townsman's hand, the cattleman's hat that rides his head, and the four
+    // brand decals that ride the herd's flanks at the server's published
+    // brand. Optional the same way the cast's are — a server without them
+    // leaves its figures unarmed, unhatted and its herd unbranded — and a
+    // client that cannot parse one says so instead of drawing nothing.
+    async fn fetch_glb(path: &str, what: &str) -> Result<Option<crate::gltf::GltfModel>, JsValue> {
+        match fetch_bytes(path).await {
+            Ok(bytes) => match crate::gltf::GltfModel::parse(&bytes) {
+                Ok(model) => Ok(Some(model)),
+                Err(why) => Err(JsValue::from_str(&format!(
+                    "the {what} is not a GLB this client reads: {why}"
+                ))),
+            },
+            Err(_) => Ok(None),
+        }
+    }
+    let gltf_iron = fetch_glb(
+        "/models/branding-iron/branding-iron-rigged.glb",
+        "branding iron",
+    )
+    .await?;
+    let gltf_hat = fetch_glb(
+        "/models/cattleman-hat/cattleman-hat-rigged.glb",
+        "cattleman's hat",
+    )
+    .await?;
+    // The brands keep their indices: brand 1 is the bar whether or not the
+    // server had a ring, or a cross. A partial fetch leaves a gap, and a gap
+    // wears no brand — it does not shift the herd's brands along.
+    let mut gltf_brands: Vec<Option<crate::gltf::GltfModel>> = Vec::new();
+    for (path, what) in [
+        ("/models/brand-ring/brand-ring-rigged.glb", "ring brand"),
+        ("/models/brand-bar/brand-bar-rigged.glb", "bar brand"),
+        ("/models/brand-star/brand-star-rigged.glb", "star brand"),
+        ("/models/brand-cross/brand-cross-rigged.glb", "cross brand"),
+    ] {
+        gltf_brands.push(fetch_glb(path, what).await?);
+    }
+
     // The rigged GLB herd ox (D130): the longhorn the 3D pipeline built,
     // drawn on every body the server publishes at /animals. Optional the same
     // way the horse, the rider and the townsman are — a server without it
@@ -425,6 +465,15 @@ async fn boot(canvas: HtmlCanvasElement, _canvas_id: &str) -> Result<(), JsValue
     }
     if let Some(glb) = gltf_revolver {
         game.set_gltf_revolver(glb);
+    }
+    if let Some(glb) = gltf_iron {
+        game.set_gltf_iron(glb);
+    }
+    if let Some(glb) = gltf_hat {
+        game.set_gltf_hat(glb);
+    }
+    if gltf_brands.iter().any(|b| b.is_some()) {
+        game.set_gltf_brands(gltf_brands);
     }
     game.set_player_model(player_model);
     game.set_animal_model(animal_model);
@@ -1139,6 +1188,12 @@ fn frame(app: &Rc<RefCell<App>>, now: f64) {
                         yaw: a.get("yaw").and_then(|y| y.as_f64()).unwrap_or(0.0) as f32,
                         velocity: vec3(a.get("velocity")).unwrap_or([0.0; 3]),
                         distance: a.get("distance").and_then(|d| d.as_f64()).unwrap_or(0.0) as f32,
+                        // The brand (D143): the server owns it, the client
+                        // draws the one it is told. An animal published
+                        // without a brand wears brand 0 — the ring — which is
+                        // a server that has not caught up with F7, not a
+                        // client that invented one.
+                        brand: a.get("brand").and_then(|b| b.as_u64()).unwrap_or(0) as u32,
                     })
                 })
                 .collect();
@@ -2521,6 +2576,7 @@ pub fn animals() -> String {
                         "position": a.position,
                         "yaw": a.yaw,
                         "distance": a.distance,
+                        "brand": a.brand,
                     })
                 })
                 .collect(),

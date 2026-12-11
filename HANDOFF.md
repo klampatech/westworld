@@ -3,6 +3,105 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+## 2026-12-11 — The herd gets branded and the ranch hand carries the iron:
+→ roadmap F7's art half
+
+→ **D143**: four classic ranch brands are generated as whole-frame overlays and
+→ sliced by a new `tools/asset-gen/src/brands.rs` — composited over the **horse
+→ coat's own tile**, not over the generation's hide, so a mark reads as the
+→ coat with a brand burned into it rather than a patch of a different brown —
+→ four new blocks (ids 43–46), **four brand-decal GLBs** the client composites
+→ onto the herd ox's flanks at the brand the server publishes on `/animals`, a
+→ **branding iron** and a **cattleman's hat** built through the general 3D
+→ pipeline: the iron rides the townsman's left hand through the posed forearm
+→ frame (`GltfModel::attach_frame`, new; `mesh_at` generalises `mesh`'s
+→ placement into a whole matrix), the hat rides his head — and the GLB
+→ townsman's own box hat comes off the spec (2340 → 2284 tris) so one figure
+→ never wears two hats. Atlas **146 → 150 tiles** of the 196-cell grid, sha256
+→ `625096bf828eb957…`.
+
+- **ROADMAP F7 ART** — the unit is the **highest-ranked feature with no
+  `ROADMAP F<n> ART` marker**: F1 (D136), F2 (D137), F3 (D138), F4 (D140), F5
+  (D141) and F6 (D142) all carry one, so this unit is **F7 — ranching**. Of
+  F7's art list — **the branding iron, the brand mark, the cowboy hat** — **all
+  three are here**. **D143** is the number: `origin/main` ends at D142
+  (`7b48d35`) and no open remote head claims D143 or above (every head on
+  `origin` checked).
+
+- **Landed as an art unit** on branch `feat/d143-ranching-kit`, cut from
+  `origin/main` at `7b48d35` (the D142 merge).
+
+- **What was run, and what it printed.** `cargo run --release -p asset-gen --
+  build` → **atlas 150 tiles**, sha256 `625096bf828eb957…`; `--check` → **316
+  checks, 0 failures**, the four brand tiles measured at mean saturation
+  **0.15–0.22** under the rulebook's 0.80 cap. `cargo test -p asset-gen` → **94
+  passed**, including the five new `brands` tests (the right size, four
+  distinctive brands, none flat, the char fills its tile, the composite keeps
+  the coat's own background). `cargo test --workspace` → every suite **0
+  failed** (94, 192, 116, 90, 78, 47 across the suites), including the two new
+  server tests (`every_animal_wears_a_brand_the_atlas_has` holds `BRAND_COUNT`
+  to the block table; `the_brands_are_drawn_from_the_worlds_seed`) and the four
+  new client tests (hat and iron on the figure at two headings, the herd wears
+  the brand it is given and a gap never shifts the brands along,
+  `mesh_at` places vertex-for-vertex as `mesh` does, the attach frame rides the
+  gait). `cargo clippy --workspace --all-targets -- -D warnings` → **clean**;
+  `cargo build --release` → finished; `tools/build-wasm.sh` → `client_bg.wasm`
+  **2,714,394 bytes**. The GLBs: the iron **0.795 m, 168 tris**, its plate
+  travelling 0.477 m in the rig test; the hat **0.231 m, 268 tris**, the brim
+  travelling 0.161 m; each decal **24 tris**, its slab travelling 0.239 m; the
+  townsman **2340 → 2284 tris** with the box hat off. `mmx image generate`
+  made six rolls (below); ImageMagick converted them to PNG24 because mmx
+  writes JPEG under a `.png` name and the overlay decoder asserts a PNG
+  signature.
+
+- **What was looked at, and what it showed.** Every generation roll was
+  reviewed with `minimax__understand_image` before anything was committed
+  (D141's rule: a generation that succeeded is not a generation that reads).
+  The ring (seed 7), the star (seed 23) and the cross (seed 42) came back
+  first-roll: one centered burned symbol on a plain hide, nothing else. The
+  **bar took three rolls** — seed 11 came back as "a stretched animal hide or
+  carcass", seed 99 as an "irregular elongated blotch", and seed 55 as a
+  rectangle with straight parallel edges and charred feathering, which is the
+  one committed (`assets/overlays/brand-bar.png`). All six rolls stay under
+  `concept-art/brands/` as the record. The before/after pair
+  (`tools/proofs/d143-ranching-kit.sh` → `docs/proofs/d143-ranching-kit-`
+  `{before,after}-{herd,flank,street,closeup,hand}.png`) holds five cameras
+  across the old and the new client at the same daylight showcase and spawn:
+  **before** is a box-hatted townsman with no iron and an unbranded herd —
+  **28,776 entity triangles**; **after** is the cattleman's hat, the iron
+  hanging from the left hand, and animal #3 wearing **brand 3, the cross** —
+  **29,348 triangles**. The flank shot reads a **cross/plus on a lighter,
+  coat-coloured patch**, matching the brand the server published: the
+  composite's whole point, seen in game. **The triangle delta is the numerical
+  proof:** +572 = hat 268 + iron 168 − box hat 56 + 8 × 24 decal tris — one
+  townsman and eight branded oxen, exactly what was fetched.
+
+- **The proof taught a lesson about pitch, borrowed from D140's mistake.**
+  D140's hip shot aimed from the player's *feet*, so its positive pitch looked
+  up at the ceiling — the committed proof shows the revolver but not the hip.
+  This script aims from the *eye* (`EYE_HEIGHT 1.62`, westworld-sim's own
+  constant): looking down is negative, and the hand and flank shots land on
+  what they mean to show. The herd walk re-draws the nearest animal at every
+  check, because the herd wanders and a fixed target walks out from under the
+  camera (the first run's herd shot stalled at 13.7 m for exactly that reason).
+
+- **NOT verified.** Nothing here was played by a human — the iron in the hand
+  and the brand on the flank are proven by the pictures, the triangle count and
+  the unit tests, not by a hand on a keyboard. **F7's server half does not
+  exist**: brands are drawn from the world's seed at spawn and published with
+  the body; there is no buying, selling, re-branding or persisted registry —
+  the field and the drawing are the half that exists now, and the registry is
+  the next half's to build. The decal slab is a flat slab on a curved barrel:
+  at proof distances it reads as a brand burned into the coat, but its edges
+  stand a few millimetres proud at the patch's corners — the voxel grammar's
+  answer to a curved surface, named here rather than hidden. The hat's crown
+  reads tall at two metres; the cattleman's crease is a sculptor's detail the
+  pipeline's primitives do not carve, and the silhouette carries the read.
+
+- **The ONE next task.** F7's server half: the persisted brand registry, the
+  herd bought and sold at value, and a re-branding that uses the iron this
+  unit built — the roadmap's herd-value decisions are that half's to make.
+
 ## 2026-12-11 — The saloon wears its own room and its doors swing on a body:
 → roadmap F6's art half
 → (D142): the saloon's interior is built into the town plan — a bar with a
