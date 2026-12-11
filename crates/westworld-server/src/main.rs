@@ -59,6 +59,7 @@ mod animals;
 mod board;
 mod climate;
 mod clock;
+mod doors;
 mod horses;
 mod inventory;
 mod npc;
@@ -90,6 +91,7 @@ use animals::Herd;
 use board::{Board, BoardFile};
 use climate::Climate;
 use clock::Clock;
+use doors::Doors;
 use horses::Horses;
 use inventory::Inventory;
 use npc::Npc;
@@ -131,6 +133,11 @@ struct AppState {
     clock: Mutex<Clock>,
     /// The townsman who walks a daily schedule, if this country has one.
     npc: Mutex<Option<Npc>>,
+    /// The saloon's swinging doors (D112's mechanism, roadmap F6): the
+    /// server owns the angle, the spring and the flap, the way it owns the
+    /// clock and the board. `None` when the country has no town or no
+    /// saloon — the negative control like everything else the server owns.
+    doors: Mutex<Option<Doors>>,
     /// The town's board: server-owned postings (Phase 1c, unit 1). A client
     /// reads it at the board and asks to take a posting; it decides nothing
     /// (D30/D32).
@@ -478,6 +485,17 @@ async fn main() {
     // them exactly as every later one is.
     let horse_positions: Vec<[f32; 3]> = horses.all().iter().map(|h| h.position).collect();
     let npc = Npc::spawn(&mut world, npc_on, &clock, &horse_positions);
+    // The saloon's swinging doors (D112's mechanism, roadmap F6): built
+    // from the town's own plan while the world is still in hand — the
+    // saloon's door opening is the plan's, and the jambs are the opening's
+    // edges. `--no-town` takes the doors with the town, the way it takes the
+    // board and the shop: the negative control like everything else the
+    // server owns.
+    let doors = if town {
+        Doors::from_town(&world.town().expect("the town is in hand").buildings)
+    } else {
+        None
+    };
     // The herd is placed from the world's own seed, around the country's
     // spawn point, while the world is still in hand.
     let herd = Herd::spawn(&mut world, animals_on);
@@ -493,6 +511,7 @@ async fn main() {
         horses: Mutex::new(horses),
         clock: Mutex::new(clock),
         npc: Mutex::new(npc),
+        doors: Mutex::new(doors),
         board: Mutex::new(board),
         board_file: Mutex::new(board_file),
         wire: Mutex::new(wire),
@@ -563,6 +582,10 @@ async fn main() {
             "/models/revolver/revolver-rigged.glb",
             get(model_revolver_glb),
         )
+        .route(
+            "/models/saloon-door/saloon-door-rigged.glb",
+            get(model_saloon_door_glb),
+        )
         .route("/sounds.json", get(sounds_json))
         .route("/sounds/{name}", get(sound_file))
         .with_state(state.clone());
@@ -571,8 +594,8 @@ async fn main() {
     // every session (D30).
     //
     // **Lock order.** The locks in `AppState` are always taken in one
-    // order — `sessions`, `world`, `horses`, `clock`, `npc` — by every
-    // holder, including this task. Two tasks that take two locks in
+    // order — `sessions`, `world`, `horses`, `clock`, `npc`, `doors` — by
+    // every holder, including this task. Two tasks that take two locks in
     // different orders deadlock the moment they interleave, and that is
     // exactly what happened when blocks were placed quickly: the ticker
     // held `sessions` and waited for `world`, while `/edit` held `world`
@@ -633,6 +656,26 @@ async fn main() {
             let mut npc = ticker.npc.lock().expect("the npc lock is not poisoned");
             if let Some(npc) = npc.as_mut() {
                 npc.tick(&mut world, &clock, &horse_positions);
+            }
+            // The saloon's doors (D112's mechanism, roadmap F6): the bodies
+            // that can walk — the players and the townsman — are the doors'
+            // pushers, and the doors are ticked last of all, the way the
+            // lock order says. The spring and the flap run on the same
+            // sixty-hertz clock as everything else the server owns.
+            let mut doors = ticker.doors.lock().expect("the doors lock is not poisoned");
+            if let Some(doors) = doors.as_mut() {
+                let mut bodies: Vec<([f32; 3], [f32; 3])> = sessions
+                    .values()
+                    .map(|s| {
+                        let st = s.sim.state();
+                        (st.position, st.velocity)
+                    })
+                    .collect();
+                if let Some(npc) = npc.as_ref() {
+                    let p = npc.published();
+                    bodies.push((p.position, p.velocity));
+                }
+                doors.tick(westworld_sim::TICK, &bodies);
             }
         }
     });
@@ -697,6 +740,13 @@ async fn main() {
             None if !npc_on => "off (--no-npc): the negative control".to_string(),
             None => "none: this country has no town to walk about in".to_string(),
             Some(n) => format!("the townsman, at the {}", n.published().stop),
+        }
+    });
+    println!("  doors        {}", {
+        let doors = state.doors.lock().expect("the doors lock");
+        match doors.as_ref() {
+            None => "none: no town, no saloon — the negative control".to_string(),
+            Some(d) => format!("the saloon's {} leaves, pushed not clicked", d.leaf_count()),
         }
     });
     println!("  animals      {}", {
@@ -1092,6 +1142,26 @@ async fn entities(State(state): State<Arc<AppState>>) -> Response {
     let herd = state.herd.lock().expect("the herd lock is not poisoned");
     let clock = state.clock.lock().expect("the clock lock is not poisoned");
     let npc = state.npc.lock().expect("the npc lock is not poisoned");
+    // The saloon's doors (D112's mechanism, roadmap F6): the server owns the
+    // angle, the spring and the flap, and the client draws the angle it is
+    // told (D24). `--no-town` publishes no doors: the negative control like
+    // the board's and the shop's.
+    let doors = state.doors.lock().expect("the doors lock is not poisoned");
+    let door_list: Vec<serde_json::Value> = doors
+        .as_ref()
+        .map(|d| d.published())
+        .unwrap_or_default()
+        .iter()
+        .map(|l| {
+            serde_json::json!({
+                "id": l.id,
+                "leaf": l.leaf,
+                "hinge": l.hinge,
+                "angle": l.angle,
+                "vel": l.vel,
+            })
+        })
+        .collect();
     let list: Vec<serde_json::Value> = horses
         .all()
         .iter()
@@ -1151,6 +1221,7 @@ async fn entities(State(state): State<Arc<AppState>>) -> Response {
             "town": town,
             "board": board,
             "shop": shop,
+            "doors": door_list,
             "clock": {
                 "hour": clock.hour(),
                 "label": clock.label(),
@@ -1588,6 +1659,16 @@ async fn model_animal_glb(State(state): State<Arc<AppState>>) -> Response {
 async fn model_revolver_glb(State(state): State<Arc<AppState>>) -> Response {
     file(
         &state.models.join("revolver/revolver-rigged.glb"),
+        "model/gltf-binary",
+    )
+    .await
+}
+
+/// The saloon door leaf's model, served the way every GLB is served: the
+/// file is the asset, the route is its name (D142, roadmap F6).
+async fn model_saloon_door_glb(State(state): State<Arc<AppState>>) -> Response {
+    file(
+        &state.models.join("saloon-door/saloon-door-rigged.glb"),
         "model/gltf-binary",
     )
     .await

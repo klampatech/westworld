@@ -1,0 +1,114 @@
+{
+ "name": "saloon-door",
+ "_comment": "The saloon's swinging door leaf (D142, roadmap F6, the instance D112 specced): a batwing leaf, built through the general pipeline, in its CLOSED orientation with the hinge pin at the model origin running up the pipeline's vertical (Blender Z, which the exporter maps to the game's Y) and the leaf running out along +x — because the client composites it at the hinge's world position at the server's published angle, and the pose carries yaw only. The pin is the rotation axis the pose test swings about: a rig that does not swing about its own pin is not this door. Two leaves hang on the saloon's jambs and swing both ways; the client hangs the second leaf off the same GLB turned half a circle, because the leaf is symmetric front to back. The silhouette is the read: two stiles, three rails, two slats a bay — a frame you can see the room through, because a batwing was never meant to be a wall. The slats sit thinner than the rails so the frame stands proud of them at any distance.",
+ "materials": {
+  "weathered_planks": [0.541, 0.416, 0.29],
+  "dark_stone": [0.353, 0.29, 0.267]
+ },
+ "_materials_comment": "The two atlas tiles the leaf is drawn with, at the atlas palette's own hexes (materials.rs: weathered_planks #8a6a4a for the frame and slats, dark_stone #5a4a44 for the iron pin). They pass through the client's atlas_material() unchanged, so the GLB door lands on atlas tiles that already exist and the base atlas is untouched.",
+ "bones": [
+  {
+   "name": "root",
+   "head": [0, 0, 0],
+   "tail": [0, 0, 1.15]
+  }
+ ],
+ "_bones_comment": "One bone, up the pin's own axis — the rotation axis the door actually turns about. Every part pins to it. The client's SWING table does not know this name, so the gait never touches it; the pose test swings it about the world's vertical, which is exactly the motion the server publishes an angle for, and a rig that does not move the mesh fails the build.",
+ "parts": [
+  {
+   "name": "pin",
+   "prim": "cone",
+   "r1": 0.016,
+   "r2": 0.016,
+   "depth": 1.19,
+   "loc": [0, 0, 0.575],
+   "segments": 8,
+   "mat": "dark_stone",
+   "smooth": false,
+   "bone": "root"
+  },
+  {
+   "name": "stile_hinge",
+   "prim": "cube",
+   "size": [0.06, 0.06, 1.15],
+   "loc": [0.05, 0, 0.575],
+   "mat": "weathered_planks",
+   "bone": "root"
+  },
+  {
+   "name": "stile_lead",
+   "prim": "cube",
+   "size": [0.06, 0.06, 1.15],
+   "loc": [0.45, 0, 0.575],
+   "mat": "weathered_planks",
+   "bone": "root"
+  },
+  {
+   "name": "rail_bottom",
+   "prim": "cube",
+   "size": [0.46, 0.056, 0.09],
+   "loc": [0.25, 0, 0.095],
+   "mat": "weathered_planks",
+   "bone": "root"
+  },
+  {
+   "name": "rail_mid",
+   "prim": "cube",
+   "size": [0.46, 0.056, 0.09],
+   "loc": [0.25, 0, 0.575],
+   "mat": "weathered_planks",
+   "bone": "root"
+  },
+  {
+   "name": "rail_top",
+   "prim": "cube",
+   "size": [0.46, 0.056, 0.09],
+   "loc": [0.25, 0, 1.075],
+   "mat": "weathered_planks",
+   "bone": "root"
+  },
+  {
+   "name": "slat_1a",
+   "prim": "cube",
+   "size": [0.34, 0.044, 0.12],
+   "loc": [0.25, 0, 0.245],
+   "mat": "weathered_planks",
+   "bone": "root"
+  },
+  {
+   "name": "slat_1b",
+   "prim": "cube",
+   "size": [0.34, 0.044, 0.12],
+   "loc": [0.25, 0, 0.415],
+   "mat": "weathered_planks",
+   "bone": "root"
+  },
+  {
+   "name": "slat_2a",
+   "prim": "cube",
+   "size": [0.34, 0.044, 0.12],
+   "loc": [0.25, 0, 0.705],
+   "mat": "weathered_planks",
+   "bone": "root"
+  },
+  {
+   "name": "slat_2b",
+   "prim": "cube",
+   "size": [0.34, 0.044, 0.12],
+   "loc": [0.25, 0, 0.875],
+   "mat": "weathered_planks",
+   "bone": "root"
+  }
+ ],
+ "pose_test": {
+  "bones": [
+   {
+    "bone": "root",
+    "axis": [0, 0, 1],
+    "degrees": 40
+   }
+ ],
+ "measure": "stile_lead"
+ },
+ "_pose_test_comment": "The swing about the pin's own vertical axis: the leading stile carries the measure, because it is the part furthest from the pin and it moves the most. 40 degrees is the flap of a body shoved through — the angle the server's spring will carry the leaf past and back."
+}

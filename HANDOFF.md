@@ -3,6 +3,103 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+## 2026-12-11 — The saloon wears its own room and its doors swing on a body:
+→ roadmap F6's art half
+→ (D142): the saloon's interior is built into the town plan — a bar with a
+→ bleached top and foot rail, **eight back-bar bays wearing the hero overlay
+→ sliced into atlas tiles** (138 → 146, blocks 35–42), six bottles, a felt poker
+→ table, three stools, two lanterns — and **D112's swinging doors are built for
+→ the first time**: a GLB leaf from the props pipeline, a server-owned spring
+→ mechanism published on `/entities`, a client composite at the published hinge,
+→ and a synthesized squeak whose level tracks the flap's angular velocity.
+
+- **ROADMAP F6 ART** — the unit is the **highest-ranked feature with no
+  `ROADMAP F<n> ART` marker**: F1 (D136), F2 (D137), F3 (D138), F4 (D140) and
+  F5 (D141) all carry one, so this unit is **F6 — the saloon**. Of F6's art
+  list — the bar, the bottles, the poker table, the back bar as hero overlay,
+  the swinging doors ("already specced as D112 and still unbuilt — build it
+  here") — **all five are here**. **D142** is the number: `origin/main` ends at
+  D141 and no open remote head claims D142 or above (every head on `origin`
+  checked; the old `feat/d112-saloon-doors-glass-water` branch is merged and
+  claims D112–D114).
+
+- **Landed as an art unit** on branch `feat/d142-saloon`, cut from
+  `origin/main` at `c72a94d` (the D141 merge).
+
+- **What was run, and what it printed.** `cargo run --release -p asset-gen --
+  build` → **atlas 146 tiles** of the 196-cell grid, sha256 `7b3b8105…`; `--
+  check` → **296 checks, 0 failures**, the eight back-bar bays measured at mean
+  saturation **0.68–0.70** under the rulebook's 0.80 cap. `cargo test -p
+  asset-gen` → **89 passed**, including the four new `backbar` tests (brightest
+  window, sign-derived rotation, tonal composite, `no_tile_is_candy`). `cargo
+  test --workspace` → every suite **0 failed** (188, 90, 114, 78, 47 across the
+  suites), including the town's box budget `plan.boxes.len() < 600`, the new
+  `the_saloon_wears_its_own_room`, and the **ten new door tests** in
+  `crates/westworld-server/src/doors.rs`. `cargo clippy --workspace --all-targets
+  -- -D warnings` → **clean, no warnings**; same on the wasm target for
+  `westworld-client`. `cargo build --release` → finished; `tools/build-wasm.sh`
+  → `client_bg.wasm` 2,707,744 bytes. `cargo run -p asset-gen -- sounds` →
+  `door_squeak.wav` (0.24 s, peak 0.50, rms 0.138). The door GLB: 24,920 bytes,
+  136 triangles, 1.190 m tall, the rig's leading stile travelling 0.329 m.
+
+- **What was looked at, and what it showed.** Both generation rolls were
+  reviewed with `minimax__understand_image` before anything was committed: roll
+  1 (seed 7) came back too dark and muddy and carried a mirror and plants the
+  reference does not have — rejected; roll 2 (seed 11) is committed as
+  `assets/overlays/saloon-backbar.png`. The before/after pair (`docs/proofs/
+  d142-saloon-before.png` / `-after.png`, stacked as `-before-after.png`) holds
+  one camera (22.5, 64, 26.5, yaw 0.69) across the old and the new server:
+  **before** is an empty room wearing the generic counter; **after** is the full
+  kit — bar, back bar with bottles, poker table, stools, lanterns — and it reads
+  as a saloon. **The picture's honest verdict:** the kit reads, but the room is
+  dim — the purple-tinted interior ambient is present in **both** pictures, the
+  renderer's pre-existing interior light, not a regression this unit made. The
+  door proof's own shots carry the mechanism: closed (two leaves, plank seams),
+  swing-in (leaves open into the room at 0.632 rad with the walking body at the
+  doorway), settled (closed again), swing-out (leaves open toward the street at
+  −0.609 rad).
+
+- **The proof taught a lesson about hands, not doors.** The two-client proof
+  (D112 asked for two clients) gives the eye to a browser and the hand to an
+  HTTP client at the game's own sixty-batches-a-second rate. The reason is a
+  measured fact about the harness: the server's body moves one tick's worth of
+  motion per input batch it consumes, and a headless browser's frame rate feeds
+  its body only ~18 irregular batches a second — the server's side of a browser
+  walker **stalls in the doorway**, and a body stalled in the doorway holds the
+  leaf ajar on its own side (the mechanism working as specced) instead of
+  flapping it. The HTTP walker is a client in every way the server cares about —
+  it joins, it has an id, it sends real input — and at the server's own 3.4
+  blocks a second the doors flap: peaks **+0.632** in and **−0.609** out,
+  settled at zero with the body away, **8 squeaks** on the watcher's own ear
+  record (`tools/proofs/saloon.py`; a headless browser has no ears, so the
+  panner's count is the proof — D65's rule), and the `--no-town` negative
+  control publishes no doors.
+
+- **Two older proofs needed the town taken away, by their own precedent.**
+  The doors are a new entity class — **272 entity triangles** in any town — and
+  two proofs measure entity triangles as a number with *exactly one possible
+  cause*: `horse.sh`'s control (no horse → zero triangles) and `players.sh`
+  (the second tab draws exactly the player body). The same thing happened when
+  the townsman landed (D49, 228 triangles) and the control took the townsman
+  away; the doors get the same treatment — `--no-town` on the horse control and
+  on the players server — each runner's comment recording the precedent. Both
+  proofs re-run green locally (`horse.sh`, `players.sh`, rc 0).
+
+- **NOT verified.** Nothing here was played by a human — the squeak is proven
+  by the panner's count, not by ears, and the door flap is proven by the
+  server's own published angle, not by a hand on a keyboard. F6's server half
+  does not exist — there is no drink ordered at this bar, no poker played, no
+  room rented — the kit is the room those things will happen in. The leaves are
+  **not colliders** (D112's letter: detail a body pushes through), so a body
+  walks through a leaf's volume; that is specced, not missed. The interior's
+  dimness is the renderer's pre-existing ambient, named above, not fixed here.
+
+- **The ONE next task.** F6's server half, starting with the drink economy: a
+  drink ordered at this bar and consumed through the thirst meter (the existing
+  thirst system is the meter), then poker with F1's purse, then a room rented
+  for a night. The roadmap's decisions #2 (partly — what the saloon is) and #4
+  (what a drink costs) are that half's to make.
+
 ## 2026-12-10 — The town posts its ladder of standing: roadmap F5's art half
 
 → **D141**: five struck town badges are generated, committed as overlays and

@@ -65,8 +65,12 @@ run horse 4 || failed=1
 # The control isolates the horses: --no-npc as well, because the townsman
 # is a body too (228 entity triangles, D49) and the control's claim is
 # that the frame holds no *horse* — a stale assertion here failed the whole
-# proof once the townsman landed after it was written.
-run horse 0 --no-horse --no-npc --no-animals || failed=1
+# proof once the townsman landed after it was written. The same thing
+# happened again when the saloon's doors landed (D142): a door pair is
+# 272 entity triangles in any town, so the control takes the town away too
+# (--no-town). The control's claim is still that the frame holds no *horse*,
+# and the triangle proxy still has exactly one possible cause: a horse.
+run horse 0 --no-horse --no-npc --no-animals --no-town || failed=1
 
 echo
 echo "pictures:"

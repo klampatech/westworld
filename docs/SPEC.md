@@ -1418,6 +1418,129 @@ This spec is ready to be built when:
 
 Each decision is atomic: when, what, why, and what was rejected.
 
+**D142 — 2026-12-11 — The saloon wears its own room, and its doors swing on
+a body: roadmap F6's art half.** F6's art list is "the saloon interior kit —
+the bar, the bottles, the poker table, the back bar as **hero overlay**, the
+swinging doors (a server-owned hinged block, already specced as D112 and still
+unbuilt — build it here)", and all five land here. The saloon's interior is
+built into the town's plan: a bar front in plank with a bleached top that
+overhangs the customer side and a foot rail under the overhang; **eight
+back-bar bays** on the back wall over the bar top, each wearing one slice of
+the hero overlay, under a bleached crown; six bottles (four on the bar top, two
+on the crown, glass and the atlas's own lamp amber); a felt poker table — the
+atlas's field green — on four plank legs with three stools; and two lanterns on
+plank rods from the rafters wearing the same lamp amber the door lamp wears
+outside. The back bar is the hero overlay, generated, cropped and sliced into
+**eight atlas tiles** worn as eight new blocks, ids **35–42** (atlas 138 →
+**146 tiles**, still inside the 196-cell grid). And the swinging doors are
+built: a GLB leaf from the props pipeline, a server-owned mechanism ticked on
+the server's own sixty-hertz clock and published on `/entities`, composited by
+the client at the published hinge and angle, and a synthesized squeak whose
+level tracks the leaf's angular velocity. **D112's mechanism, built for the
+first time.**
+
+**The back bar is an overlay over generated planks, not a new material.** The
+mesher repeats a tile once per block, so **one bay per box** reads as one bay
+(D136's store-sign rule): the overlay is cropped, box-average downscaled to an
+8:1 band, rotated by the sign's derived mapping reused verbatim — the panel
+wears the same `+x` face with the same view basis, the viewer's right is −z —
+and composited over `weathered_planks` by tonal factor, so the base atlas stays
+byte-reproducible from `materials.rs` and the rule checks run on the composite.
+The crop is the **brightest window measured, not guessed**: the committed roll's
+brightest 128-px band is y 198..326 of 512, and the band centre is v 0.51 with
+a 0.03 inset. Two rolls were generated, style-locked to the town synthesis; the
+first (seed 7) came back too dark and muddy and carried a mirror and plants the
+reference does not have, and is rejected; the second (seed 11) is committed as
+`assets/overlays/saloon-backbar.png`. Both rolls stand in `concept-art/` as the
+runbook's evidence; the exact prompt wording is not preserved in this session's
+record, and the rolls are the record.
+
+**The saturation tame is derived, not guessed — the first formula had the
+inequality backwards.** The overlay's lantern light ran the two brightest bays
+to mean saturations of **0.807 and 0.875**, over the rulebook's 0.80 cap (rule
+3, "muted, not candy"). The first tame mixed each hot pixel toward its own grey
+by a naive factor and the test caught it at 0.770 mean: mixing toward a grey
+**darker** than the max channel *raises* saturation at a fixed mix, so the
+tame as written made the candy worse. The factor that lands S exactly on the
+cap is solved for, not assumed — `a = T·g / (max·(s−T) + T·g)`, `g` the pixel's
+own luminance — derived at the site, bounded so a black pixel is never touched,
+and measured by `no_tile_is_candy`. The eight bays now measure mean saturation
+**0.68–0.70**, the tame's cap, under the rulebook's 0.80; `check_atlas` runs on
+the composite like any other tile and the build reports **296 checks, 0
+failures**.
+
+**The interior is built, not painted (D18).** The kit is detail boxes only — no
+blocks for the furniture — so the cells stay walkable and the doorway stays
+open: the room is entered on foot, the way D112's doors assume. The materials
+satisfy the town's existing tested rules rather than adding new ones: the
+lantern rods are `plank`, because every `dark_stone` box in the town is a
+joinery frame member (D110's rule, tested) and a rod is not joinery; the stool
+bases are `plank` over a bleached post, because the weathering pass's fallen
+sign is found by "a thin bleached box on the boardwalk" and a bleached stool
+foot standing in the room would answer for it. And the saloon **no longer wears
+the generic counter** — that branch of the town plan is now the general store
+and the bank alone — and a test holds both halves: the saloon wears its own
+room (eight distinct bays, bar top, poker table, two lanterns), the store keeps
+its counter, and the doorway stays open and clear.
+
+**The doors are D112's mechanism, built to its letter.** Server-owned: an
+angle, a spring and a velocity per leaf, ticked on the server's own clock and
+published on `/entities` like every other server-owned fact (D24, D30) — the
+client draws the angle it is told and predicts nothing. **Pushed, not clicked**:
+a body within 0.85 of the pin swings the leaf the way the body is going —
+positive toward the room, negative toward the street, the sign the server owns —
+and the spring (55) and damper (7.5) carry it home, the leaf banging its stop
+at ±1.9 and losing a third of the flap to it. A body standing in the doorway
+holds the leaf ajar at 0.70 rad on its own side, the way a door hangs. The leaf
+is **not a collider**: it is detail a body pushes through, the way D112 put it —
+the world's ground is a stack of solid runs and a swinging leaf is not a voxel.
+The GLB leaf is the props pipeline's (a Z-up spec — the first Y-up draft
+rendered 0.060 m tall), 136 triangles with the leading stile travelling 0.329 m
+under the rig, and the client composites both leaves at the published hinge,
+the second turned half a circle. The squeak is synthesized in `sound.rs` —
+stick-slip, the pitch climbing through the creak, broken into slips — and
+triggered by the leaf's angular velocity above 1.1 rad/s, its gain tracking that
+speed (D112: level and pitch track angular velocity), with a 450 ms cooldown so
+a long flap creaks a time or two and not sixty times a second. `--no-town`
+publishes no doors: the negative control like everything else the server owns.
+
+**The proof taught a lesson about hands, not doors.** The two-client proof (D112
+asked for two clients) gives the eye to a browser and the hand to an HTTP client
+at the game's own sixty-batches-a-second rate — and the reason is a fact about
+the harness, learned by measuring: the server's body moves one tick's worth of
+motion per input batch it consumes, and a headless browser's frame rate feeds its
+body only ~18 irregular batches a second, so the server's side of a browser
+walker **stalls in the doorway** — and a body stalled in the doorway holds the
+leaf ajar on its own side (the mechanism working as specced) instead of flapping
+it. The HTTP walker is a client in every way the server cares about — it joins,
+it has an id, it sends real input — and at the server's own 3.4 blocks a second
+the doors flap: peaks **+0.632** in and **−0.609** out, settled at zero with the
+body away, **8 squeaks** on the watcher's own ear record (a headless browser has
+no ears; the panner's count is the proof, D65's rule). The before/after pair
+holds the camera equal across the old and new server: an empty room with the
+generic counter becomes the full kit, and the dim purple interior tint is present
+in **both** — the interior ambient the renderer has always had, not a regression
+this unit made. A door pair is also a **new entity class — 272 entity triangles
+in any town** — and two older proofs measure entity triangles as a number with
+exactly one possible cause (`horse.sh`'s control, `players.sh`'s second-tab
+draw); the same thing happened when the townsman landed (D49), and the doors get
+the same treatment — `--no-town` on those controls, each runner's comment
+recording the precedent.
+
+**What waits, and is named rather than pretended.** F6's server half is not
+built: there is no drink ordered at this bar, no poker played with F1's purse,
+no room rented for a night — the kit is the room those things will happen in,
+and the doorway is open to it. The roadmap's decisions (#2 partly — what the
+saloon is; #4 — what a drink costs) are the server half's to make.
+
+**Rejected:** roll 1 of the back bar (too dark and muddy, and it carried a mirror
+and plants the reference does not have); the saloon wearing the generic counter
+(the store keeps it; the saloon wears its own room); the doors as colliders or
+as a click (D112: pushed by a body, detail not voxel); a client-predicted door
+angle (the server owns the flap, D30); and a third generation roll to fix the
+saturation — the compositor's tame is deterministic and measured, and re-rolling
+risks the style lock the two good rolls hold.
+
 **D141 — 2026-12-10 — The town posts its ladder of standing: roadmap F5's art
 half.** F5's art list is "reputation seals/badges in the panel, the town's
 notice board showing standing", and both halves land here. Five struck town
