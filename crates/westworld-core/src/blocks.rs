@@ -10,6 +10,11 @@ use serde::{Deserialize, Serialize};
 pub type BlockId = u16;
 
 pub const AIR: BlockId = 0;
+/// The drive's trail marker (D144, roadmap F8): a frontier post wearing a
+/// painted bone blaze, laid out by the server as the drive's trail from the
+/// town's west edge into the open country. Named here because the server's
+/// trail lays it by name, the way the herd's brands are the atlas's own.
+pub const TRAIL_MARKER: BlockId = 47;
 
 /// What a block is made of, for the ear rather than the eye. Footsteps and
 /// break sounds are chosen from this.
@@ -181,6 +186,12 @@ pub fn block_table() -> Vec<BlockDef> {
         block!(44, "brand_bar", "brand_bar", true, true, Sound::Wood),
         block!(45, "brand_star", "brand_star", true, true, Sound::Wood),
         block!(46, "brand_cross", "brand_cross", true, true, Sound::Wood),
+        // The drive's trail marker (D144, roadmap F8): a frontier post wearing
+        // a painted bone blaze, laid out by the server as the drive's own
+        // trail from the town's west gate into the open country. The blocks
+        // are how the trail wears in the world — the same grammar the brands
+        // (D143) and the standing badges (D141) landed with.
+        block!(47, "trail_marker", "trail_marker", true, true, Sound::Wood),
     ]
 }
 

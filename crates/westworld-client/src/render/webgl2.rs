@@ -28,6 +28,7 @@ layout(location = 3) in float a_sun;
 layout(location = 4) in float a_ambient;
 layout(location = 5) in float a_shadow;
 layout(location = 6) in float a_turned;
+layout(location = 7) in float a_alpha;
 uniform mat4 u_view_proj;
 uniform vec3 u_eye;
 uniform vec3 u_sun_dir;
@@ -37,6 +38,7 @@ out float v_sun;
 out float v_ambient;
 out float v_shadow;
 out float v_turned;
+out float v_alpha;
 out float v_dist;
 out float v_sun_dot;
 out float v_elev;
@@ -48,6 +50,7 @@ void main() {
     v_ambient = a_ambient;
     v_shadow = a_shadow;
     v_turned = a_turned;
+    v_alpha = a_alpha;
     vec3 to_frag = a_pos - u_eye;
     float dist = length(to_frag);
     v_dist = dist;
@@ -77,6 +80,7 @@ in float v_sun;
 in float v_ambient;
 in float v_shadow;
 in float v_turned;
+in float v_alpha;
 in float v_dist;
 in float v_sun_dot;
 in float v_elev;
@@ -108,7 +112,11 @@ void main() {
     vec2 e = vec2(0.5 / 32.0);
     vec2 c = clamp(f, e, vec2(1.0) - e);
     vec2 uv = v_tile + c * u_tile_uv;
-    vec3 tex = texture(u_atlas, uv).rgb;
+    // The tile's own alpha rides along (D144): every tile in the atlas
+    // carries 1.0 except the drive's dust puff, and the puff is the only
+    // thing that reads it.
+    vec4 texa = texture(u_atlas, uv);
+    vec3 tex = texa.rgb;
     float ambient = 0.35 + 0.65 * clamp(v_ambient, 0.0, 1.0);
     // D118: how much light actually reaches this fragment, kept raw — the
     // cast shadow's colour is weighed by it, because a shadow's colour IS
@@ -158,7 +166,10 @@ void main() {
     // sun and its elevation, so the far country goes gold toward the sun and
     // into the warm horizon band away from it — never a cold, crisp edge.
     col = mix(col, sky_at(v_sun_dot, v_elev), haze);
-    out_colour = vec4(col, 1.0);
+    // D144: the tile's alpha times the vertex's. Every surface in the world
+    // carries 1.0, so the blend is the identity for all of them; the drive's
+    // dust puffs carry the puff's own soft rim and nothing else changes.
+    out_colour = vec4(col, texa.a * v_alpha);
 }
 "#;
 
@@ -240,6 +251,13 @@ pub struct WebGl2Renderer {
     dynamic: Vec<ChunkBuffers>,
     /// How many of those buffers are in use this frame.
     dynamic_count: usize,
+    /// The soft geometry (D144): the drive's dust puffs, drawn after the
+    /// world with depth writes off, so overlapping puffs blend instead of
+    /// occluding each other. Kept in its own pool for the same reason the
+    /// dynamic one is: rebuilt every frame, never reallocated.
+    soft: Vec<ChunkBuffers>,
+    /// How many of those buffers are in use this frame.
+    soft_count: usize,
     atlas: WebGlTexture,
     width: u32,
     height: u32,
@@ -266,6 +284,16 @@ impl WebGl2Renderer {
 
         gl.enable(WebGl2RenderingContext::DEPTH_TEST);
         gl.depth_func(WebGl2RenderingContext::LESS);
+        // D144: alpha blending, on for the whole frame. Every surface in the
+        // world carries alpha 1.0, for which SRC_ALPHA/ONE_MINUS_SRC_ALPHA
+        // is the identity — the blend changes nothing about the world's own
+        // read — and the drive's dust puffs are the only thing that carries
+        // anything else.
+        gl.enable(WebGl2RenderingContext::BLEND);
+        gl.blend_func(
+            WebGl2RenderingContext::SRC_ALPHA,
+            WebGl2RenderingContext::ONE_MINUS_SRC_ALPHA,
+        );
         gl.enable(WebGl2RenderingContext::CULL_FACE);
         gl.cull_face(WebGl2RenderingContext::BACK);
         gl.front_face(WebGl2RenderingContext::CCW);
@@ -301,6 +329,8 @@ impl WebGl2Renderer {
             chunks: HashMap::new(),
             dynamic: Vec::new(),
             dynamic_count: 0,
+            soft: Vec::new(),
+            soft_count: 0,
             atlas,
             width: canvas.width(),
             height: canvas.height(),
@@ -355,7 +385,7 @@ fn link_program(
 
 /// The vertex attributes of the one vertex format, shared by chunk geometry
 /// and entity geometry: `(location, size, offset)`.
-const ATTRIBUTES: [(u32, i32, i32); 7] = [
+const ATTRIBUTES: [(u32, i32, i32); 8] = [
     (0, 3, 0),
     (1, 2, 12),
     (2, 2, 20),
@@ -363,6 +393,9 @@ const ATTRIBUTES: [(u32, i32, i32); 7] = [
     (4, 1, 32),
     (5, 1, 36),
     (6, 1, 40),
+    // D144: the fragment's own alpha, the twelfth float. Every surface in
+    // the world carries 1.0; the drive's dust puffs carry the rest.
+    (7, 1, 44),
 ];
 
 fn point_attributes(gl: &WebGl2RenderingContext) {
@@ -571,6 +604,26 @@ impl Renderer for WebGl2Renderer {
         self.dynamic_count = meshes.len().min(self.dynamic.len());
     }
 
+    fn set_soft(&mut self, meshes: &[Mesh]) {
+        // The dust puffs (D144): the same pool grammar as the dynamic
+        // geometry, kept beside it. One mesh per frame carries every puff —
+        // a hundred puffs are a hundred cubes in one buffer, not a hundred
+        // draw calls.
+        while self.soft.len() < meshes.len() {
+            match empty_buffers(&self.gl) {
+                Some(buffers) => self.soft.push(buffers),
+                None => break,
+            }
+        }
+        for (i, mesh) in meshes.iter().enumerate() {
+            let Some(buffers) = self.soft.get_mut(i) else {
+                break;
+            };
+            fill_buffers(&self.gl, buffers, mesh);
+        }
+        self.soft_count = meshes.len().min(self.soft.len());
+    }
+
     fn draw(&mut self, frame: &Frame, palette: &Palette) {
         let gl = &self.gl;
         gl.viewport(0, 0, self.width as i32, self.height as i32);
@@ -725,6 +778,22 @@ impl Renderer for WebGl2Renderer {
                 0,
             );
         }
+        // The soft pass (D144): the drive's dust puffs, after the world and
+        // the entities, with depth writes off. The depth TEST stays on, so a
+        // puff behind a mesa stays behind it; the writes go off, so two
+        // overlapping puffs blend instead of the nearer one punching a hole
+        // in the farther one.
+        gl.depth_mask(false);
+        for buffers in self.soft.iter().take(self.soft_count) {
+            gl.bind_vertex_array(Some(&buffers.vao));
+            gl.draw_elements_with_i32(
+                WebGl2RenderingContext::TRIANGLES,
+                buffers.indices as i32,
+                WebGl2RenderingContext::UNSIGNED_INT,
+                0,
+            );
+        }
+        gl.depth_mask(true);
         gl.bind_vertex_array(None);
     }
 

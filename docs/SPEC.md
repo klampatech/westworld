@@ -1418,6 +1418,96 @@ This spec is ready to be built when:
 
 Each decision is atomic: when, what, why, and what was rejected.
 
+**D144 — 2026-12-11 — The drive gets its dust, its dog and its trail: roadmap
+F8's art half.** F8's art list is "the drive's dust, the cattle dog's model,
+the trail markers", and all three land here. The **cattle dog** is built
+through the general 3D pipeline (`tools/props/specs/cattle-dog.json`,
+**2036 tris, 35 parts, 0.682 m** at the withers, `foreleg_paw.L` travelling
+0.154 m in the rig test): a blue-heeler grammar — short thick neck set low,
+short muzzle, low head, short front legs under a deeper barrel, tail carried
+high — because the first roll read as a horse or a mule under
+`minimax__understand_image` and the revision that made it read as "a sturdy
+herding dog" is the one committed. Its bones are named `foreleg_`/`hleg_`,
+unique to this rig, so the client's swing table carries the dog's own trot —
+a diagonal pair at a wider amplitude than the ox's, because a herding dog
+works at a trot and an ox works at a walk — and neither the horse nor the ox
+swings them. **Dogs are server-owned bodies** (D30's rule a seventh time): two
+of them, spawned on their own seeded offsets around the herd's centre on the
+herd's own RNG stream read *after* the herd's placements (D143's lesson — the
+herd's positions are established world state and the dogs do not move them),
+steered at the herd's centre outside a five-block work radius and loitering
+with the herd's own walk/pause grammar inside it, published on `/dogs` and
+inside `/entities`. The client draws them from the GLB when the server sends
+one and has **no box channel**: the dog was born through the general pipeline
+(D122) and it does not predate it.
+
+**The trail markers are the country's own, laid at startup.** Block **47**,
+material `trail_marker`: frontier boards wearing a painted drive blaze — the
+town's own `weathered_planks` as the base, a pale bone diagonal stroke kept
+*inside* the tile so one block wears one stroke and two neighbours' strokes
+never meet at a seam, chips eaten by the atlas's own noise, rust bled under
+the stroke's edge as an old coat under a fresh one. The server lays the trail
+(`crates/westworld-server/src/drive.rs`): a line from the town's west gate
+through the world's own spawn and on past it by 1.2 legs, a marker every five
+blocks, rough ground skipped (a step over two blocks is a wash, not a trail),
+and **the corral stays clear** — no marker within five blocks of the spawn,
+because the spawn is where the player lands and where the herd stands, and the
+hunt proof walks from there through that ground (verified: the hunt proof
+passes with the trail in the country; **17 markers** on the world's seed). The
+markers go through `apply_edit` (D32) — world state like every other block
+change, deterministic, and idempotent across restarts because `apply_edit`
+dedupes by position.
+
+**The drive's dust is the atlas's first alpha-shaped tile, and the vertex
+format grows a twelfth float for it.** `dust_puff` is the road's own
+`road_dust` colour modulated by the tile's noise, opaque at the heart and gone
+at the rim — the alpha shape is the tile's whole purpose, and it is what lets
+the client's dust be a puff and not a card. Every surface in the world now
+carries `alpha = 1.0` (written by the mesher, the model channel and the GLB
+channel alike); both renderers read the twelfth float — WebGL2 with blending
+on for the whole frame (SRC_ALPHA/ONE_MINUS_SRC_ALPHA is the identity for
+alpha 1.0, so the world's own read does not change) and a **soft pass** after
+the entities with depth writes off, so overlapping puffs blend instead of the
+nearer one punching a hole in the farther one; the software rasteriser blends
+per fragment the same way. The client's dust system (`dust.rs`) spawns puffs
+at the positions and velocities the server **publishes** — the client decides
+nothing about where a body is (D30) — and owns only the presentation: the
+rate, the drift, the fade, and the hour's own light weighing on the dust
+(D61). The puffs are one soft mesh per frame, rebuilt, never reallocated.
+
+**The atlas grows 150 → 152 tiles and the rule checks 316 → 326, 0
+failures.** The trail marker's structure floor took four rolls: a flat band of
+bone is a printed stripe — rule 2's own failure, and the structure floor
+measures exactly that — and the fix is that the paint goes *on* the boards,
+not over them: the board's own grain and its gaps show through the stroke,
+shaded by the board's own luminance. `cargo test --workspace` → **629 passed,
+0 failed**; `cargo clippy --workspace --all-targets -- -D warnings` → clean on
+the host **and** on `wasm32-unknown-unknown` (the app module is invisible to
+host lint); `cargo build --release` and `tools/build-wasm.sh` → finished.
+
+**The proof is before and after, at the same cameras**
+(`tools/proofs/d144-cattle-drive.{sh,py}`, daylight showcase, spawn on the
+trail's own line): the before run — origin/main's client against origin/main's
+assets — shows **empty ground where the marker stands** (the old block table
+renders block 47 as air: the negative control, not a missing feature) and **no
+dog at all**; the after run shows the blazed post at one metre, the dog
+working the herd at 2.6 m with dust at its feet, and the drive at work with
+the herd behind it (`entity_triangles` **33420**, the dog GLB in the count).
+
+**Rejected:** a box-channel dog with a GLB fallback (the dog is born through
+the general pipeline — one model, one channel, the rule D126 set for the
+rider); client-side steering of the dogs (the server owns the body, and a dog
+the client steers is a dog the second tab does not see); trail markers placed
+by players or by a tool (the trail is the country's own, laid at startup from
+the town's and the spawn's own facts); dust spawned at decided positions (the
+puffs are spawned at published positions, and the client owns the presentation
+and nothing else); a tileable blaze that wraps across block edges (one stroke
+per block, kept inside the tile); markers planted in the spawn corral (a post
+in the corral is a post the player walks into on the first errand — and the
+hunt proof walks that ground); and drawing the dust through the dynamic pass
+with depth writes on (two overlapping puffs would occlude each other instead
+of blending — the soft pass exists for exactly that).
+
 **D143 — 2026-12-11 — The herd gets branded and the ranch hand carries the
 iron: roadmap F7's art half.** F7's art list is "the branding iron, the brand
 mark, the cattleman's hat", and all three land here. The brand mark is four

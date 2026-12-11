@@ -13,6 +13,7 @@ use westworld_core::atlas::{AtlasManifest, MaterialTiles, Tile};
 
 use crate::backbar;
 use crate::brands;
+use crate::drive;
 use crate::icons;
 use crate::materials::{paint, MATERIALS, TILE, VARIANTS};
 use crate::sign;
@@ -184,6 +185,31 @@ impl Atlas {
             slot += 1;
         }
 
+        // The drive's tiles (D144, roadmap F8): the trail marker — frontier
+        // boards wearing a painted bone blaze — and the dust puff, the one
+        // tile in the atlas that carries an alpha shape, so the client's
+        // drive dust is a puff and not a card. Both are painted by
+        // `drive.rs`, measured by its own tests, and packed like every
+        // other tile.
+        for (name, tile_px) in drive::tiles() {
+            let (cx, cy) = (slot % GRID, slot / GRID);
+            let inner_x = cx * CELL + GUTTER;
+            let inner_y = cy * CELL + GUTTER;
+            blit_with_gutter(&mut pixels, inner_x, inner_y, &tile_px);
+            materials.push(MaterialTiles {
+                name: name.to_string(),
+                allows_green: false,
+                tiles: vec![Tile {
+                    index: slot as u32,
+                    x: inner_x as u32,
+                    y: inner_y as u32,
+                    w: TILE as u32,
+                    h: TILE as u32,
+                }],
+            });
+            slot += 1;
+        }
+
         let manifest = AtlasManifest {
             width: ATLAS as u32,
             height: ATLAS as u32,
@@ -269,8 +295,9 @@ mod tests {
                 + standing::COUNT
                 + backbar::SLICES
                 + brands::COUNT
+                + drive::COUNT
         );
-        assert_eq!(atlas.tile_count(), 150);
+        assert_eq!(atlas.tile_count(), 152);
     }
 
     #[test]
