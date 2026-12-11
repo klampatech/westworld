@@ -69,8 +69,8 @@ where the build actually is.
   across the old and the new client at the same daylight showcase and spawn:
   **before** is a box-hatted townsman with no iron and an unbranded herd —
   **28,776 entity triangles**; **after** is the cattleman's hat, the iron
-  hanging from the left hand, and animal #3 wearing **brand 3, the cross** —
-  **29,348 triangles**. The flank shot reads a **cross/plus on a lighter,
+  hanging from the left hand, and animal #7 wearing **brand 1, the bar** —
+  **29,348 triangles**. The flank shot reads a **horizontal bar on a lighter,
   coat-coloured patch**, matching the brand the server published: the
   composite's whole point, seen in game. **The triangle delta is the numerical
   proof:** +572 = hat 268 + iron 168 − box hat 56 + 8 × 24 decal tris — one

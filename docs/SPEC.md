@@ -1505,9 +1505,9 @@ proof.** `tools/proofs/d143-ranching-kit.sh` runs the before (origin/main's
 client and assets) and the after (this tree) at the same daylight showcase and
 spawn: **before** is a box-hatted townsman with no iron and an unbranded herd —
 **28,776 entity triangles**; **after** is the cattleman's hat, the iron hanging
-from the left hand, and animal #3 wearing **brand 3, the cross** — **29,348
-triangles**, and the flank shot reads a cross/plus on a lighter, coat-coloured
-patch, matching the brand the server published. The delta is arithmetic: **+572
+from the left hand, and animal #7 wearing **brand 1, the bar** — **29,348
+triangles**, and the flank shot reads a horizontal bar on a lighter,
+coat-coloured patch, matching the brand the server published. The delta is arithmetic: **+572
 = hat 268 + iron 168 − box hat 56 + 8 × 24 decal triangles** — one townsman
 and eight branded oxen, exactly what was fetched. The proof also borrowed a
 lesson from D140's mistake: D140's hip shot aimed from the player's *feet*, so
