@@ -60,6 +60,14 @@
     background: rgba(27,20,16,.72); border: 1px solid rgba(232,220,200,.22);
     border-radius: 3px; pointer-events: none; }
   #note.hidden { display: none; }
+  /* The prompt (roadmap F29): what `E` will do, named while the thing is
+     in reach — the HUD's own voice. It never takes the mouse: a
+     pointer-lock proof clicks the canvas centre, and an overlay above it
+     eats the click (the title screen's lesson, D121). */
+  #use-prompt { position: fixed; left: 50%; bottom: 24%; transform: translateX(-50%);
+    padding: 6px 14px; background: rgba(27,20,16,.72); border: 1px solid rgba(232,220,200,.22);
+    border-radius: 3px; pointer-events: none; }
+  #use-prompt.hidden { display: none; }
   /* The craft bar: the recipes the body's pack can run (D60). Display only —
      the server owns the pack and the graph, and a click is a request. */
   #craftbar { position: fixed; right: 16px; bottom: 16px; display: flex;
@@ -444,10 +452,11 @@
 <canvas id="view"></canvas>
 <div id="crosshair"></div>
 <div id="hud">westworld</div>
-<div id="click">click to look around · WASD walk · shift sprint · space jump · E ride · I pack · B bench</div>
+<div id="click">click to look around · WASD walk · shift sprint · space jump · E use · I pack · B bench</div>
 <div id="hotbar"></div>
 <div id="craftbar"></div>
 <div id="note" class="hidden"></div>
+<div id="use-prompt" class="hidden"></div>
 <div id="status">loading the country…</div>
 <script type="module">
 import init, { start, hud, set_look, teleport, set_sensitivity, hotbar, select_slot, set_edits, set_reconcile, set_ease, edit_at_crosshair, block_at, eye, mount_nearest, dismount, horses, animals, dogs, npcs, players, doors, ui_click, play_sound, set_volume, crafts, craft, craft_grid, item_view, ui_spec, set_panel, open_text, pack_view, eat_item, open_board, board_view, accept_posting, open_shop, shop_view, buy_item, sell_item } from "/client.js";
@@ -459,6 +468,7 @@ const clickEl = document.getElementById("click");
 const hotbarEl = document.getElementById("hotbar");
 const craftbarEl = document.getElementById("craftbar");
 const noteEl = document.getElementById("note");
+const usePromptEl = document.getElementById("use-prompt");
 
 // Diagnostics live in the address: `?edit=0` turns the edits off so a proof
 // capture cannot change the world it measures (D38); `?reconcile=0` turns the
@@ -561,13 +571,19 @@ function paint(state) {
     `net   ${state.reconcile ? "reconciling" : "OFF"}  ${state.pending_inputs} in flight  ` +
     `acked ${state.acked ?? "-"}  err ${fmt(state.error, 3)}  fixes ${state.corrections}`;
   clickEl.classList.toggle("hidden", state.locked);
-  // The board's own hint: a country with a town has a board to read, and
-  // `N` is its key. The server still decides whether the player is at it
-  // (D32) — the hint only says where to walk.
+  // F29: one key for everything you can use. The server publishes the
+  // usable things and their radii; the client shows the prompt only when
+  // a panel is not already up, and the panel opens on the same E.
   clickEl.textContent =
     "click to look around \u00b7 WASD walk \u00b7 shift sprint \u00b7 space jump \u00b7 " +
-    "E ride \u00b7 I pack \u00b7 B bench" + (state.board ? " \u00b7 N board" : "") +
-    (state.shop ? " \u00b7 G store" : "");
+    "E use \u00b7 I pack \u00b7 B bench";
+  const use = state.use_prompt;
+  if (use && state.panel === "none") {
+    usePromptEl.textContent = use.text;
+    usePromptEl.classList.remove("hidden");
+  } else {
+    usePromptEl.classList.add("hidden");
+  }
 }
 
 // The pause menu: ESC is the gateway to every setting the client exposes.
@@ -1593,7 +1609,10 @@ window.addEventListener("keydown", (e) => {
 // The pack, the bench and the debug screen have their own keys. `I` is the
 // pack's contract (WESTERN-LAYER.md § 2.1) and `B` the bench's (Phase 1b,
 // unit 2): the key toggles the panel, and the panel takes the mouse without
-// pausing the world.
+// pausing the world. The board and the store are not here any more
+// (roadmap F29): they open by walking up and pressing `E`, the way a person
+// opens a place — the prompt on the HUD names what `E` will do, and the
+// server still decides whether the panel opens (D30/D32).
 window.addEventListener("keydown", (e) => {
   if (titleVisible) return;
   if (e.key === "i" || e.key === "I") {
@@ -1609,26 +1628,6 @@ window.addEventListener("keydown", (e) => {
       closePanel();
     } else {
       openPanel("bench");
-    }
-  } else if (e.key === "n" || e.key === "N") {
-    e.preventDefault();
-    if (panelName === "board") {
-      closePanel();
-    } else {
-      // The board opens by asking the server (Phase 1c): the panel shows
-      // up only on the yes, and a refusal — "the board is 34 blocks away"
-      // — is the note's, not a silent failure.
-      open_board();
-    }
-  } else if (e.key === "g" || e.key === "G") {
-    e.preventDefault();
-    if (panelName === "shop") {
-      closePanel();
-    } else {
-      // The store opens by asking the server (Phase 2, F1): the panel shows
-      // up only on the yes, and a refusal — "the store is 34 blocks away" —
-      // is the note's, not a silent failure.
-      open_shop();
     }
   } else if (e.key === "F3") {
     e.preventDefault();

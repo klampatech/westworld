@@ -82,6 +82,44 @@ pub struct HorseEntity {
     pub age: f32,
 }
 
+/// One usable thing, as the server published it (`GET /entities`'
+/// `usable`, roadmap F29): a place a panel is bound to, its stand, and
+/// the reach that place's own endpoint measures. The board's face and the
+/// store's counter are the town's two; the list is the server's to build
+/// and the client's to prompt from — whether the panel opens is the
+/// server's decision (D30/D32).
+#[derive(Clone, Debug, PartialEq)]
+pub struct UsableEntity {
+    /// What it is: `board` or `shop` — the kinds the server publishes.
+    pub kind: String,
+    /// Where it stands: the x and the z of its face.
+    pub position: [f32; 2],
+    /// How far it reaches — the same number the place's own endpoint
+    /// measures with (`board.rs`'s `BOARD_REACH`, `shop.rs`'s
+    /// `SHOP_REACH`) — so a prompt never promises what a validation
+    /// would refuse.
+    pub radius: f32,
+    /// The place's own name, when it has one (the store's); the board
+    /// wears no name.
+    pub name: Option<String>,
+}
+
+/// What `E` does, as the server's publications say it should (roadmap
+/// F29): the client's guess at the action, built only from what the
+/// server published. The server still decides — a request the guess
+/// sends is answered on its own merits (D30/D32).
+#[derive(Clone, Debug, PartialEq)]
+pub enum UseAction {
+    /// Read the town board.
+    Board,
+    /// Trade at the store, by its name when the server gave one.
+    Shop(Option<String>),
+    /// Ride the nearest horse no one rides.
+    Ride,
+    /// Get off the horse this client rides.
+    Dismount,
+}
+
 /// One NPC, as the server published it (`GET /entities`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct NpcEntity {
@@ -384,6 +422,13 @@ pub struct Game {
     pub gltf_station: Option<GltfModel>,
     /// Every horse the server owns, as last published.
     pub entities: Vec<HorseEntity>,
+    /// Every usable thing the server published, as last published
+    /// (roadmap F29): the places `E` opens.
+    pub usable: Vec<UsableEntity>,
+    /// How far a horse reaches for a rider, as the server published it
+    /// (roadmap F29). Zero until the server says so: no prompt, no
+    /// guess.
+    pub mount_reach: f32,
     /// Every NPC the server owns, as last published.
     pub npcs: Vec<NpcEntity>,
     /// Every animal of the herd the server owns, as last published.
@@ -447,6 +492,8 @@ impl Game {
             player_model: None,
             animal_model: None,
             entities: Vec::new(),
+            usable: Vec::new(),
+            mount_reach: 0.0,
             npcs: Vec::new(),
             animals: Vec::new(),
             dogs: Vec::new(),
@@ -856,6 +903,19 @@ impl Game {
         );
     }
 
+    /// The usable things the server published (roadmap F29). The stands
+    /// are static — the board's face and the store's counter do not move
+    /// — so there is nothing to carry between publications.
+    pub fn set_usable(&mut self, usable: Vec<UsableEntity>) {
+        self.usable = usable;
+    }
+
+    /// How far a horse reaches for a rider, as the server published it
+    /// (roadmap F29).
+    pub fn set_mount_reach(&mut self, reach: f32) {
+        self.mount_reach = reach;
+    }
+
     /// The drive's dogs the server published (D144, roadmap F8). A dog's gait
     /// is distance over its own stride, exactly as the herd's is.
     pub fn set_dogs(&mut self, dogs: Vec<DogEntity>) {
@@ -938,6 +998,96 @@ impl Game {
                 (h.id, (dx * dx + dy * dy + dz * dz).sqrt())
             })
             .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal))
+    }
+
+    /// The nearest horse no one rides, and how far away it is. A horse
+    /// with a rider is not a question worth asking: the server refuses
+    /// it (D30), so the prompt and the request both pass it by.
+    pub fn nearest_free_horse(&self) -> Option<(u32, f32)> {
+        let p = self.sim.state().position;
+        self.entities
+            .iter()
+            .filter(|h| h.rider.is_none())
+            .map(|h| {
+                let dx = h.position[0] - p[0];
+                let dy = h.position[1] - p[1];
+                let dz = h.position[2] - p[2];
+                (h.id, (dx * dx + dy * dy + dz * dz).sqrt())
+            })
+            .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal))
+    }
+
+    /// The nearest usable thing the server published that stands within
+    /// its own reach of this body, and how far — **horizontally**, the
+    /// same measure the place's own endpoint uses (`board.rs` and
+    /// `shop.rs` measure dx and dz only). The client computes this for
+    /// the *prompt*: whether the panel opens is the server's decision
+    /// (D30/D32).
+    pub fn nearest_usable(&self) -> Option<(usize, f32)> {
+        let p = self.sim.state().position;
+        self.usable
+            .iter()
+            .enumerate()
+            .filter_map(|(i, u)| {
+                let dx = u.position[0] - p[0];
+                let dz = u.position[1] - p[2];
+                let d = (dx * dx + dz * dz).sqrt();
+                (d <= u.radius).then_some((i, d))
+            })
+            .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal))
+    }
+
+    /// What `E` would do, from the server's own publications (roadmap
+    /// F29): the nearest thing in reach wins — a place within its
+    /// published reach, or a free horse within the published mount
+    /// reach — and a mounted body always answers for its own horse
+    /// first. The client guesses; the server decides (D30/D32).
+    pub fn use_action(&self) -> Option<UseAction> {
+        if self.mounted.is_some() {
+            return Some(UseAction::Dismount);
+        }
+        let p = self.sim.state().position;
+        let mut best: Option<(f32, UseAction)> = None;
+        for u in &self.usable {
+            let dx = u.position[0] - p[0];
+            let dz = u.position[1] - p[2];
+            let d = (dx * dx + dz * dz).sqrt();
+            if d > u.radius {
+                continue;
+            }
+            let action = match u.kind.as_str() {
+                "board" => UseAction::Board,
+                "shop" => UseAction::Shop(u.name.clone()),
+                _ => continue,
+            };
+            if best.as_ref().is_none_or(|(bd, _)| d < *bd) {
+                best = Some((d, action));
+            }
+        }
+        if self.mount_reach > 0.0 {
+            if let Some((_, d)) = self.nearest_free_horse() {
+                if d <= self.mount_reach && best.as_ref().is_none_or(|(bd, _)| d < *bd) {
+                    best = Some((d, UseAction::Ride));
+                }
+            }
+        }
+        best.map(|(_, action)| action)
+    }
+
+    /// The prompt's words and kind, for the HUD to name what `E` will do
+    /// (roadmap F29). The words are the client's — the house's voice,
+    /// like the panel titles — and the facts behind them are the
+    /// server's.
+    pub fn use_prompt(&self) -> Option<(String, &'static str)> {
+        match self.use_action()? {
+            UseAction::Board => Some(("E — read the board".to_string(), "board")),
+            UseAction::Shop(name) => match name {
+                Some(name) => Some((format!("E — shop at the {name}"), "shop")),
+                None => Some(("E — shop".to_string(), "shop")),
+            },
+            UseAction::Ride => Some(("E — ride".to_string(), "horse")),
+            UseAction::Dismount => Some(("E — dismount".to_string(), "dismount")),
+        }
     }
 
     /// This frame's entity geometry: a horse for every horse the server
@@ -2397,6 +2547,18 @@ mod tests {
         }
     }
 
+    /// One usable thing, as the server publishes it (roadmap F29): the
+    /// town's board face and store counter, with the reaches the server's
+    /// own validations measure with.
+    fn usable(kind: &str, x: f32, z: f32, radius: f32, name: Option<&str>) -> UsableEntity {
+        UsableEntity {
+            kind: kind.to_string(),
+            position: [x, z],
+            radius,
+            name: name.map(|n| n.to_string()),
+        }
+    }
+
     /// One leaf of a swinging door, as the server publishes it: at rest at
     /// the given angle, the hinge the town builder put it on.
     fn door(id: u32, leaf: u32, hinge: [f32; 3], angle: f32) -> DoorEntity {
@@ -3025,5 +3187,123 @@ mod tests {
         game.set_doors(vec![door(0, 0, hinge, 1.2)]);
         game.advance_bodies(1.0 / 60.0);
         assert_eq!(game.doors[0].drawn_angle, 1.2);
+    }
+
+    // ---- roadmap F29: walk up and use it. The prompt is the client's
+    // guess, built only from the server's publications; these tests are
+    // the guess's own arithmetic.
+
+    #[test]
+    fn a_place_within_its_reach_prompts_for_it() {
+        let mut game = Game::new(manifest());
+        game.teleport([31.5, 64.0, 21.5]);
+        game.set_usable(vec![usable("board", 29.5, 21.0, 5.0, None)]);
+        assert_eq!(game.use_action(), Some(UseAction::Board));
+        assert_eq!(
+            game.use_prompt(),
+            Some(("E — read the board".to_string(), "board"))
+        );
+    }
+
+    #[test]
+    fn a_place_outside_its_reach_is_silent() {
+        let mut game = Game::new(manifest());
+        game.teleport([-3.5, 64.0, -57.5]);
+        game.set_usable(vec![usable("board", 29.5, 21.0, 5.0, None)]);
+        assert_eq!(game.use_action(), None);
+        assert_eq!(game.use_prompt(), None);
+    }
+
+    #[test]
+    fn the_reach_is_horizontal() {
+        // The server's reach measures dx and dz only; a body directly
+        // above or below the stand still counts, exactly as `GET /board`
+        // and `GET /shop` count it.
+        let mut game = Game::new(manifest());
+        game.teleport([29.5, 40.0, 21.0]);
+        game.set_usable(vec![usable("board", 29.5, 21.0, 5.0, None)]);
+        assert_eq!(game.use_action(), Some(UseAction::Board));
+    }
+
+    #[test]
+    fn a_store_prompts_with_its_own_name() {
+        let mut game = Game::new(manifest());
+        game.teleport([27.5, 64.0, 38.5]);
+        game.set_usable(vec![usable("shop", 25.0, 38.5, 5.0, Some("General Store"))]);
+        assert_eq!(
+            game.use_action(),
+            Some(UseAction::Shop(Some("General Store".to_string())))
+        );
+        assert_eq!(
+            game.use_prompt(),
+            Some(("E — shop at the General Store".to_string(), "shop"))
+        );
+    }
+
+    #[test]
+    fn a_mounted_body_answers_for_its_horse_first() {
+        let mut game = Game::new(manifest());
+        game.teleport([31.5, 64.0, 21.5]);
+        game.set_usable(vec![usable("board", 29.5, 21.0, 5.0, None)]);
+        game.set_mounted(Some(0));
+        assert_eq!(game.use_action(), Some(UseAction::Dismount));
+        assert_eq!(
+            game.use_prompt(),
+            Some(("E — dismount".to_string(), "dismount"))
+        );
+    }
+
+    #[test]
+    fn a_free_horse_within_the_mount_reach_prompts_for_the_ride() {
+        let mut game = Game::new(manifest());
+        game.teleport([33.5, 64.0, 22.5]);
+        game.set_entities(vec![horse(0, [34.5, 64.0, 22.5], None)]);
+        game.set_mount_reach(3.5);
+        assert_eq!(game.use_action(), Some(UseAction::Ride));
+        assert_eq!(game.use_prompt(), Some(("E — ride".to_string(), "horse")));
+    }
+
+    #[test]
+    fn a_horse_with_a_rider_is_passed_by() {
+        let mut game = Game::new(manifest());
+        game.teleport([33.5, 64.0, 22.5]);
+        game.set_entities(vec![horse(0, [34.5, 64.0, 22.5], Some("someone"))]);
+        game.set_mount_reach(3.5);
+        assert_eq!(game.use_action(), None);
+    }
+
+    #[test]
+    fn a_mount_reach_the_server_has_not_published_prompts_nothing() {
+        let mut game = Game::new(manifest());
+        game.teleport([33.5, 64.0, 22.5]);
+        game.set_entities(vec![horse(0, [34.5, 64.0, 22.5], None)]);
+        assert_eq!(game.use_action(), None);
+    }
+
+    #[test]
+    fn the_nearest_thing_in_reach_wins() {
+        // The board and a free horse both stand in reach; the horse is
+        // the nearer, and the prompt names the horse. This is the case
+        // the saloon's rail makes real: its horse stands inside the
+        // board's own reach, and the body at the rail is nearer the
+        // horse than the board.
+        let mut game = Game::new(manifest());
+        game.teleport([31.5, 64.0, 21.5]);
+        game.set_usable(vec![usable("board", 29.5, 21.0, 5.0, None)]);
+        game.set_entities(vec![horse(0, [32.0, 64.0, 21.5], None)]);
+        game.set_mount_reach(3.5);
+        assert_eq!(game.use_action(), Some(UseAction::Ride));
+    }
+
+    #[test]
+    fn a_place_beats_a_horse_further_off() {
+        // The reverse of the case above: the board is the nearer, and
+        // the prompt names the board.
+        let mut game = Game::new(manifest());
+        game.teleport([30.5, 64.0, 21.2]);
+        game.set_usable(vec![usable("board", 29.5, 21.0, 5.0, None)]);
+        game.set_entities(vec![horse(0, [33.5, 64.0, 22.5], None)]);
+        game.set_mount_reach(3.5);
+        assert_eq!(game.use_action(), Some(UseAction::Board));
     }
 }

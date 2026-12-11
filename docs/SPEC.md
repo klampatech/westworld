@@ -1418,6 +1418,59 @@ This spec is ready to be built when:
 
 Each decision is atomic: when, what, why, and what was rejected.
 
+**D151 — 2026-12-11 — The hand: one `E` key, and the server publishes what
+it reaches.** Roadmap F29. Kyle: *"For any of the menus that have a location
+(like the store, or the board) we should just be able to walk up to that
+location and hit the use button … to open the menu … That way we don't have
+a ton of random hotkeys for various menus."* The town's verbs were scattered
+across keys — the board on `N`, the store on `G`, the horse on `E` — and a
+person cannot tell which key belongs to which thing. A hotkey is not
+discoverable; walking up to the board is.
+
+**The fix is one rule with two halves.** The server publishes, in
+`GET /entities`, a `usable` array — every place a panel is bound to, with
+its `kind`, its face's coordinates, and **the reach its own endpoint
+measures** (`BOARD_REACH` = 5.0 for the board, `SHOP_REACH` = 5.0 for the
+store, plus the store's `name`) — and `mount_reach`, the constant the mount
+handler measures (3.5). The list is built from the same constants the
+validations use (`usable_places()` reads `board.rs` and `shop.rs` directly),
+so a prompt the client draws can never promise a panel this server would
+refuse. `--no-town` publishes none of them (`usable: null`) — the negative
+control the board and the store already carry.
+
+The client keeps the published list (`Game::usable`, `Game::mount_reach`)
+and computes one guess, `use_action()`: a mounted body answers for its own
+horse first (dismount); otherwise the **nearest thing in reach** — a place
+within its published reach, or a free horse within the mount reach — wins
+(strict `<`, so a tie goes to the place); an unknown kind is skipped, and a
+`mount_reach` the server has not published (0) stays silent. The prompt's
+words are the client's — the house voice, the em-dash — but they are
+computed only from what the server published, and **whether a panel opens
+is the server's decision** (D30/D32): `E` dispatches the guess to the board
+read, the store read, the mount request or the dismount request, each
+answered on its own merits. The HUD shows a `#use-prompt` bar whenever the
+guess is non-null and no panel is up — `pointer-events: none`, because an
+overlay above the canvas eats the pointer-lock click (D121's lesson) — and
+the static help line reads "E use". The `N` and `G` keydown branches are
+**gone**; the `open_board`/`open_shop` exports stay for the proofs.
+`mount_request` now asks for the nearest **free** horse, the same one the
+prompt names.
+
+**Two deviations, both shipped and both asked.** The **bench stays on `B`**:
+no physical bench stands in the world (a place-binding needs a prop model,
+which is the art track's column), the bench is the player's own grid rather
+than a town place, and removing `B` with no replacement breaks crafting —
+the question goes to Kyle, with this entry as the record. The **saloon has
+nothing to open yet**: the server's saloon is the swinging doors (D112's
+mechanism, F6), and its panel is the Tier B F6 feature; the machinery
+covers it the day one exists — one `usable` entry and one `UseAction` arm.
+
+**Rejected**: a client-side copy of the reach constants — the prompt must
+never promise what a validation would refuse, and one publication built from
+the validation constants is the single source; a second usable registry the
+server and the client each maintain; binding the bench to `E` — there is no
+prop to walk up to, and the bench is not a town place.
+
 **D149 — 2026-12-11 — The town moves like a town: the slideshow dies
 client-side.** Roadmap F28. Kyle: *"Watching the saloon doors swing, the
 townsfolk walk, the cattle graze, it all looks like a slideshow."* The cause
