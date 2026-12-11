@@ -1788,17 +1788,62 @@ pub fn accept_posting(id: u32) {
 /// The board's data: the last answer the server gave for `GET /board`. The
 /// client keeps no board of its own (D30): between reads the last answer
 /// holds, and the page draws what the server said — every field the server
-/// owns, and no field the client decides.
+/// owns, and no field the client decides. The one thing the page is handed
+/// that the server did not say is each posting's **seal tile** (D137,
+/// roadmap F2): a posting's kind names a material in the atlas the server
+/// shipped (`seal_<kind>`), and the tile is resolved through that manifest
+/// exactly like a block item's icon through the block table (D18). The
+/// client decides no word of the posting; it only knows which stamp the
+/// town's board wears for a kind.
 #[wasm_bindgen]
 pub fn board_view() -> String {
     let Some(app) = APP.with(|slot| slot.borrow().clone()) else {
         return serde_json::json!({ "postings": [] }).to_string();
     };
     let app = app.borrow();
-    match app.board_answer.as_ref() {
-        Some(answer) => answer.to_string(),
-        None => serde_json::json!({ "postings": [] }).to_string(),
+    let mut view: serde_json::Value = app
+        .board_answer
+        .clone()
+        .unwrap_or_else(|| serde_json::json!({ "postings": [] }));
+    if let Some(postings) = view.get_mut("postings").and_then(|p| p.as_array_mut()) {
+        for posting in postings.iter_mut() {
+            let kind = posting
+                .get("kind")
+                .and_then(|k| k.as_str())
+                .unwrap_or_default()
+                .to_string();
+            if let Some(seal) = icon_tile(&app, &format!("seal_{kind}")) {
+                posting["seal"] = seal;
+            }
+            // The objective icon (D137): F2's server will carry an objective
+            // on a taken posting; when it does, its kind names the icon the
+            // same way the posting's kind names the seal. Until then this
+            // branch simply never fires, and no card wears an icon it has no
+            // objective for.
+            if let Some(obj_kind) = posting
+                .get("objective")
+                .and_then(|o| o.get("kind"))
+                .and_then(|k| k.as_str())
+            {
+                if let Some(icon) = icon_tile(&app, &format!("obj_{obj_kind}")) {
+                    posting["objective_icon"] = icon;
+                }
+            }
+        }
     }
+    view.to_string()
+}
+
+/// One icon material's first tile, as the numbers the page crops the atlas
+/// with (D18's resolution, for the icons that are not blocks): `None` when
+/// the manifest does not know the material, and the page then draws no icon
+/// rather than a wrong one.
+fn icon_tile(app: &App, material: &str) -> Option<serde_json::Value> {
+    app.game.atlas.material(material)?.tiles.first().map(|t| {
+        serde_json::json!({
+            "x": t.x, "y": t.y, "w": t.w, "h": t.h,
+        })
+    })
 }
 
 /// Ask the server to read the store (Phase 2, F1). **The server decides**

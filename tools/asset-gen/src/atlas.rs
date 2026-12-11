@@ -11,6 +11,7 @@
 use sha2::{Digest, Sha256};
 use westworld_core::atlas::{AtlasManifest, MaterialTiles, Tile};
 
+use crate::icons;
 use crate::materials::{paint, MATERIALS, TILE, VARIANTS};
 use crate::sign;
 
@@ -73,6 +74,30 @@ impl Atlas {
             blit_with_gutter(&mut pixels, inner_x, inner_y, tile_px);
             materials.push(MaterialTiles {
                 name: format!("store_sign_{i}"),
+                allows_green: false,
+                tiles: vec![Tile {
+                    index: slot as u32,
+                    x: inner_x as u32,
+                    y: inner_y as u32,
+                    w: TILE as u32,
+                    h: TILE as u32,
+                }],
+            });
+            slot += 1;
+        }
+
+        // The posting icons (D137, roadmap F2): a seal per posting kind and
+        // an icon per objective kind, sliced from the committed overlay
+        // sheets by `icons.rs` and measured by `check_atlas` like every
+        // other tile. These are UI tiles — the board's cards wear them —
+        // and no block references them.
+        for (i, tile_px) in icons::icon_tiles().iter().enumerate() {
+            let (cx, cy) = (slot % GRID, slot / GRID);
+            let inner_x = cx * CELL + GUTTER;
+            let inner_y = cy * CELL + GUTTER;
+            blit_with_gutter(&mut pixels, inner_x, inner_y, tile_px);
+            materials.push(MaterialTiles {
+                name: icons::ICON_NAMES[i].to_string(),
                 allows_green: false,
                 tiles: vec![Tile {
                     index: slot as u32,
@@ -164,9 +189,9 @@ mod tests {
         let atlas = Atlas::build();
         assert_eq!(
             atlas.tile_count(),
-            MATERIALS.len() * VARIANTS as usize + sign::SLICES
+            MATERIALS.len() * VARIANTS as usize + sign::SLICES + icons::COUNT
         );
-        assert_eq!(atlas.tile_count(), 122);
+        assert_eq!(atlas.tile_count(), 131);
     }
 
     #[test]

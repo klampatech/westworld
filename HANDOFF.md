@@ -3,6 +3,112 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+## 2026-12-10 — The board's cards wear the town's seal: roadmap F2's art half
+→ (D137): six wax seals — one per posting kind — and three objective
+→ pictograms are generated, committed as overlays, sliced by asset-gen into
+→ nine atlas tiles, measured on the composite (221 checks, 0 failures), and
+→ wired into the running board: every posting card wears the seal its kind
+→ names. The objective icons wait in the manifest for F2's server objective.
+
+- **Landed as an art unit** on branch `feat/d137-posting-seals`, cut from
+  `origin/main` at `d31b9f3` (the D136 merge). **D137** is the number —
+  `origin/main` ends at D136 and no open branch claims D137+ (the features
+  worktree's latest is D135, spoken for).
+
+- **The unit.** The roadmap is the queue; F1's art half carried its marker
+  (D136), so this unit is the **highest-ranked unmarked feature's art half:
+  F2 — jobs that pay**. Of F2's art list — "the posting card's reward line
+  and progress, a seal per posting kind, the icon for each objective type" —
+  the reward line and progress are the features track's UI column and F2's
+  server state (the reward line already reads on every card; progress needs
+  the objective the server does not carry yet). What was mine is the seal and
+  the objective icons: the town's stamp for each kind, and the pictogram for
+  each objective kind F2 will name.
+
+- **The mechanism (D137).** D136's hero-overlay pipeline, extended: five
+  committed overlays (`assets/overlays/post-seals.png`, `notice-seal.png`,
+  `price-seal.png`, `rumour-seal.png`, `objective-icons.png`), sliced by the
+  new `tools/asset-gen/src/icons.rs` — content-aware, not a blind grid: the
+  parchment's tone is measured from a border ring, content is anything that
+  departs from it by 40 luminance, the box is padded 12% (measured correction:
+  at 8% the flag's pole grazed the tile's edge), squared, box-averaged to
+  32×32. Nine materials join the manifest (`seal_job` … `obj_reach`); the
+  base atlas stays byte-reproducible (116 painted tiles unchanged); the rule
+  checks run on the composite: **221 checks, 0 failures** (176 → 221 with the
+  nine icons plus their gutter measurements). Tiles 122 → 131. No block wears
+  an icon tile; they are the board's cards' tiles.
+
+- **Three cells of the shared sheet failed review, and the picture caught
+  them.** The 3×2 seal sheet delivered hammer/star/longhorn-skull in its top
+  row; its bottom row came out wrong — coin too faint, whisper curves too
+  small, bottom-right symbol unreadable — so price, notice and rumour each
+  wear their own whole-frame generation. Two traps recorded in the SPEC entry
+  where the next agent finds them: mmx returns **JPEGs with `.png`
+  extensions** (converted to PNG24 before committing), and the square tile
+  read as a parchment patch on the dark card until the seal's DOM span took a
+  circular clip (the wax sits inside the clip's circle with margin — the crop
+  squares the blob with 12% padding).
+
+- **The wiring.** `board_view()` (client `app.rs`) attaches each posting a
+  `seal` tile — `seal_<kind>` resolved through the manifest the server
+  shipped, D18's resolution for a tile that is not a block — and the page
+  (`assets/web/index.html`, served from disk) crops `/atlas.png` with those
+  numbers, clipped round. The card head takes a 38 px right pad so the title
+  ellipsises before the stamp. The objective icons ride the same path
+  (`obj_<kind>`, attached when a posting carries an objective) and never fire
+  today — F2's server carries no objective yet; the proof asserts no card
+  wears an icon it has no objective for.
+
+- **Verified, and what each command printed.** `tools/proofs/d137-board-seals.py`
+  (new): daylight server on 8430–8433, title dismissed through Play, board
+  opened, six cards each wearing exactly one seal whose background position
+  is the manifest tile for its kind at sub-pixel tolerance; edit log unchanged;
+  console clean; prints **D137 PROOF PASSED**. Pixel-matched independently:
+  notice→`seal_notice` MSE 149 (next 948), job→`seal_job` 500, lost-herd→
+  `seal_lost_herd` 577, bounty's star by eye, price 351, rumour 261. The
+  standing board proofs re-shot (`tools/proofs/board.py`, **OK**, failures
+  []), the town regression re-shot clean (`tools/proofs/town.sh`, 8 frames).
+  `cargo test --workspace`: **574 passed, 0 failed** (asset-gen 76 → 80 with
+  the icon module's four tests; the atlas/check count tests re-based). `cargo
+  fmt --all` clean. `cargo clippy --workspace --all-targets -- -D warnings`
+  clean and `cargo clippy -p westworld-client --target wasm32-unknown-unknown
+  --all-targets -- -D warnings` clean (the app.rs module is wasm-only and
+  invisible to the host lint). `cargo build --release` Finished; `cargo
+  build --release -p westworld-client --target wasm32-unknown-unknown`
+  Finished; `tools/build-wasm.sh` rebuilt the served client. `asset-gen
+  build` + `asset-gen check`: 221 checks, 0 failures.
+
+- **Not verified:** a human has not run it — the reads are the MiniMax
+  vision API's and pixel-matching; only the six seeded kinds were shot (the
+  objective icons are in the manifest but no posting carries an objective to
+  point one at, so they are photographed as atlas tiles, not in the panel);
+  the seal at 30 px reads its symbol at panel size, not at pixel-peep size;
+  the lower three cards were shot only after a DOM scroll (not a click on the
+  canvas — the world stayed clean under `?edit=0`).
+
+- **ROADMAP F2 ART** — with the split named: the seals are in the game and
+  photographed; the objective icons are built, measured, in the manifest, and
+  wired through `board_view()` + the page, waiting on F2's server objective
+  (the features track's column — when a posting carries `objective.kind`, the
+  icon appears beside the kind tag with no further art work); the reward line
+  and progress display are F2's server state and the features track's UI.
+  Everything the art track owns in F2 that can exist before F2's code is in
+  the game.
+
+- **The ONE next task: roadmap F3's art half — the wanted poster as a hero
+  overlay** (the single most western image in the game), the sheriff's badge,
+  and the jail door / alarm bell. The overlay machinery is proven twice now
+  (D136's sign, D137's icons) and `sign.rs`'s header carries the rotation
+  lesson. F3's code half (witnesses, bounties) is the features track's; the
+  poster can be built and photographed against the board's bounty kind today.
+  **Not the handoff's stale facade items** — the roadmap is the queue, and
+  the facade polish tier is where pixel-level work goes, not here.
+
+- **One stray file left untracked on purpose (again):**
+  `docs/proofs/closeup-hotel-front-shelf.png` was in the tree when this unit
+  started (an earlier session's proof, never committed). Left for whoever
+  owns it; this diff is only files this unit touched.
+
 ## 2026-12-10 — The general store has a painted sign: roadmap F1's art half, hero overlay
 → (D136): the generated sign is committed as an overlay, composited by
 → asset-gen over the generated base, sliced six ways — one tile per block of
