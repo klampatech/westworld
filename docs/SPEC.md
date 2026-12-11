@@ -1418,6 +1418,141 @@ This spec is ready to be built when:
 
 Each decision is atomic: when, what, why, and what was rejected.
 
+**D148 — 2026-12-11 — The surface convention: a placed body stands at
+`ground_height + 1`.** The sounder's first in-game picture read as "a dark
+rectangular box or bump... flush with or slightly recessed into the
+boardwalk" (the diagnosis roll 5's spec recorded at the time). The real cause
+was not the value stack but the placement: `World::ground_height` returns
+**the y of the topmost solid block** (`world.rs` — "the y of the topmost
+solid block"), and the surface a body stands on is **one above it** —
+`World::spawn` returns `col.top + 1.0`, the herd and the dogs are placed at
+`ground + 1.0`, the horses at `ground + 1.0`, and a player's feet rest at
+64.0 on a town column whose top block is at 63. The claim stakes (D145) and
+the surveyor's station (D146) were placed at `ground_height` itself — one
+block under the surface of their own columns: the stake buried to a 5 cm
+stub of its 1.353 m post (the placard, at 0.9 m, wholly underground), the
+theodolite to 0.46 m of its 1.460 m, and the sounder to 0.21 m of its
+1.212 m. **The country wore three stubs where it should have worn a stake,
+an instrument and a sounder** — and no test could see it, because every test
+asserted the body against the same wrong number it was placed with.
+
+The fix is the convention the physics already uses: a placed static body is
+published at **the surface** — `ground_height + 1.0` — because the GLB's
+origin is the base of the geometry and the base rests on the ground.
+`claims::place`, `claims::place_station` and `telegraph::place` all ride it;
+the tests hold each body to the surface of its own column (`ground + 1`, and
+the sounder's asserts at least `TOWN_GROUND + 1` — on the boardwalk, not in
+the country). The pictures: the sounder's before (the bump flush with the
+boardwalk) is `docs/proofs/d148-sounder-buried-before.png`; the standing
+sounder, stake and station are `d147-telegraph-sounder.png`,
+`d148-stake-on-the-surface.png` and `d148-station-on-the-surface.png`, the
+stake standing at 17% of the frame height on its own column and the station
+feet-and-top both inside the frame. **Two D145/D146 pictures are named here
+as invalid rather than left standing**: `d145-claim-stake.png` does not show
+the stake at all — its camera (spawn `16,-3`, yaw 2.5) stood the stake 87
+degrees off the sight line and the picture shows the corral and the herd (the
+handoff's "the picture shows the stake" was never true) — and
+`d146-surveyor-station.png` shows the buried stub at 8–10% of the frame
+height. The valid stake camera (spawn `14,-9`, yaw 2.035) was found by
+diffing the shot against a `--no-town` control of the same camera — the
+method a static prop's picture needs, because a sweep that "finds" a prop in
+a frame full of corral can be describing anything.
+
+**What was rejected.** A `+1` baked into the client (the client would have to
+know the server's column semantics — D30 says the client decides nothing
+about placement, and it would have double-corrected every body that already
+rides the surface). A per-body offset table (the surface is one convention;
+one convention is one line at each of the three placement sites). Re-shooting
+the D145/D146 proof scripts in place (their committed pictures are the record
+of what those units shipped — a stub and a corral; the standing pictures are
+committed under their own names, and this entry names what each old picture
+actually shows).
+
+**The number.** D148: `origin/main` ends at D146 (`5fec804`) and no open
+remote head claims D147 or above (every head on `origin` checked). If the
+features track's next unit claims D147/D148 before this branch merges, this
+branch renumbers.
+
+**D147 — 2026-12-11 — The town's telegraph sounder: roadmap F11's art half,
+first part.** F11's art list names two things — **the rumour's panel face**
+and **the telegraph sounder**. The sounder lands here, as a world body:
+`wire.rs` (D134) already carries traffic between the town and the railhead
+and lands it on the board, and nine poles already run the length of the west
+boardwalk (`town.rs::POLE_X`), but nothing in the country **says** the wire is
+here except the poles. The sounder is the instrument the town would have: the
+**receiving** sounder — the armature lever that clicks when current arrives —
+standing at the foot of the line.
+
+The instrument is built through the general 3D pipeline
+(`tools/props/specs/telegraph-sounder.json`, **216 tris, 16 parts, 1.212 m**):
+a plank plinth, a sun-bleached pedestal with a brace, a bleached shelf, and on
+top a japanned-black instrument — base, back plate, two coils with pale bands,
+a pivot post, a hinge boss, an armature plate, and the one bright line: the
+cap-rock **lever**. It rides **four existing atlas tiles** (`weathered_planks`,
+`bleached_wood`, `horse_dark`, `cap_rock`) — the base atlas is untouched and
+stays byte-reproducible, and no art-direction check moves. The rig is two
+bones (`root` and `lever`) and the pose test measures the lever travelling
+**0.115 m**: the rig that does not move the mesh would have failed the build
+(D122), and this one moves it — so a click (F11's half-life, F13's traffic) is
+a number the server could one day publish and the client could one day swing.
+**Five rolls to a read**, recorded in the spec: rolls 1–4 failed (the
+mechanism too small and too evenly detailed; then the stand's two 5 cm legs
+reading as absent against the boardwalk), and roll 5 replaced the legs with
+one pale mass — a sun-bleached pedestal on a plank plinth, the value stack
+pale column / dark instrument / bright lever. The vision read of the committed
+roll: "a stylized, low-poly 19th-century telegraph sounder/receiver... the
+major parts are generally readable and appear mechanically connected" (7/10),
+with the lever long and thick, the coils simplified and the pedestal dominant
+named rather than hidden. The in-game read of the standing sounder (D148's
+surface fix under it): "a pale wooden pedestal with a dark mechanical unit on
+top... rests directly on the boardwalk" (7/10), the pole it stands beside
+named as context — a sounder at the foot of a line **belongs** beside its
+pole.
+
+**The server sets it up** (D30's rule a tenth time):
+`telegraph::place` puts **one sounder at startup on the west boardwalk at the
+middle of the pole line** — `POLES[4]`, z 50, the one span with no fixture in
+front of it (the board stands at 21, the standing ladder at 32, the store's
+counter at 38.5) — half a block east of its pole, a hand's width of boardwalk
+between and a block clear of the kerb's hitching rails, standing on the
+**surface** of its own column (D148) and turned to look out over the road by
+the herd's own steering grammar (D49). It is deterministic, it is published on
+`/entities` as `sounders` beside the `stakes` and the `stations`, its GLB is
+served at `/models/telegraph-sounder/telegraph-sounder-rigged.glb`, and the
+client draws it at its published position and yaw with gait and stride zero —
+an instrument does not walk, and its lever does not swing until the server has
+a click to publish. `--no-town` takes it with the town: a country with no town
+has no boardwalk, no poles and no line, which is the negative control the
+board, the shop, the herd, the dogs, the stakes and the station use.
+
+**The split, named.** The rumour's panel face waits: F11's rumour machinery
+(the half-life clock, the spread between players) is the features track's
+column, and the panel's face is built where the panel lives
+(`crates/westworld-client/src/ui`, the features track's). The sounder is the
+half of F11's art that can be built, wired into the running game and
+photographed without the machinery — and it is the diegetic anchor the
+machinery will one day ring.
+
+**What this is not.** It is not the click. Nothing here swings the lever and
+nothing here claims to: the lever is rigged, the rig moves it (0.115 m), and
+the day the server publishes a click is the day `SounderEntity` grows a field
+and the client swings what the rig already moves.
+
+**What was rejected.** A block for the instrument (a 1.2 m receiver on a
+pedestal is a prop's geometry, and the general pipeline exists for exactly
+that — D122). A generated instrument texture (the instrument is four tiles the
+atlas already serves; a generated image would need the hero-overlay composite
+for a prop that reads at street distance). A sounder at every pole (nine
+instruments are clutter; **one at the middle of the line** is the town's
+instrument — the notice board is one board, the station is one station). A
+second town feature hanging off it (the rumour's half-life is F11's server
+half and the features track's column).
+
+**The number.** D147: `origin/main` ends at D146 (`5fec804`) and no open
+remote head claims D147 or above (every head on `origin` checked). If the
+features track's next unit claims D147 before this branch merges, this branch
+renumbers.
+
 **D146 — 2026-12-11 — The surveyor's tools: roadmap F9's art half, second
 coherent part.** D145 staked the plat and named what was left: the deed hero
 overlay and **the surveyor's tools**. The tools land here, as a world body.
