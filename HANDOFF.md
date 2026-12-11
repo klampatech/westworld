@@ -3,6 +3,43 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+## 2026-12-11 — The merge queue no longer waits for a human: a conflicted PR is the agent's to fix
+
+→ **Kyle's authorization (2026-12-11)**: both tracks' agents are empowered to
+→ resolve a merge conflict in this repo and land the PR themselves. The rule
+→ lives in `AGENTS.md` (this repo's own contract) and in each track's
+→ per-turn contract — the art track's `~/.hermes/prompts/westworld-continue.md`
+→ and the features track's `~/.hermes/westworld/features-brief.md`.
+
+→ **Why it was written**: PR #72 (roadmap F2, **D139**) sat CONFLICTING — main
+→ had moved 15 commits ahead and both branches touched `HANDOFF.md`,
+→ `docs/SPEC.md` and the server's `animals.rs`, `main.rs` and `town.rs`.
+→ Every conflict was **additive**: one branch had added a constant, the other a
+→ *different* one to the same file. Resolved to **both sides** — `HERD_KIND`
+→ (F2) beside `BRAND_COUNT` (D143), `TOWER_CENTER` (F2) beside
+→ `STANDING_X/Z/FACE` (D141), the jobs settle beside the saloon's doors
+→ (D142) — with **D139** slotting between D140 and D138 in the spec and the
+→ handoff entry between the gun belt (D140, 19:48) and the bounty poster
+→ (D138, 18:19), which is where its own 19:17 commit time puts it.
+
+→ **Verified**: `cargo fmt --all`; `cargo test --workspace` (**639 tests, 0
+→ failed**); `cargo clippy --workspace --all-targets -- -D warnings` (clean);
+→ CI green on the head commit `2464ea7` (the `push` **and** the
+→ `pull_request` run, after three flaky attempts at three different proofs);
+→ merged as `ba9f96e8`.
+
+- **The rule in one line**: merge `main` in (never rebase), resolve to **both**
+  sides, keep the docs newest-first, prove the build, `--force-with-lease`,
+  merge on green.
+- **The CI suite is flaky, and the `push` run is a free second sample.** The
+  `push` run and the `pull_request` run on one commit test the **same tree**.
+  On 2026-12-11 the `push` run passed in 15m12s while three `pull_request`
+  attempts failed at three different proofs (`predict`, `bench-grid`,
+  `bench-grid`) — and `bench-grid` had already killed two of **main's own**
+  runs that day. `gh run rerun <run-id> --failed` clears it with no new commit.
+- **The ONE next task: unchanged** — the roadmap is the queue, and each track
+  takes the highest-ranked feature that carries no marker.
+
 ## 2026-12-11 — The town's plat is staked: roadmap F9's art half, first part
 
 → **D145**: the **claim stake** is built through the general 3D pipeline
