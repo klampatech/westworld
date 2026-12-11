@@ -16,6 +16,17 @@
 
 use serde::{Deserialize, Serialize};
 
+/// The drive's dust puff (D144, roadmap F8): the atlas's one tile that
+/// carries an alpha shape — solid at the heart, gone at the rim — and the
+/// only material in the atlas the client draws with blending. Named here
+/// because the client's dust module resolves it through the manifest the
+/// way every other surface does (D18).
+pub const MATERIAL_DUST_PUFF: &str = "dust_puff";
+/// The drive's trail marker (D144, roadmap F8): frontier boards wearing a
+/// painted bone blaze. Named here the same way: the server lays the trail
+/// with it, and the block table carries it by name.
+pub const MATERIAL_TRAIL_MARKER: &str = "trail_marker";
+
 /// One tile's inner rectangle, in atlas pixels, origin at the top-left.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Tile {

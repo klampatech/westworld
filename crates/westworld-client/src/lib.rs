@@ -16,6 +16,7 @@
 pub mod app;
 #[cfg(target_arch = "wasm32")]
 pub mod audio;
+pub mod dust;
 pub mod game;
 pub mod gltf;
 #[cfg(target_arch = "wasm32")]

@@ -432,9 +432,9 @@ mod tests {
         );
         // The painted palette plus the hero overlay's six sign tiles (D136),
         // the posting icons' tiles (D137), the ladder of standing (D141), the
-        // saloon's eight back bar bays (D142) and the herd's four brands
-        // (D143): the rules run on the composite, so the overlays are measured
-        // too.
+        // saloon's eight back bar bays (D142), the herd's four brands
+        // (D143) and the drive's two tiles (D144): the rules run on the
+        // composite, so the overlays are measured too.
         assert_eq!(
             report.materials.len(),
             MATERIALS.len()
@@ -443,6 +443,7 @@ mod tests {
                 + crate::standing::COUNT
                 + crate::backbar::SLICES
                 + crate::brands::COUNT
+                + crate::drive::COUNT
         );
     }
 

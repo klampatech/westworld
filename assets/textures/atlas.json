@@ -1431,6 +1431,32 @@
           "h": 32
         }
       ]
+    },
+    {
+      "name": "trail_marker",
+      "allows_green": false,
+      "tiles": [
+        {
+          "index": 150,
+          "x": 362,
+          "y": 362,
+          "w": 32,
+          "h": 32
+        }
+      ]
+    },
+    {
+      "name": "dust_puff",
+      "allows_green": false,
+      "tiles": [
+        {
+          "index": 151,
+          "x": 398,
+          "y": 362,
+          "w": 32,
+          "h": 32
+        }
+      ]
     }
   ]
 }

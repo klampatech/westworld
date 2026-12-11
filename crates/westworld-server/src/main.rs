@@ -63,6 +63,7 @@ mod board;
 mod climate;
 mod clock;
 mod doors;
+mod drive;
 mod horses;
 mod inventory;
 mod npc;
@@ -502,6 +503,15 @@ async fn main() {
     // The herd is placed from the world's own seed, around the country's
     // spawn point, while the world is still in hand.
     let herd = Herd::spawn(&mut world, animals_on);
+    // The drive's trail (D144, roadmap F8): the town's west edge marked
+    // through the spawn into the open country. The trail is the country's
+    // own — it goes down with `--no-town`, the way the herd does, because a
+    // drive from a town that is not there is a drive to nowhere.
+    let trail = if town {
+        drive::place_trail(&mut world)
+    } else {
+        0
+    };
 
     let state = Arc::new(AppState {
         world: Mutex::new(world),
@@ -568,6 +578,7 @@ async fn main() {
         .route("/drink", post(drink))
         .route("/eat", post(eat))
         .route("/animals", get(animals))
+        .route("/dogs", get(dogs))
         .route("/hit", post(hit))
         .route("/models/horse.json", get(model_horse))
         .route("/models/rider.json", get(model_rider))
@@ -612,6 +623,10 @@ async fn main() {
         .route(
             "/models/brand-cross/brand-cross-rigged.glb",
             get(model_brand_cross_glb),
+        )
+        .route(
+            "/models/cattle-dog/cattle-dog-rigged.glb",
+            get(model_cattle_dog_glb),
         )
         .route("/sounds.json", get(sounds_json))
         .route("/sounds/{name}", get(sound_file))
@@ -784,6 +799,17 @@ async fn main() {
             "none: this country has no herd".to_string()
         } else {
             format!("{} wandering the country", herd.published().len())
+        }
+    });
+    println!("  dogs         {}", {
+        let herd = state.herd.lock().expect("the herd lock");
+        match herd.published_dogs().is_empty() {
+            true => "none: no herd, no drive — the negative control".to_string(),
+            false => format!(
+                "{} working the herd, on a trail of {} markers",
+                herd.published_dogs().len(),
+                trail
+            ),
         }
     });
     axum::serve(listener, app).await.expect("the server runs");
@@ -1240,12 +1266,29 @@ async fn entities(State(state): State<Arc<AppState>>) -> Response {
             })
         })
         .collect();
+    // The drive's dogs (D144, roadmap F8): bodies that work the herd, owned
+    // by the server exactly as the herd is (D30). A country with no herd
+    // publishes no dogs — the same negative control the herd uses.
+    let dogs: Vec<serde_json::Value> = herd
+        .published_dogs()
+        .iter()
+        .map(|d| {
+            serde_json::json!({
+                "id": d.id,
+                "position": d.position,
+                "yaw": d.yaw,
+                "velocity": d.velocity,
+                "distance": d.distance,
+            })
+        })
+        .collect();
     (
         [(header::CONTENT_TYPE, "application/json")],
         serde_json::json!({
             "horses": list,
             "npcs": npcs,
             "animals": animals,
+            "dogs": dogs,
             "town": town,
             "board": board,
             "shop": shop,
@@ -1538,6 +1581,43 @@ async fn animals(State(state): State<Arc<AppState>>) -> Response {
         serde_json::json!({ "animals": list }).to_string(),
     )
         .into_response()
+}
+
+/// The drive's cattle dogs, where they are and how far they have worked
+/// (D144, roadmap F8). A second client draws the drive from this, exactly as
+/// it draws the herd (D30).
+async fn dogs(State(state): State<Arc<AppState>>) -> Response {
+    let herd = state.herd.lock().expect("the herd lock is not poisoned");
+    let list: Vec<serde_json::Value> = herd
+        .published_dogs()
+        .iter()
+        .map(|d| {
+            serde_json::json!({
+                "id": d.id,
+                "position": d.position,
+                "yaw": d.yaw,
+                "velocity": d.velocity,
+                "distance": d.distance,
+            })
+        })
+        .collect();
+    (
+        [(header::CONTENT_TYPE, "application/json")],
+        serde_json::json!({ "dogs": list }).to_string(),
+    )
+        .into_response()
+}
+
+/// The drive's cattle dog (D144, roadmap F8): the first real prop-grade
+/// quadruped through the general 3D pipeline since the cast. Optional the
+/// same way the cast's are — a server without the file 404s and the client
+/// draws the drive without its dog.
+async fn model_cattle_dog_glb(State(state): State<Arc<AppState>>) -> Response {
+    file(
+        &state.models.join("cattle-dog/cattle-dog-rigged.glb"),
+        "model/gltf-binary",
+    )
+    .await
 }
 
 /// How far from the body the server lets a swing reach, in blocks: the

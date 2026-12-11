@@ -390,6 +390,12 @@ pub trait Renderer {
     /// moves. They are rebuilt every frame because they are posed every
     /// frame, so this replaces whatever was there.
     fn set_dynamic(&mut self, meshes: &[Mesh]);
+    /// The soft geometry of the frame (D144): the drive's dust puffs, drawn
+    /// after the world with the depth writes off, so overlapping puffs blend
+    /// instead of occluding each other. Rebuilt every frame, like the
+    /// entities; a backend that does not override this simply draws no dust,
+    /// the way a server without the GLB leaves the drive without its dog.
+    fn set_soft(&mut self, _meshes: &[Mesh]) {}
     /// Draw a frame.
     fn draw(&mut self, frame: &Frame, palette: &Palette);
     /// How many chunks have geometry, and how many triangles they hold.

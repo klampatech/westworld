@@ -450,7 +450,7 @@
 <div id="note" class="hidden"></div>
 <div id="status">loading the country…</div>
 <script type="module">
-import init, { start, hud, set_look, teleport, set_sensitivity, hotbar, select_slot, set_edits, set_reconcile, edit_at_crosshair, block_at, eye, mount_nearest, dismount, horses, animals, npcs, players, ui_click, play_sound, set_volume, crafts, craft, craft_grid, item_view, ui_spec, set_panel, open_text, pack_view, eat_item, open_board, board_view, accept_posting, open_shop, shop_view, buy_item, sell_item } from "/client.js";
+import init, { start, hud, set_look, teleport, set_sensitivity, hotbar, select_slot, set_edits, set_reconcile, edit_at_crosshair, block_at, eye, mount_nearest, dismount, horses, animals, dogs, npcs, players, ui_click, play_sound, set_volume, crafts, craft, craft_grid, item_view, ui_spec, set_panel, open_text, pack_view, eat_item, open_board, board_view, accept_posting, open_shop, shop_view, buy_item, sell_item } from "/client.js";
 
 const canvas = document.getElementById("view");
 const hudEl = document.getElementById("hud");
@@ -1477,6 +1477,7 @@ window.__westworld = {
   dismount,
   horses,
   animals,
+  dogs,
   npcs,
   players,
   ui_click,

@@ -256,6 +256,7 @@ pub fn mesh_model(
                     ambient,
                     shadow,
                     if turned_away { 1.0 } else { 0.0 },
+                    1.0, // alpha: the model's own surfaces are opaque (D144)
                 ]);
             }
             mesh.indices.extend_from_slice(&[

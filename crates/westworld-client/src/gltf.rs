@@ -327,6 +327,19 @@ const SWING: &[(&str, f32, f32)] = &[
     ("fore_lower.R", 0.5, 0.25),
     ("hind_lower.L", 0.5, 0.25),
     ("hind_lower.R", 0.0, 0.25),
+    // The drive's trot (D144, roadmap F8): the cattle dog's own gait — a
+    // diagonal pair at a wider amplitude than the ox's, because a herding
+    // dog works at a trot and an ox works at a walk. Its bones are
+    // foreleg_/hleg_, unique to this rig, so neither the horse nor the ox
+    // swings them and they do not swing each other.
+    ("foreleg_upper.L", 0.0, 0.55),
+    ("foreleg_upper.R", 0.5, 0.55),
+    ("hleg_upper.L", 0.5, 0.55),
+    ("hleg_upper.R", 0.0, 0.55),
+    ("foreleg_lower.L", 0.1, 0.4),
+    ("foreleg_lower.R", 0.6, 0.4),
+    ("hleg_lower.L", 0.6, 0.4),
+    ("hleg_lower.R", 0.1, 0.4),
 ];
 
 /// The glTF material names build.py emits, mapped to the atlas materials
@@ -723,6 +736,7 @@ impl GltfModel {
                     ambient,
                     shadow,
                     if turned_away { 1.0 } else { 0.0 },
+                    1.0, // alpha: the model's own surfaces are opaque (D144)
                 ]);
             }
             for tri in prim.indices.chunks(3) {

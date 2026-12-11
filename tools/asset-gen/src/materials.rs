@@ -326,8 +326,9 @@ pub const MATERIALS: [Material; 29] = [
 ];
 
 /// A material by name. The tests use it to check the table is what the
-/// painters expect; nothing in the generator needs a lookup by name.
-#[cfg(test)]
+/// painters expect, and the drive's trail marker (D144) is cut from the
+/// town's own frontier boards — a lookup by name is how a tile borrows
+/// another material's paint.
 pub fn material(name: &str) -> Option<&'static Material> {
     MATERIALS.iter().find(|m| m.name == name)
 }

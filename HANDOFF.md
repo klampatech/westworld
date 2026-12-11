@@ -3,6 +3,116 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+## 2026-12-11 — The drive gets its dust, its dog and its trail: roadmap F8's
+→ art half
+
+→ **D144**: the cattle dog is built through the general 3D pipeline
+→ (`tools/props/specs/cattle-dog.json`, **2036 tris, 35 parts, 0.682 m**, its
+→ `foreleg_paw.L` travelling 0.154 m in the rig test) — a blue-heeler grammar
+→ that reads as "a sturdy herding dog" under `minimax__understand_image`
+→ after the first roll read as a horse or a mule; **two dogs are server-owned
+→ bodies** (D30's rule a seventh time) spawned on the herd's own RNG stream
+→ *after* the herd's placements (D143's lesson — the dogs do not move the
+→ herd), steered at the herd's centre outside a five-block work radius and
+→ loitering inside it, published on `/dogs` and inside `/entities`, drawn from
+→ the GLB with **no box channel** (the dog was born through the general
+→ pipeline, D122). The **trail markers** are block **47**, material
+→ `trail_marker`: frontier boards wearing a painted bone blaze, laid at
+→ startup by `crates/westworld-server/src/drive.rs` from the town's west gate
+→ through the spawn and on past it — **17 markers** on the world's seed, rough
+→ ground skipped, and **the corral stays clear** (no marker within five blocks
+→ of the spawn). The **drive's dust** is the atlas's first alpha-shaped tile
+→ (`dust_puff`): the vertex format grows a **twelfth float (alpha)**, every
+→ surface writes 1.0, and the client's dust system spawns puffs at the
+→ positions and velocities the server **publishes** — the client owns the rate,
+→ the drift, the fade and nothing else. Atlas **150 → 152 tiles** of the
+→ 196-cell grid, sha256 `1d380ae72ec2683a95704ffc…`.
+
+- **ROADMAP F8 ART** — the unit is the **highest-ranked feature with no
+  `ROADMAP F<n> ART` marker**: F1 (D136), F2 (D137), F3 (D138), F4 (D140), F5
+  (D141), F6 (D142) and F7 (D143) all carry one, so this unit is **F8 —
+  cattle drives and roundups**. Of F8's art list — **the drive's dust, the
+  cattle dog's model, the trail markers** — **all three are here**. **D144** is
+  the number: `origin/main` ends at D143 (`7b298e4`) and no open remote head
+  claims D144 or above (every head on `origin` checked).
+
+- **Landed as an art unit** on branch `feat/d144-cattle-drive`, cut from
+  `origin/main` at `7b298e4` (the D143 merge).
+
+- **What was run, and what it printed.** `cargo run --release -p asset-gen --
+  build` → **atlas 152 tiles**, sha256 `1d380ae72ec2683a95704ffc…`; `--check`
+  → **326 checks, 0 failures** (the trail marker and the dust puff measured,
+  the trail marker's structure floor holding after four rolls — a flat band of
+  bone is a printed stripe, and the fix is that the paint goes *on* the boards,
+  not over them). `cargo test -p asset-gen` → **97 passed**, including the new
+  `drive` tests (the marker is boards with a bone blaze, the puff is opaque at
+  the heart and gone at the rim, both deterministic). `cargo test --workspace`
+  → **629 passed, 0 failed**, including the new server tests (the trail is laid
+  and deterministic, the corral stays clear, the drive keeps its dogs and they
+  work the herd) and the client's dust tests. `cargo clippy --workspace
+  --all-targets -- -D warnings` → **clean on the host and on
+  `wasm32-unknown-unknown`** (the app module is invisible to host lint, so the
+  wasm target is linted for real). `cargo build --release` → finished;
+  `tools/build-wasm.sh` → `client_bg.wasm` **2,724,768 bytes**. The GLB: the
+  dog **0.682 m, 2036 tris, 35 parts**, `foreleg_paw.L` travelling 0.154 m, its
+  block remesh **1888 verts, 944 tris**. The server prints **"2 working the
+  herd, on a trail of 17 markers"**; `/dogs` answers two dogs; the dog GLB
+  route answers **200, 264,684 bytes**.
+
+- **What was looked at, and what it showed.** Every generation was reviewed
+  with `minimax__understand_image` before anything was committed (D141's rule).
+  The dog's **first roll read as a horse, a mule or a donkey** — long upright
+  neck, long muzzle, long straight front legs, hoof-like feet — and the
+  revision that made it read as **"a dog, plausibly a sturdy herding/cattle
+  dog"** is the one committed: shorter thicker neck set lower, shorter muzzle,
+  low head, short front legs under a deeper barrel, tail carried higher. The
+  trail tile reads as **weathered wood with a worn pale diagonal blaze** and
+  the dust puff as **a soft irregular blob of road dust**, both confirmed on
+  the atlas crop. The before/after pair (`tools/proofs/d144-cattle-drive.sh`
+  → `docs/proofs/d144-cattle-drive-{before,after}-{trail,dog,drive}.png`) holds
+  three cameras across the old and the new client at the same daylight showcase
+  and spawn: **before** is **empty ground where the marker stands** (the old
+  block table renders block 47 as air — the negative control, not a missing
+  feature) and **no dog at all**; **after** is the blazed post at one metre,
+  the dog working the herd at 2.6 m **with dust at its feet**, and the drive at
+  work with the herd behind it — **33,420 entity triangles**, the dog GLB in
+  the count. **The hunt proof passes with the trail in the country** — the
+  spawn-clear rule is what keeps it passing: the proof walks from the spawn
+  through the corral, and a post planted there is a post the player walks into
+  on the first errand.
+
+- **The vertex format grew a twelfth float, and the world's own read does not
+  change.** Every surface — mesher, model channel, GLB channel — writes
+  `alpha = 1.0`; WebGL2 carries it as attribute 7, blends with
+  SRC_ALPHA/ONE_MINUS_SRC_ALPHA (the identity for 1.0), and draws the dust
+  through a **soft pass** after the entities with depth writes off, so
+  overlapping puffs blend instead of the nearer one punching a hole in the
+  farther one. The software rasteriser blends per fragment the same way. The
+  twelfth float is the last, so the two backends read it at one offset.
+
+- **NOT verified.** Nothing here was played by a human — the dog, the trail and
+  the dust are proven by the pictures, the triangle count and the unit tests,
+  not by a hand on a keyboard. **F8's server half does not exist**: there is no
+  driving a herd along a route, no roundup, no market sale — the dogs track the
+  herd's centre and the trail marks the ground, and the roadmap's herd-value and
+  route decisions are that half's to build. The dust is **subtle at proof
+  distances** — a few faint puffs at the dog's feet, read in the picture but not
+  a sandstorm; the rate, the growth and the fade are presentation numbers this
+  unit chose, not measured ones. The trail markers are **decorative**: they mark
+  the ground, they carry no route logic, and a marker a player breaks is
+  re-laid at the next startup (the trail is the country's own, laid from the
+  town's and the spawn's facts). The dog's tail attachment and its pale muzzle
+  pieces read as minor seams at proof distance — named here rather than hidden.
+
+- **The ONE next task.** The next roadmap feature with no `ROADMAP F<n> ART`
+  marker is **F9 — claims, deeds, and town tax**: its art half is the deed as a
+  **hero overlay** (a real paper document, generated and composited by
+  `asset-gen`, rule-checked on the composite), the **claim stake**, and the
+  **surveyor's tools**. The features track sits at F2 (`feat/f2-jobs-that-pay`,
+  D139's `ROADMAP F2 COMPLETE`), so F9's art is presentation work that can be
+  prepared ahead of the system — but the features track's position governs
+  whether the unit is in scope when it is picked up.
+
 ## 2026-12-11 — The herd gets branded and the ranch hand carries the iron:
 → roadmap F7's art half
 

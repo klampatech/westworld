@@ -22,7 +22,7 @@ use westworld_sim::{PlayerInput, TICK};
 
 use crate::audio::Audio;
 use crate::game::{
-    AnimalEntity, DoorEntity, Game, HorseEntity, NpcEntity, RemotePlayer, WorldClock,
+    AnimalEntity, DogEntity, DoorEntity, Game, HorseEntity, NpcEntity, RemotePlayer, WorldClock,
 };
 use crate::input::{attach, Input};
 use crate::net::{fetch_bytes, fetch_text, get_json, post_json};
@@ -63,6 +63,11 @@ struct App {
     game: Game,
     renderer: WebGl2Renderer,
     input: Rc<RefCell<Input>>,
+    /// The drive's dust (D144, roadmap F8): the puffs in the air, spawned at
+    /// the positions and velocities the server publishes and drawn through
+    /// the renderer's soft pass. The client owns the presentation — the rate,
+    /// the drift, the fade — and none of it is a fact about the world.
+    dust: crate::dust::Dust,
     last: f64,
     accumulator: f32,
     ready: bool,
@@ -387,6 +392,23 @@ async fn boot(canvas: HtmlCanvasElement, _canvas_id: &str) -> Result<(), JsValue
         Err(_) => None,
     };
 
+    // The rigged GLB cattle dog (D144, roadmap F8): the herding dog the 3D
+    // pipeline built, drawn on every body the server publishes at /dogs.
+    // Optional the same way the cast's are — a server without it leaves the
+    // drive without its dog — and a client that cannot parse it says so
+    // instead of drawing nothing.
+    let gltf_dog = match fetch_bytes("/models/cattle-dog/cattle-dog-rigged.glb").await {
+        Ok(bytes) => match crate::gltf::GltfModel::parse(&bytes) {
+            Ok(model) => Some(model),
+            Err(why) => {
+                return Err(JsValue::from_str(&format!(
+                    "the rigged cattle dog is not a GLB this client reads: {why}"
+                )))
+            }
+        },
+        Err(_) => None,
+    };
+
     // The rigged GLB saloon door leaf (D142, roadmap F6): the batwing leaf
     // the 3D pipeline built in its closed orientation with the pin at the
     // model origin, composited at the server's published hinge and angle.
@@ -480,6 +502,9 @@ async fn boot(canvas: HtmlCanvasElement, _canvas_id: &str) -> Result<(), JsValue
     if let Some(glb) = gltf_animal {
         game.set_gltf_animal(glb);
     }
+    if let Some(glb) = gltf_dog {
+        game.set_gltf_dog(glb);
+    }
     if let Some(glb) = gltf_door {
         game.set_gltf_door(glb);
     }
@@ -493,6 +518,7 @@ async fn boot(canvas: HtmlCanvasElement, _canvas_id: &str) -> Result<(), JsValue
         game,
         renderer,
         input,
+        dust: crate::dust::Dust::new(),
         last: performance.now(),
         accumulator: 0.0,
         palette: Palette::default(),
@@ -1202,6 +1228,27 @@ fn frame(app: &Rc<RefCell<App>>, now: f64) {
             // like every other server-owned fact. A country with no town
             // publishes no doors, and this client draws none — the negative
             // control the board and the shop use, not a missing feature.
+            // The drive's dogs (D144, roadmap F8): bodies the server owns and
+            // steers at the herd's centre, published like every other
+            // server-owned body. A country with no herd publishes no dogs,
+            // which is the same negative control the herd uses.
+            let dog_list = answer
+                .get("dogs")
+                .and_then(|d| d.as_array())
+                .cloned()
+                .unwrap_or_default();
+            let dogs: Vec<DogEntity> = dog_list
+                .iter()
+                .filter_map(|d| {
+                    Some(DogEntity {
+                        id: d.get("id")?.as_u64()? as u32,
+                        position: vec3(d.get("position"))?,
+                        yaw: d.get("yaw").and_then(|y| y.as_f64()).unwrap_or(0.0) as f32,
+                        velocity: vec3(d.get("velocity")).unwrap_or([0.0; 3]),
+                        distance: d.get("distance").and_then(|x| x.as_f64()).unwrap_or(0.0) as f32,
+                    })
+                })
+                .collect();
             let door_list = answer
                 .get("doors")
                 .and_then(|d| d.as_array())
@@ -1226,6 +1273,7 @@ fn frame(app: &Rc<RefCell<App>>, now: f64) {
             app.game.set_entities(entities);
             app.game.set_world_state(npcs, clock);
             app.game.set_animals(animals);
+            app.game.set_dogs(dogs);
             app.game.set_doors(doors);
         });
     }
@@ -1341,6 +1389,28 @@ fn frame(app: &Rc<RefCell<App>>, now: f64) {
     // every frame because they are posed every frame (D47).
     let entities = app.game.entity_meshes();
     app.renderer.set_dynamic(&entities);
+
+    // The drive's dust (D144, roadmap F8): puffs spawned at the herd's and
+    // the dogs' published positions and velocities, advanced one frame, and
+    // drawn through the soft pass. The client decides nothing about where a
+    // body is (D30); it owns the rate, the drift and the fade, and none of
+    // that is a fact about the world.
+    {
+        let mut sources: Vec<([f32; 3], [f32; 3])> = Vec::new();
+        for a in app.game.animals.iter() {
+            sources.push((a.position, a.velocity));
+        }
+        for d in app.game.dogs.iter() {
+            sources.push((d.position, d.velocity));
+        }
+        let light = app.game.clock.light;
+        app.dust.update(dt, &sources, light);
+        let soft = app.dust.mesh(&app.game.atlas, light);
+        match soft {
+            Some(mesh) => app.renderer.set_soft(&[mesh]),
+            None => app.renderer.set_soft(&[]),
+        }
+    }
 
     // Drop what the camera has walked away from.
     for key in app.game.chunks_to_drop() {
@@ -2577,6 +2647,34 @@ pub fn animals() -> String {
                         "yaw": a.yaw,
                         "distance": a.distance,
                         "brand": a.brand,
+                    })
+                })
+                .collect(),
+        )
+        .to_string()
+    })
+}
+
+/// The drive's dogs this client can see, as the server published them (D144,
+/// roadmap F8). The proofs read them the way they read the herd (D39): the
+/// client's own numbers, and what a proof quotes.
+#[wasm_bindgen]
+pub fn dogs() -> String {
+    APP.with(|slot| {
+        let Some(app) = slot.borrow().clone() else {
+            return "[]".to_string();
+        };
+        let app = app.borrow();
+        serde_json::Value::Array(
+            app.game
+                .dogs
+                .iter()
+                .map(|d| {
+                    serde_json::json!({
+                        "id": d.id,
+                        "position": d.position,
+                        "yaw": d.yaw,
+                        "distance": d.distance,
                     })
                 })
                 .collect(),

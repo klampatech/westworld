@@ -43,6 +43,10 @@ pub const HORSE_STRIDE: f32 = 2.4;
 /// number: it is a third of the horse's scale, so its stride is a third of
 /// the horse's.
 pub const ANIMAL_STRIDE: f32 = 0.8;
+/// How many blocks of ground one full stride of the drive's dog covers
+/// (D144, roadmap F8). The dog is a third again smaller than the ox and
+/// works at a trot, so its stride is its own number between the two.
+pub const DOG_STRIDE: f32 = 0.55;
 
 /// One horse, as the server published it (`GET /entities`).
 #[derive(Clone, Debug, PartialEq)]
@@ -95,6 +99,24 @@ pub struct AnimalEntity {
     /// client fetched simply wears no brand, the way a missing GLB leaves a
     /// figure unarmed.
     pub brand: u32,
+}
+
+/// One of the drive's cattle dogs, as the server published it (`GET
+/// /entities`' `dogs`, D144 roadmap F8).
+///
+/// A dog is a body the server owns and publishes, exactly as a horse and the
+/// herd are (D30's rule a seventh time): this client decides neither where it
+/// is nor where it is going. The server steers it at the herd's centre; the
+/// client draws the gait its distance is made of.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DogEntity {
+    pub id: u32,
+    /// The paws, as published.
+    pub position: [f32; 3],
+    pub velocity: [f32; 3],
+    pub yaw: f32,
+    /// How far it has worked, which is what its gait is made of (D47).
+    pub distance: f32,
 }
 
 /// One leaf of one swinging door, as the server published it (`GET
@@ -260,6 +282,12 @@ pub struct Game {
     /// chest, the same origin the box animal is drawn at, so the swap does
     /// not move the herd.
     pub gltf_animal: Option<GltfModel>,
+    /// The rigged GLB cattle dog, fetched from the server (D144, roadmap
+    /// F8). When it is here, the drive's dogs are drawn from it; when it is
+    /// not, the drive simply has no dog to draw — the same optional the cast's
+    /// GLBs are. Its root is the ground under the chest, the same origin the
+    /// herd ox is drawn at, because the server publishes it the same way.
+    pub gltf_dog: Option<GltfModel>,
     /// The rigged GLB saloon door leaf, fetched from the server (D142,
     /// roadmap F6). When it is here, the server's published door leaves are
     /// drawn from it at their published angles; when it is not, the doors
@@ -275,6 +303,8 @@ pub struct Game {
     pub npcs: Vec<NpcEntity>,
     /// Every animal of the herd the server owns, as last published.
     pub animals: Vec<AnimalEntity>,
+    /// Every dog of the drive the server owns, as last published (D144).
+    pub dogs: Vec<DogEntity>,
     /// Every leaf of every swinging door the server owns, as last published
     /// (D112's mechanism, roadmap F6's instance).
     pub doors: Vec<DoorEntity>,
@@ -313,12 +343,14 @@ impl Game {
             gltf_hat: None,
             gltf_brands: Vec::new(),
             gltf_animal: None,
+            gltf_dog: None,
             gltf_door: None,
             player_model: None,
             animal_model: None,
             entities: Vec::new(),
             npcs: Vec::new(),
             animals: Vec::new(),
+            dogs: Vec::new(),
             doors: Vec::new(),
             players: Vec::new(),
             clock: WorldClock::default(),
@@ -525,6 +557,17 @@ impl Game {
     /// stride (D47), exactly as the horse's and the townsman's are.
     pub fn set_animals(&mut self, animals: Vec<AnimalEntity>) {
         self.animals = animals;
+    }
+
+    /// The drive's dogs the server published (D144, roadmap F8). A dog's gait
+    /// is distance over its own stride, exactly as the herd's is.
+    pub fn set_dogs(&mut self, dogs: Vec<DogEntity>) {
+        self.dogs = dogs;
+    }
+
+    /// The rigged GLB cattle dog arrived from the server (D144).
+    pub fn set_gltf_dog(&mut self, dog: GltfModel) {
+        self.gltf_dog = Some(dog);
     }
 
     /// The generated animal model arrived from the server.
@@ -797,6 +840,26 @@ impl Game {
                         }
                     }
                 }
+            }
+        }
+
+        // The drive's dogs (D144, roadmap F8): bodies the server owns and
+        // steers at the herd's centre, drawn exactly as the herd is — the
+        // rigged GLB when the server sent one, and nothing at all when it did
+        // not, the way a missing GLB leaves a figure unarmed. There is no box
+        // channel for the dog: it was born through the general pipeline (D122)
+        // and it does not predate it.
+        if let Some(gltf) = &self.gltf_dog {
+            for dog in &self.dogs {
+                let speed =
+                    (dog.velocity[0] * dog.velocity[0] + dog.velocity[2] * dog.velocity[2]).sqrt();
+                let pose = Pose {
+                    position: dog.position,
+                    yaw: dog.yaw,
+                    gait: dog.distance / DOG_STRIDE,
+                    stride: (speed / WALK_SPEED).clamp(0.0, 1.0),
+                };
+                out.push(gltf.mesh(&pose, &self.atlas, &self.store, &self.sun));
             }
         }
 
