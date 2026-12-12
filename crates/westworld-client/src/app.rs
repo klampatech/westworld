@@ -23,7 +23,7 @@ use westworld_sim::{PlayerInput, TICK};
 use crate::audio::Audio;
 use crate::game::{
     AnimalEntity, DogEntity, DoorEntity, Game, HorseEntity, NpcEntity, RemotePlayer, SounderEntity,
-    StakeEntity, StationEntity, WorldClock,
+    StakeEntity, StationEntity, UsableEntity, UseAction, WorldClock,
 };
 use crate::input::{attach, Input};
 use crate::net::{fetch_bytes, fetch_text, get_json, post_json};
@@ -955,19 +955,35 @@ fn frame(app: &Rc<RefCell<App>>, now: f64) {
     } else {
         (clicks, wheel)
     };
-    // `E` is the horse: it asks the server to mount the nearest horse, or to
-    // get off the one this client is riding. The server decides (D30) — a
-    // client cannot put itself on a horse across the country.
+    // `E` is the hand (roadmap F29): it does whatever the server's own
+    // publications say is in reach — get off the horse this client rides,
+    // read the board, trade at the store, or ride the nearest free horse.
+    // The server still decides every one of them (D30/D32): the guess is
+    // built only from what the server published, the board and the store
+    // open only on the yes, and a client cannot put itself on a horse
+    // across the country.
     // The body is built under the borrow this frame already holds; only the
     // sending is handed to a task. Borrowing the cell again here would be a
     // second borrow of a cell that is already mutably borrowed, and the
     // client would panic on the key press.
     if pressed.iter().any(|code| code == "KeyE") {
-        if app.game.mounted.is_some() {
-            let body = dismount_request(&app);
-            spawn_dismount(&cell, body);
-        } else if let Some(body) = mount_request(&app) {
-            spawn_mount(&cell, body);
+        match app.game.use_action() {
+            Some(UseAction::Dismount) => {
+                let body = dismount_request(&app);
+                spawn_dismount(&cell, body);
+            }
+            Some(UseAction::Board) => {
+                spawn_open_board(&cell, app.client.clone());
+            }
+            Some(UseAction::Shop(_)) => {
+                spawn_open_shop(&cell, app.client.clone());
+            }
+            Some(UseAction::Ride) => {
+                if let Some(body) = mount_request(&app) {
+                    spawn_mount(&cell, body);
+                }
+            }
+            None => {}
         }
     }
     // `R` is the waterside: it asks the server to drink. The server decides
@@ -1276,6 +1292,36 @@ fn frame(app: &Rc<RefCell<App>>, now: f64) {
             let shop = answer
                 .get("shop")
                 .and_then(|b| Some([b.get("x")?.as_f64()? as f32, b.get("z")?.as_f64()? as f32]));
+            // What E can open and how far it reaches (roadmap F29): the
+            // usable places the server publishes — the board's face and
+            // the store's counter — each with the reach its own endpoint
+            // measures. The client prompts from them; whether the panel
+            // opens is the server's decision (D30/D32). `--no-town`
+            // publishes no usable places, and this client prompts for
+            // none of them.
+            let usable_list = answer
+                .get("usable")
+                .and_then(|u| u.as_array())
+                .cloned()
+                .unwrap_or_default();
+            let usable: Vec<UsableEntity> = usable_list
+                .iter()
+                .filter_map(|u| {
+                    Some(UsableEntity {
+                        kind: u.get("kind")?.as_str()?.to_string(),
+                        position: [u.get("x")?.as_f64()? as f32, u.get("z")?.as_f64()? as f32],
+                        radius: u.get("radius").and_then(|r| r.as_f64()).unwrap_or(0.0) as f32,
+                        name: u
+                            .get("name")
+                            .and_then(|n| n.as_str())
+                            .map(|n| n.to_string()),
+                    })
+                })
+                .collect();
+            let mount_reach = answer
+                .get("mount_reach")
+                .and_then(|m| m.as_f64())
+                .unwrap_or(0.0) as f32;
             // The herd: bodies the server owns (D30), published like every
             // other body. A country with no herd publishes an empty list, and
             // the client draws no animals — which is the negative control
@@ -1413,6 +1459,8 @@ fn frame(app: &Rc<RefCell<App>>, now: f64) {
             app.town = town;
             app.board_pos = board;
             app.shop_pos = shop;
+            app.game.set_usable(usable);
+            app.game.set_mount_reach(mount_reach);
             app.game.set_entities(entities);
             app.game.set_world_state(npcs, clock);
             app.game.set_animals(animals);
@@ -1584,13 +1632,13 @@ fn frame(app: &Rc<RefCell<App>>, now: f64) {
     app.renderer.draw(&frame, &palette);
 }
 
-/// The request that asks the server to put this client on the nearest horse.
-/// `None` when there is no horse to ask about. The client does not decide
-/// whether it may ride: the server measures the distance against its own
-/// position for the player and refuses if the horse is out of reach, is
-/// already ridden, or does not exist.
+/// The request that asks the server to put this client on the nearest
+/// horse no one rides. `None` when there is no free horse to ask about.
+/// The client does not decide whether it may ride: the server measures
+/// the distance against its own position for the player and refuses if
+/// the horse is out of reach, is already ridden, or does not exist.
 fn mount_request(app: &App) -> Option<String> {
-    let (id, _) = app.game.nearest_horse()?;
+    let (id, _) = app.game.nearest_free_horse()?;
     Some(serde_json::json!({ "client": app.client, "horse": id }).to_string())
 }
 
@@ -2702,6 +2750,13 @@ pub fn hud() -> String {
                 })
             }),
             "shop_refusal": app.shop_refusal,
+            // What E will do, from the server's own publications
+            // (roadmap F29): the prompt's words and kind, so the page can
+            // name the thing in reach. The client computes nothing the
+            // server did not publish.
+            "use_prompt": app.game.use_prompt().map(|(text, kind)| {
+                serde_json::json!({ "text": text, "kind": kind })
+            }),
             // Where the store stands and how far the body is from it, as
             // the server published it (Phase 2, F1) — the same shape and
             // the same rule as the board's: the distance is for the hint,

@@ -3,6 +3,97 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+## 2026-12-11 — The hand: roadmap F29, walk up and use it
+
+→ **D151** (**D150 left open as a gap** — the art track's in-flight branch
+→ `feat/d147-telegraph-and-rumours` was working beside this one and its next
+→ claim would be D150; the merged log's numbers win, so this unit took the
+→ next free one): the town's verbs are found by walking to them. The server
+→ publishes `usable` in `GET /entities` — the board's face and the store's
+→ counter, each with the reach its own endpoint measures (`BOARD_REACH` /
+→ `SHOP_REACH` = 5.0, the store's name "General Store") — and `mount_reach`
+→ (3.5); `--no-town` publishes none of them. The client computes one guess
+→ (`game.rs::use_action`): mounted → dismount; else the nearest thing in
+→ reach — a place or a free horse, nearest wins, a tie goes to the place —
+→ and `E` dispatches it: board read, store read, mount, dismount. Every one
+→ is answered by the server (D30/D32); the prompt can never promise what a
+→ validation would refuse, because the publication is built from the
+→ validation constants themselves. The HUD's `#use-prompt` bar names what
+→ `E` will do — "E — read the board", "E — shop at the General Store",
+→ "E — ride", "E — dismount" — in the HUD's own monospace, `pointer-events:
+→ none`; the `N`/`G` keydown branches are **gone**; the static help line
+→ reads "E use"; `mount_request` asks for the nearest **free** horse, the
+→ one the prompt names.
+
+→ **Verified** (all run 2026-12-11, worktree `westworld-features`):
+→ `cargo fmt --all` clean; `cargo test --workspace` **664 passed, 0 failed**
+→ (asset-gen 97, client lib **216** — the **10 new native F29 tests**,
+→ server **131** — the new publication test, world 91, core 78, sim 47,
+→ 4 integration; 2 probe tests ignored as before); `cargo clippy
+→ --workspace --all-targets -- -D warnings` clean — two `map_or(true, …)`
+→ sites were fixed to `is_none_or`, not silenced — and `cargo clippy -p
+→ westworld-client --target wasm32-unknown-unknown -- -D warnings` clean;
+→ both release builds + `tools/build-wasm.sh` green (`target/wasm-release/
+→ client.js` fresh); `cargo run -p asset-gen -- check` **326 checks, 0
+→ failures**.
+
+→ **Proved in a browser** (`tools/proofs/use-reach.py`, new — four servers
+→ on 8480–8483, each town server its own throwaway root of symlinks: spawn
+→ `31,21` (the board), `26,38` (the counter), `-3,-57` (the far hand), and
+→ a `--no-town` control; all `--hour 11 --day-length 86400`, `?edit=0`,
+→ run 1, every check passed): the server publishes board @ (29.5, 21.0)
+→ r 5.0, shop @ (25.0, 38.5) r 5.0 name "General Store", mount_reach 3.5
+→ (compared at 1e-6). At the board the prompt "E — read the board" shows
+→ (the DOM's own text and hidden flag, not a guess from pixels), `E` opens
+→ the board — eight cards — ESC closes it and the prompt returns. **The
+→ negative controls**: `N` and `G` open nothing (the panel stays "none"
+→ after each). The walk: from (31.5, 64.0, 21.5) toward the saloon's horse
+→ the prompt flips to "E — ride" at (32.1, 64.0, 21.8) — nearest horse
+→ 1.556 — `E` mounts (id 0, no refusal), the prompt becomes "E — dismount",
+→ `E` again gets the body down and the prompt offers the ride once more. At
+→ the counter the prompt "E — shop at the General Store" shows and `E`
+→ opens the store (head "General Store — day 1"). Far from town the prompt
+→ is absent and `E` opens nothing (the panel stays "none"). `--no-town`
+→ publishes `usable: null` and keeps `mount_reach`. The edit log is **0 → 0**
+→ and the consoles stayed clean. **Seven pictures** under `docs/proofs/`
+→ (`f29-01-board-prompt` … `f29-07-far-no-prompt`). The existing horse
+→ proof's path — walk with `W`, mount with `E` — is the same path this
+→ proof walked, so F29's E is horse.py's E with one more thing to find.
+
+→ **NOT verified**: a **human playtest** — whether the hand *feels* right
+→ is Kyle's call, and the pictures are the closest thing on offer. The
+→ prompt's **face** is the HUD monospace as a placeholder: the art half
+→ (the D80 sign painter's face + a mark over the thing in reach, named in
+→ F28's entry as the art track's) is **not landed** — the machinery is, and
+→ the face drops onto it when the art half does.
+
+→ **The saloon has nothing to open yet**: the server's saloon is the
+→ swinging doors (D112's mechanism, F6), and its panel is the Tier B F6
+→ feature. F29's done-when lists it; the machinery covers it the day one
+→ exists — one `usable` entry and one `UseAction` arm — and until then the
+→ feature is whole for every place that exists to open.
+
+→ **A decision for Kyle — the bench.** F29's done-when lists the bench among
+→ the panels `E` opens. No bench prop stands in the world (the art track's
+→ column — a place-binding needs a model to walk up to), the bench is the
+→ player's own grid rather than a town place, and Kyle's quote named only
+→ the store and the board. This unit **kept the bench on `B`** (D151
+→ records the deviation). If Kyle wants the bench on `E` too: the art track
+→ adds a bench prop, then this track adds one `usable` entry (kind
+→ "bench", the prop's position, a reach) and one `UseAction::Bench` arm —
+→ the machinery is already general; only the prop is missing.
+
+ROADMAP F29 COMPLETE
+
+- **The ONE next task: F30 — Sixty frames a second.** The client holds 60
+  fps on the release build in the real town, measured by the client's own
+  ms/frame readout (the harness's frame time is a floor, not the player's
+  cost), and the mesher's cost is out of the frame — it runs on the
+  browser's main thread today, which is the difference between a 38 ms
+  frame and a half-second freeze. Measure before you change: the client's
+  own readout in the same town, before and after, both reported. No art
+  half.
+
 ## 2026-12-11 — The town moves like a town: roadmap F28, the slideshow dies client-side
 
 → **D149**: every published body — the townsman, the herd, the horses, the

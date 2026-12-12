@@ -1344,6 +1344,14 @@ async fn entities(State(state): State<Arc<AppState>>) -> Response {
         let (sx, sz) = shop_face();
         serde_json::json!({ "x": sx, "z": sz, "name": westworld_world::town::SHOP_NAME })
     });
+    // What E can open and how far it reaches (roadmap F29): the usable
+    // places the server publishes, each with the reach its own endpoint
+    // measures, so the client's prompt can never promise what a
+    // validation would refuse. The mount reach goes with them: it is the
+    // constant the mount handler measures with, and the horses move, so
+    // they stay in their own list. `--no-town` publishes no usable
+    // places, the negative control the board and the shop use.
+    let usable = town.as_ref().map(|_| usable_places());
     let horses = state
         .horses
         .lock()
@@ -1489,6 +1497,8 @@ async fn entities(State(state): State<Arc<AppState>>) -> Response {
             "town": town,
             "board": board,
             "shop": shop,
+            "usable": usable,
+            "mount_reach": horses::MOUNT_REACH,
             "doors": door_list,
             "clock": {
                 "hour": clock.hour(),
@@ -2672,6 +2682,72 @@ fn shop_face() -> (f32, f32) {
         westworld_world::town::SHOP_FACE[0],
         westworld_world::town::SHOP_FACE[1],
     )
+}
+
+/// The usable places (roadmap F29): every place a panel is bound to the
+/// ground, with the reach its own endpoint measures. Built from the same
+/// constants the validations use — `BOARD_REACH` for `GET /board`,
+/// `SHOP_REACH` for `GET /shop` — so a prompt the client draws can never
+/// promise a panel this server would refuse. `--no-town` publishes none,
+/// the negative control the board and the shop use.
+fn usable_places() -> Vec<serde_json::Value> {
+    let (bx, bz) = board_face();
+    let (sx, sz) = shop_face();
+    vec![
+        serde_json::json!({
+            "kind": "board",
+            "x": bx,
+            "z": bz,
+            "radius": board::BOARD_REACH,
+        }),
+        serde_json::json!({
+            "kind": "shop",
+            "x": sx,
+            "z": sz,
+            "radius": shop::SHOP_REACH,
+            "name": westworld_world::town::SHOP_NAME,
+        }),
+    ]
+}
+
+#[cfg(test)]
+mod usable_tests {
+    use super::usable_places;
+
+    #[test]
+    fn every_usable_place_carries_the_reach_its_endpoint_measures() {
+        let places = usable_places();
+        assert_eq!(places.len(), 2, "the town has two place-bound panels");
+        let board = &places[0];
+        assert_eq!(board["kind"], "board");
+        assert_eq!(
+            board["x"].as_f64(),
+            Some(westworld_world::town::BOARD_FACE[0] as f64)
+        );
+        assert_eq!(
+            board["z"].as_f64(),
+            Some(westworld_world::town::BOARD_FACE[1] as f64)
+        );
+        assert_eq!(
+            board["radius"].as_f64(),
+            Some(super::board::BOARD_REACH as f64)
+        );
+        let shop = &places[1];
+        assert_eq!(shop["kind"], "shop");
+        assert_eq!(
+            shop["x"].as_f64(),
+            Some(westworld_world::town::SHOP_FACE[0] as f64)
+        );
+        assert_eq!(
+            shop["z"].as_f64(),
+            Some(westworld_world::town::SHOP_FACE[1] as f64)
+        );
+        assert_eq!(
+            shop["radius"].as_f64(),
+            Some(super::shop::SHOP_REACH as f64)
+        );
+        assert_eq!(shop["name"], westworld_world::town::SHOP_NAME);
+    }
 }
 
 /// How far a position is from the store's counter, horizontally.
