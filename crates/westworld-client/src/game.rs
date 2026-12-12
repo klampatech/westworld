@@ -16,7 +16,9 @@ use westworld_sim::{
 };
 
 use crate::gltf::GltfModel;
-use crate::math::{cross, look_at, multiply, normalize, perspective, view_direction, Mat4};
+use crate::math::{
+    cross, look_at, multiply, normalize, perspective, project, view_direction, Mat4,
+};
 use crate::mesh::{mesh_chunk, Mesh, Sun};
 use crate::model_mesh::{mesh_model, seat, Pose};
 use crate::predict::{Plan, Predictor};
@@ -103,6 +105,30 @@ pub struct UsableEntity {
     /// wears no name.
     pub name: Option<String>,
 }
+
+/// One mark the page may draw over a thing that is in reach (roadmap
+/// F29's art half, D152): where the thing's anchor lands on the screen, in
+/// normalized device coordinates, and what the thing is. The client owns
+/// the arithmetic — the mark rides the frame's own camera — and the page
+/// owns the pixels: a mark is a shape, not a glyph, so the type system is
+/// not involved (D82).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ReachMark {
+    /// What wears the mark: `board`, `shop`, or `horse`.
+    pub kind: &'static str,
+    /// Where the anchor lands on the screen: -1 is the left/bottom edge,
+    /// +1 the right/top. The page maps it to CSS pixels.
+    pub ndc: [f32; 2],
+}
+
+/// How far above a place's own ground its mark floats (D152): high enough
+/// to clear a reader's head and the board's top, low enough to still read
+/// as standing over the thing itself.
+pub const MARK_LIFT: f32 = 2.7;
+
+/// How far above a horse's hooves its mark floats (D152): over the
+/// withers, clear of a rider's hat.
+pub const MARK_HORSE_LIFT: f32 = 1.9;
 
 /// What `E` does, as the server's publications say it should (roadmap
 /// F29): the client's guess at the action, built only from what the
@@ -1129,6 +1155,111 @@ impl Game {
             UseAction::Ride => Some(("E — ride".to_string(), "horse")),
             UseAction::Dismount => Some(("E — dismount".to_string(), "dismount")),
         }
+    }
+
+    /// The marks the page may draw over the things in reach (roadmap
+    /// F29's art half, D152): every usable place standing within its own
+    /// reach, and every free horse within the published mount reach — and
+    /// nothing else. A mounted body wears no marks at all: `E` answers for
+    /// its own horse first (D151), so a place's mark from the saddle would
+    /// promise what `E` would refuse. Each mark is projected with the
+    /// frame's own view-projection, ease and all, so it sits over the thing
+    /// the player sees and not over where the server last published it.
+    pub fn reach_marks(&self, aspect: f32, ease: [f32; 3]) -> Vec<ReachMark> {
+        if self.mounted.is_some() {
+            return Vec::new();
+        }
+        let vp = self.view_proj_at(aspect, ease);
+        let p = self.sim.state().position;
+        let mut out = Vec::new();
+        for u in &self.usable {
+            let dx = u.position[0] - p[0];
+            let dz = u.position[1] - p[2];
+            let d = (dx * dx + dz * dz).sqrt();
+            if d > u.radius {
+                continue;
+            }
+            let kind = match u.kind.as_str() {
+                "board" => "board",
+                "shop" => "shop",
+                _ => continue,
+            };
+            let ground = self.ground_surface(u.position[0], u.position[1], p[1]);
+            if let Some(mark) = self.mark_at(
+                &vp,
+                kind,
+                [u.position[0], ground + MARK_LIFT, u.position[1]],
+            ) {
+                out.push(mark);
+            }
+        }
+        if self.mount_reach > 0.0 {
+            for h in &self.entities {
+                // A horse somebody rides is not free: the reach `E` guesses
+                // with measures the free horses only (D151), and the mark
+                // follows the same rule.
+                if h.rider.is_some() {
+                    continue;
+                }
+                let dx = h.position[0] - p[0];
+                let dy = h.position[1] - p[1];
+                let dz = h.position[2] - p[2];
+                let d = (dx * dx + dy * dy + dz * dz).sqrt();
+                if d > self.mount_reach {
+                    continue;
+                }
+                // The reach is measured on the published position — the
+                // server's number, the same one `use_action` guesses with —
+                // and the anchor rides the drawn one, so the mark sits over
+                // the horse the player sees (D148).
+                if let Some(mark) = self.mark_at(
+                    &vp,
+                    "horse",
+                    [h.drawn[0], h.drawn[1] + MARK_HORSE_LIFT, h.drawn[2]],
+                ) {
+                    out.push(mark);
+                }
+            }
+        }
+        out
+    }
+
+    /// One mark, projected: `None` when the anchor is behind the camera or
+    /// off the frame — a mark the camera does not carry is no mark, and the
+    /// page hides it. The small margin keeps a mark half-over the edge from
+    /// popping out a whole mark's width before it is whole.
+    fn mark_at(&self, vp: &Mat4, kind: &'static str, anchor: [f32; 3]) -> Option<ReachMark> {
+        // The view-projection's w is the distance along the view axis: a
+        // point behind the eye has w at or below zero, and dividing by it
+        // would mirror the point to a place that reads as in front.
+        let w = vp[3] * anchor[0] + vp[7] * anchor[1] + vp[11] * anchor[2] + vp[15];
+        if w <= NEAR {
+            return None;
+        }
+        let ndc = project(vp, anchor);
+        if ndc[0].abs() > 1.05 || ndc[1].abs() > 1.05 {
+            return None;
+        }
+        Some(ReachMark {
+            kind,
+            ndc: [ndc[0], ndc[1]],
+        })
+    }
+
+    /// The surface a mark stands on in a column: the top of the topmost
+    /// solid block plus one — the same rule the placement sites hold to
+    /// (D148) — with the player's own ground as the fallback where the
+    /// column's chunk has not arrived (a place in reach is a place the
+    /// player stands next to, and the player's ground is the town's).
+    fn ground_surface(&self, x: f32, z: f32, fallback: f32) -> f32 {
+        let ix = x.floor() as i32;
+        let iz = z.floor() as i32;
+        for y in (0..CHUNK_H).rev() {
+            if self.store.solid(ix, y as i32, iz) {
+                return y as f32 + 1.0;
+            }
+        }
+        fallback
     }
 
     /// This frame's entity geometry: a horse for every horse the server
@@ -3417,5 +3548,137 @@ mod tests {
         game.set_entities(vec![horse(0, [33.5, 64.0, 22.5], None)]);
         game.set_mount_reach(3.5);
         assert_eq!(game.use_action(), Some(UseAction::Board));
+    }
+
+    // ---- roadmap F29's art half (D152): the marks over the things in
+    // reach. The client owns the projection — the same camera the frame is
+    // drawn with — and these tests are that arithmetic's own proof: a mark
+    // lands where the anchor is, behind the camera is no mark, out of reach
+    // is no mark, and a mounted body wears none.
+
+    #[test]
+    fn a_place_in_reach_wears_a_mark_over_its_face() {
+        // The body stands four blocks from the board's face, looking at it.
+        // The chunk has not arrived, so the ground is the player's own (the
+        // D148 fallback), and the mark floats MARK_LIFT above it: the
+        // anchor sits above the eye and straight ahead, so the mark lands
+        // above the centre of the frame and on its centre line.
+        let mut game = Game::new(manifest());
+        game.teleport([29.5, 64.0, 25.0]);
+        game.set_usable(vec![usable("board", 29.5, 21.0, 5.0, None)]);
+        game.yaw = 0.0;
+        game.pitch = 0.0;
+        let marks = game.reach_marks(16.0 / 9.0, [0.0; 3]);
+        assert_eq!(marks.len(), 1, "the board in reach wears exactly one mark");
+        assert_eq!(marks[0].kind, "board");
+        assert!(
+            marks[0].ndc[0].abs() < 0.01,
+            "the mark is off the centre line: {:?}",
+            marks[0].ndc
+        );
+        // 1/tan(35°) × 1.08 / 4.0 ≈ 0.386: the anchor is 1.08 above the
+        // eye (66.7 against 65.62) and four blocks ahead.
+        assert!(
+            (0.30..0.48).contains(&marks[0].ndc[1]),
+            "the mark is not over the board's face: {:?}",
+            marks[0].ndc
+        );
+    }
+
+    #[test]
+    fn a_mark_behind_the_camera_is_not_drawn() {
+        // The same body turned around: the board stands behind the eye, and
+        // a mark behind the camera would project to a mirrored point that
+        // reads as being in front — so it is no mark at all.
+        let mut game = Game::new(manifest());
+        game.teleport([29.5, 64.0, 25.0]);
+        game.set_usable(vec![usable("board", 29.5, 21.0, 5.0, None)]);
+        game.yaw = std::f32::consts::PI;
+        assert!(game.reach_marks(16.0 / 9.0, [0.0; 3]).is_empty());
+    }
+
+    #[test]
+    fn a_place_outside_its_reach_wears_no_mark() {
+        let mut game = Game::new(manifest());
+        game.teleport([-3.5, 64.0, -57.5]);
+        game.set_usable(vec![usable("board", 29.5, 21.0, 5.0, None)]);
+        assert!(game.reach_marks(16.0 / 9.0, [0.0; 3]).is_empty());
+    }
+
+    #[test]
+    fn a_free_horse_in_the_mount_reach_wears_a_mark_over_its_back() {
+        let mut game = Game::new(manifest());
+        game.teleport([8.5, 64.0, 12.0]);
+        game.set_entities(vec![horse(0, [8.5, 64.0, 8.6], None)]);
+        game.set_mount_reach(3.5);
+        game.yaw = 0.0;
+        let marks = game.reach_marks(16.0 / 9.0, [0.0; 3]);
+        assert_eq!(marks.len(), 1, "the free horse in reach wears one mark");
+        assert_eq!(marks[0].kind, "horse");
+        // The anchor is MARK_HORSE_LIFT over the hooves: 0.28 above the
+        // eye at 3.4 blocks — a mark just above the centre line.
+        assert!(
+            (0.05..0.25).contains(&marks[0].ndc[1]),
+            "the mark is not over the horse's back: {:?}",
+            marks[0].ndc
+        );
+    }
+
+    #[test]
+    fn a_horse_somebody_rides_wears_no_mark() {
+        let mut game = Game::new(manifest());
+        game.teleport([8.5, 64.0, 12.0]);
+        game.set_entities(vec![horse(0, [8.5, 64.0, 8.6], Some("other"))]);
+        game.set_mount_reach(3.5);
+        assert!(game.reach_marks(16.0 / 9.0, [0.0; 3]).is_empty());
+    }
+
+    #[test]
+    fn a_mounted_body_wears_no_marks() {
+        // From the saddle `E` answers for its own horse first (D151): a
+        // place's mark would promise what `E` would refuse, so the mounted
+        // body wears nothing — not the board in reach, not the free horse.
+        let mut game = Game::new(manifest());
+        game.teleport([29.5, 64.0, 25.0]);
+        game.set_usable(vec![usable("board", 29.5, 21.0, 5.0, None)]);
+        game.set_entities(vec![horse(0, [30.0, 64.0, 24.0], None)]);
+        game.set_mount_reach(3.5);
+        game.set_mounted(Some(0));
+        assert!(game.reach_marks(16.0 / 9.0, [0.0; 3]).is_empty());
+    }
+
+    #[test]
+    fn the_mark_follows_the_drawn_horse_not_the_publication() {
+        // D148's rule, a mark's width wide: the reach is measured on the
+        // published position (the server's number), and the anchor rides
+        // the drawn one — so the mark sits over the horse the player sees
+        // even between publications, when the drawn body has carried past.
+        let mut game = Game::new(manifest());
+        game.teleport([8.5, 64.0, 12.0]);
+        let mut h = horse(0, [8.5, 64.0, 8.5], None);
+        h.drawn = [9.5, 64.0, 8.5];
+        game.set_entities(vec![h]);
+        game.set_mount_reach(3.5);
+        game.yaw = 0.0;
+        let marks = game.reach_marks(16.0 / 9.0, [0.0; 3]);
+        assert_eq!(marks.len(), 1);
+        assert!(
+            marks[0].ndc[0] > 0.05,
+            "the mark did not follow the drawn horse to the right: {:?}",
+            marks[0].ndc
+        );
+    }
+
+    #[test]
+    fn the_ground_scan_finds_the_surface_and_falls_back_off_chunk() {
+        // A column with a plank at y 60 stands on the surface at 61 — the
+        // D148 rule the placement sites hold to — and a column whose chunk
+        // has not arrived falls back to the ground the player stands on.
+        let mut game = Game::new(manifest());
+        let mut chunk = Chunk::empty(0, 0);
+        chunk.set(10, 60, 10, block_id("plank"));
+        game.store.insert(chunk);
+        assert_eq!(game.ground_surface(10.5, 10.5, 0.0), 61.0);
+        assert_eq!(game.ground_surface(2.5, 2.5, 64.0), 64.0);
     }
 }

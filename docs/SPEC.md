@@ -1418,6 +1418,58 @@ This spec is ready to be built when:
 
 Each decision is atomic: when, what, why, and what was rejected.
 
+**D152 — 2026-12-11 — The prompt wears the sign painter's face, and the
+things in reach wear the town's marks.** Roadmap F29's art half. D151
+shipped the machinery — the server publishes what it reaches, `E` is the one
+key — and left the prompt in the HUD monospace as a placeholder, naming the
+face and the mark as the art track's. Two decisions, one rule each.
+
+**The prompt's face is the sign painter's.** D82's rule is that the job
+picks the face, and the workman's readouts — the status line, the hotbar,
+the debug — stay monospace, because a readout is not a document. But the use
+prompt is not a readout: it is the town's voice naming what stands at your
+feet — "E — read the board", "E — shop at the General Store" — and naming a
+place is the sign painter's job. So `#use-prompt` wears **Rye**, the same
+family as the title and the panel heads, at 16px with the house lettering,
+paper on a dark plank with a painted frame (a hairline inside a border), and
+the em-dash is inside the embedded subset — checked against the woff2's cmap
+before the picture was shot, because a missing glyph is a tofu box, not a
+font choice. The readouts keep the workman's face; the prompt joins the
+sign painter.
+
+**What is in reach wears a mark: a painted tack of horizon gold.** The
+client exports `reach_marks` on `hud()` — every usable place standing within
+its own published reach, and every free horse within the published mount
+reach — each projected with the **frame's own view-projection** (`view_proj_at`,
+ease and all), so a mark sits over the thing the player sees and not over
+where the server last published it. The reach is measured on the published
+position (the server's number, the same one the prompt's guess uses) and the
+anchor rides the **drawn** one (D148's rule: the mark follows the body the
+player sees, even between publications). A **mounted body wears no marks**:
+from the saddle `E` answers for its own horse first (D151), so a place's mark
+from the saddle would promise what `E` would refuse. The page draws each mark
+as a rotated-square tack — **a shape, not a glyph**: the embedded Rye subset
+carries no star, and a font-dependent mark is a mark that tofus on a machine
+with a different subset — horizon gold with an ink border, bobbing on a slow
+per-mark phase sine so two marks never rise as one. A mark is hidden with the
+panel exactly as the prompt is, and it never takes the mouse (D121). The
+anchor floats `MARK_LIFT` = 2.7 above the place's own ground — the top of the
+topmost solid block plus one, D148's surface rule, with the player's own
+ground as the fallback where the column's chunk has not arrived — and
+`MARK_HORSE_LIFT` = 1.9 above a horse's hooves, over the withers. Behind the
+camera, or off the frame, is no mark: a mark the camera does not carry is no
+mark.
+
+**Rejected**: canvas-drawn marks (every glyph and every overlay in the game
+is DOM, and a canvas mark fights the mesher for the frame); a glyph mark (the
+subset carries no star — the check is the cmap, not the wish); a depth-tested
+3D marker mesh (the renderer has no unlit path, a shaded diamond reads as a
+piece of the town's clutter, and a DOM tack reads the same at any distance
+and any light); marking horses at all times (a mark across town is noise — a
+mark appears where `E` would answer, and nowhere else); a bench prop in this
+unit (D151 left the bench on `B` pending Kyle's answer, and the prop is
+conditional on that answer, not on this unit).
+
 **D151 — 2026-12-11 — The hand: one `E` key, and the server publishes what
 it reaches.** Roadmap F29. Kyle: *"For any of the menus that have a location
 (like the store, or the board) we should just be able to walk up to that
