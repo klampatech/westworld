@@ -61,13 +61,36 @@
     border-radius: 3px; pointer-events: none; }
   #note.hidden { display: none; }
   /* The prompt (roadmap F29): what `E` will do, named while the thing is
-     in reach — the HUD's own voice. It never takes the mouse: a
-     pointer-lock proof clicks the canvas centre, and an overlay above it
-     eats the click (the title screen's lesson, D121). */
+     in reach. It wears the sign painter's face (D152): the prompt is the
+     town's voice naming a place — the sign painter's job, not the
+     workman's readout — so it is Rye on a painted plank, the same family
+     as the title and the panel heads (D82). The workman's readouts (the
+     status line, the hotbar, the debug) stay monospace. It never takes
+     the mouse: a pointer-lock proof clicks the canvas centre, and an
+     overlay above it eats the click (the title screen's lesson, D121). */
   #use-prompt { position: fixed; left: 50%; bottom: 24%; transform: translateX(-50%);
-    padding: 6px 14px; background: rgba(27,20,16,.72); border: 1px solid rgba(232,220,200,.22);
-    border-radius: 3px; pointer-events: none; }
+    padding: 7px 18px; background: rgba(27,20,16,.82);
+    border: 1px solid rgba(232,220,200,.3);
+    box-shadow: 0 0 0 3px rgba(27,20,16,.45), inset 0 0 0 1px rgba(232,220,200,.08);
+    border-radius: 2px; pointer-events: none;
+    font-family: 'Rye', ui-serif, Georgia, serif;
+    font-size: 20px; letter-spacing: .02em; color: var(--paper);
+    text-shadow: 0 1px 0 rgba(0,0,0,.55); white-space: nowrap; }
   #use-prompt.hidden { display: none; }
+  /* The marks over the things in reach (roadmap F29's art half, D152): a
+     painted tack of horizon gold over each thing `E` can use, bobbing
+     gently — the town's way of saying "here". The client owns the
+     arithmetic (the projection rides the frame's own camera, and what is
+     in reach is the server's publication); the page owns the pixels. A
+     mark is a shape, not a glyph, so no font is involved (D82), and it
+     never takes the mouse (D121's overlay lesson). */
+  #reach-marks { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+  .reach-mark { position: absolute; left: 0; top: 0; width: 11px; height: 11px;
+    margin: -7px 0 0 -7px; background: rgba(250,194,107,.92);
+    border: 2px solid rgba(42,29,23,.8); border-radius: 1px;
+    box-shadow: 0 0 8px rgba(250,194,107,.35), 0 1px 3px rgba(27,20,16,.6);
+    transform: rotate(45deg); will-change: transform; }
+  .reach-mark.hidden { display: none; }
   /* The craft bar: the recipes the body's pack can run (D60). Display only —
      the server owns the pack and the graph, and a click is a request. */
   #craftbar { position: fixed; right: 16px; bottom: 16px; display: flex;
@@ -457,6 +480,7 @@
 <div id="craftbar"></div>
 <div id="note" class="hidden"></div>
 <div id="use-prompt" class="hidden"></div>
+<div id="reach-marks"></div>
 <div id="status">loading the country…</div>
 <script type="module">
 import init, { start, hud, set_look, teleport, set_sensitivity, hotbar, select_slot, set_edits, set_reconcile, set_ease, edit_at_crosshair, block_at, eye, mount_nearest, dismount, horses, animals, dogs, npcs, players, doors, ui_click, play_sound, set_volume, crafts, craft, craft_grid, item_view, ui_spec, set_panel, open_text, pack_view, eat_item, open_board, board_view, accept_posting, open_shop, shop_view, buy_item, sell_item } from "/client.js";
@@ -469,6 +493,7 @@ const hotbarEl = document.getElementById("hotbar");
 const craftbarEl = document.getElementById("craftbar");
 const noteEl = document.getElementById("note");
 const usePromptEl = document.getElementById("use-prompt");
+const reachMarksEl = document.getElementById("reach-marks");
 
 // Diagnostics live in the address: `?edit=0` turns the edits off so a proof
 // capture cannot change the world it measures (D38); `?reconcile=0` turns the
@@ -540,12 +565,51 @@ const bar = (v, n = 10) => {
   return "▰".repeat(filled) + "▱".repeat(n - filled);
 };
 
+// The marks over the things in reach (roadmap F29's art half, D152): one
+// painted tack per mark the client published, positioned by the frame's own
+// projection and bobbing on the page's clock. The client owns the
+// arithmetic — what is in reach is the server's publication, and where it
+// lands on the screen is the frame's own camera — and the page owns the
+// pixels. A mark is hidden with the panel, exactly as the prompt is, and
+// it never takes the mouse (D121's overlay lesson).
+let markPool = [];
+function paintMarks(state) {
+  const marks =
+    state.panel === "none" && Array.isArray(state.reach_marks) ? state.reach_marks : [];
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  const now = performance.now();
+  for (let i = 0; i < marks.length; i++) {
+    let el = markPool[i];
+    if (!el) {
+      el = document.createElement("div");
+      el.className = "reach-mark";
+      reachMarksEl.appendChild(el);
+      markPool[i] = el;
+    }
+    const m = marks[i];
+    // NDC -1..1 maps to the viewport's full width and height; the page
+    // inverts y, because NDC's +y is up and the screen's is down.
+    const x = (m.x * 0.5 + 0.5) * w;
+    const y = (1 - (m.y * 0.5 + 0.5)) * h;
+    // The bob: a slow sine, each mark a little out of phase, so two marks
+    // in one frame do not rise and fall as one.
+    const bob = Math.sin(now / 640 + i * 2.1) * 3;
+    el.style.transform = `translate(${x.toFixed(1)}px, ${(y + bob).toFixed(1)}px) rotate(45deg)`;
+    el.classList.remove("hidden");
+  }
+  for (let i = marks.length; i < markPool.length; i++) {
+    markPool[i].classList.add("hidden");
+  }
+}
+
 function paint(state) {
   if (!state.ready) {
     hudEl.textContent = "westworld\nwaiting for the server…";
     return;
   }
   statusEl.classList.add("hidden");
+  paintMarks(state);
   const p = state.position;
   hudEl.textContent =
     `pos   ${fmt(p[0])} ${fmt(p[1])} ${fmt(p[2])}  ${state.grounded ? "ground" : "air"}\n` +

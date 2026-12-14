@@ -2757,6 +2757,21 @@ pub fn hud() -> String {
             "use_prompt": app.game.use_prompt().map(|(text, kind)| {
                 serde_json::json!({ "text": text, "kind": kind })
             }),
+            // The marks over the things in reach (roadmap F29's art half,
+            // D152): every usable place in its own reach and every free
+            // horse in the mount reach, projected with the frame's own
+            // camera. The client owns the arithmetic — what is in reach is
+            // the server's publication (D30), and where it lands on the
+            // screen is the frame's own view-projection — and the page owns
+            // the pixels: a mark is a shape, not a glyph (D82).
+            "reach_marks": app
+                .game
+                .reach_marks(aspect_of(&app), app.predictor.ease)
+                .iter()
+                .map(|m| {
+                    serde_json::json!({ "kind": m.kind, "x": m.ndc[0], "y": m.ndc[1] })
+                })
+                .collect::<Vec<_>>(),
             // Where the store stands and how far the body is from it, as
             // the server published it (Phase 2, F1) — the same shape and
             // the same rule as the board's: the distance is for the hint,

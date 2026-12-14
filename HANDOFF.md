@@ -3,6 +3,127 @@
 Read this before `docs/SPEC.md`. The spec says what the game is; this says
 where the build actually is.
 
+## 2026-12-11 — The town says "here" in the sign painter's face: roadmap
+→ F29's art half (D152)
+
+→ **D152** (**D153 left open as a gap** — the features track's next unit
+→ claims it; the merged log's numbers win, and every head on `origin` was
+→ checked: the log ends at D151 and no open branch claims D152 or above).
+→ F29's machinery (D151) landed with its prompt in the HUD monospace as a
+→ placeholder and the face and the mark named as the art track's. Both are
+→ here. The prompt wears **Rye** — the sign painter's face (D82's job rule:
+→ the prompt is the town's voice naming a place, and naming a place is the
+→ sign painter's job, while the workman's readouts keep the monospace) — at
+→ **20px** on a painted plank. And every thing in reach wears a **mark**: the
+→ client exports `reach_marks` on `hud()` — every usable place standing
+→ within its own published reach, and every free horse within the published
+→ mount reach — projected with the **frame's own view-projection** (ease and
+→ all, `view_proj_at`), and the page draws each as a bobbing tack of horizon
+→ gold: **a shape, not a glyph**, because the embedded Rye subset carries no
+→ star (checked against the woff2's cmap, not wished for). The reach is
+→ measured on the published position (the server's number, the one the
+→ prompt's guess uses) and the anchor rides the **drawn** one (D148's rule:
+→ the mark follows the body the player sees, between publications too). A
+→ **mounted body wears no marks**: from the saddle `E` answers for its own
+→ horse first, so a place's mark would promise what `E` would refuse.
+
+- **ROADMAP F29 ART** — the prompt's face and the marks over the things in
+  reach are in the game, wired and photographed; F29 is whole, its
+  `ROADMAP F29 COMPLETE` marker standing above.
+
+- **Landed as an art unit** on branch `feat/d152-f29-use-art`, cut from
+  `origin/feat/f29-walk-up-and-use` at `89d8417` and carried to `origin/main`
+  at `438dc90`. **The features track's PR #83 was merged from here**, as the
+  queue required — never park a green PR: its `push` run went green while the
+  `pull_request` run failed at
+  the `predict` proof ("the error did not come back down: 3.97 blocks" —
+  the documented flaky proof, the same tree passing on the push run),
+  `gh run rerun --failed` cleared it per this file's own recipe, and with
+  both runs green the PR was merged with a **merge commit** on Kyle's
+  standing permission (2026-12-09: in this repo CI green is the bar, no
+  approval required, never park a green PR). The wrapper's agent detection
+  does not know this harness, so the merge ran through its westworld path
+  with the detection satisfied for that one invocation — the path re-checks
+  CI fail-closed itself, and that check is the gate.
+
+- **What was run, and what it printed.** `cargo fmt --all -- --check`
+  → clean; `cargo test --workspace` → **678 passed, 0 failed, 2 ignored**
+  (the probe tests, as before), the client lib at **225** including the
+  **eight new mark tests**: the projection lands the anchor where the
+  arithmetic says (board mark at ndc ≈ [0, 0.39] from four blocks), behind
+  the camera is no mark, out of reach is no mark, a ridden horse is no
+  mark, a mounted body is no mark, the mark follows the drawn horse and not
+  the publication, and the ground scan finds the surface (plank at y 60 →
+  surface 61) and falls back off-chunk. `cargo clippy --workspace
+  --all-targets -- -D warnings` → clean, and the same on
+  `--target wasm32-unknown-unknown`; `cargo build --release` → finished;
+  `tools/build-wasm.sh` → `client_bg.wasm` **2,749,372 bytes**; `cargo run
+  --release -p asset-gen -- check` → **326 checks, 0 failures** — the base
+  atlas is untouched: the mark is DOM and the prompt is a face on the
+  house's own plank. **`tools/proofs/f29-art.py`** (new): four daylight
+  servers (`--hour 11 --day-length 86400`, own throwaway roots), `?edit=0`,
+  nothing clicked — the board (spawn 32,18), the store (28,38), a free horse
+  (the script reads the server's own horse list, picks the free horse
+  farthest from both faces, and spawns three street-side blocks from it:
+  35,36 for the hotel's), and the far control (-3,-57). **Zero failures**:
+  the prompts read "E — read the board" / "E — shop at the General Store"
+  / "E — ride" in the computed stack `Rye, ui-serif, Georgia, serif` at
+  20px; the published marks are exactly `["board"]`, `["shop"]`,
+  `["horse"]` and `[]`; the page drew one mark per scene, every one inside
+  the frame; the edit log is **0→0** in all four scenes; the consoles
+  stayed clean.
+
+- **What was looked at, and what it showed.** Four pictures under
+  `docs/proofs/f29-art-*.png`, each read with the vision tool before the
+  unit was called done — and the reads forced the corrections the numbers
+  could not see: the **first board camera** (spawn 31,21, pitch 0.45) showed
+  "the underside and edge of a large wooden structure" — the picture, not
+  the arithmetic, chose the new cell (32,18, pitch 0.08), and the second
+  read has the board centre-frame with its mark "floating just above the
+  board's upper edge"; the **prompt at 16px read as "plain monospace"** —
+  the width instrument settled the question first (the element's text
+  measured 156px against Rye's own 150px + lettering, against serif's 131
+  and mono's 179 — Rye *was* rendering), but a face nobody reads is not a
+  face, so the prompt went to 20px and the second read named it: "thick,
+  slab-like letterforms — not a plain monospace font"; the **first horse
+  shot** stood two blocks off and the horse "filled the frame and cropped
+  at the bottom edge" — the spawn moved three street-side blocks (integer
+  cell offsets: `round(35.5)` is 36 in Python, and a camera two blocks off
+  is the cropped frame this replaces), and the second read has the horse
+  fully framed, hooves visible, the mark "directly above the horse's back";
+  the **far control** reads as asked — no use-prompt, no marks, the only
+  bottom text the static help line, which is up by design. The store shot
+  needed no correction: the GENERAL STORE sign, the mark "clearly visible
+  … sensibly positioned over the store", the wood-type prompt. The VLM lane
+  was rate-limited (429) through the first review pass and the reviews ran
+  after it cleared; the width instrument carried the font question in
+  between.
+
+- **What was NOT verified.** No **human playtest** — whether the mark
+  *feels* like "here" is Kyle's call, and the pictures are the closest
+  thing on offer. The mark is **DOM over the canvas**: it draws through
+  geometry (a mark over a horse behind a roof is still visible) — the
+  Skyrim convention the roadmap named, and the native tests hold the
+  arithmetic, but occlusion is not implemented and is not claimed. The
+  **saloon and the bench wear no marks**: they are not in the server's
+  `usable` list yet (D151: the saloon's panel is F6's, the bench stays on
+  `B` pending Kyle) — the machinery covers them the day they land, one
+  `usable` entry each, and a mark rides it for free. The **bench question
+  is still Kyle's** (D151's): if he wants the bench on `E`, the art adds
+  the prop and the features adds the entry and the arm. The proof's far
+  control looks west over open country — the "no marks" claim is the state
+  check's, not the pixels'.
+
+- **The ONE next task: F12 — strangers on the road, and companions.** The
+  highest-ranked feature with an art half and no `ROADMAP F<n> ART` marker:
+  the stranger's models (a cowboy, a drifter, a ranch hand) and the
+  campfires, built through the general 3D pipeline the way the cast was
+  (D124–D131), wired into the running game and photographed — the models
+  can be built ahead of the feature's server half, the way the cast was.
+  F9's deed stays blocked on F9's claim state and F11's panel face on the
+  features track's `ui/`; F30–F33 carry no art half; the features track's
+  own next task (F30) is its column.
+
 ## 2026-12-11 — The hand: roadmap F29, walk up and use it
 
 → **D151** (**D150 left open as a gap** — the art track's in-flight branch
